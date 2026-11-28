@@ -27,7 +27,7 @@
       }
       #app {
         width: 100%;
-        max-width: 860px;
+        max-width: min(860px, calc((100dvh - 6.5rem) * 800 / 576));
         position: relative;
         border-radius: 18px;
         overflow: hidden;
