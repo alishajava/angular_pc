@@ -1,4 +1,4 @@
-import { sfx, unlockSfx, toggleMute } from './sfx.js'
+import { sfx, unlockSfx, toggleMute, setMusicSeason } from './sfx.js'
 import { drawPerson, drawEmote } from './people.js'
 import { TILE, COLS, ROWS, W, H, MAP, PAL, buildGround, drawProp } from './world.js'
 import { drawPortrait } from './portrait.js'
@@ -25,6 +25,7 @@ let S = null // 규칙 상태 (logic.js)
 let viewTurn = 0 // 화면에 보이는 계절 (결과를 보여 주는 동안은 이전 계절 그대로)
 const player = { x: 0, y: 0, facing: 'down', moving: false, walk: 0 }
 const girl = { x: 0, y: 0, facing: 'down', moving: false, walk: 0, emote: null, emoteT: 0, trail: [] }
+let moveTarget = null // { path:[{x,y}], item, stuck }
 let runtimeNpcs = []
 let pickups = []
 let weather = []
@@ -79,6 +80,86 @@ function canMoveTo(x, y) {
 function loadNpcs() {
   runtimeNpcs = MAP.npcs.map((n) => ({ ...n, walk: 0, moving: false, facing: n.facing || 'down', dir: Math.random() < 0.5 ? 1 : -1, emote: null, emoteT: 0 }))
 }
+// 타일 격자 위에서 목적지까지 길을 찾는다 (BFS). 건물·나무·물은 피해서 간다.
+function findPath(sx, sy, tx, ty) {
+  // 서 있는 사람이 있는 칸은 돌아서 간다
+  const npcTiles = new Set(runtimeNpcs.filter((n) => !n.wander).map((n) => `${Math.floor(n.x / TILE)},${Math.floor(n.y / TILE)}`))
+  const blocked = (c, r) => solidAt(c, r) || npcTiles.has(`${c},${r}`)
+  const sc = Math.floor(sx / TILE)
+  const sr = Math.floor(sy / TILE)
+  let gc = Math.floor(tx / TILE)
+  let gr = Math.floor(ty / TILE)
+  if (blocked(gc, gr)) {
+    // 건물 같은 막힌 곳을 눌렀다면 가장 가까운 걸어갈 수 있는 칸으로
+    let best = null
+    for (let rad = 1; rad <= 5 && !best; rad++) {
+      for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
+        if (Math.max(Math.abs(dc), Math.abs(dr)) !== rad || blocked(gc + dc, gr + dr)) continue
+        const d = Math.hypot(dc, dr)
+        if (!best || d < best.d) best = { c: gc + dc, r: gr + dr, d }
+      }
+    }
+    if (!best) return null
+    gc = best.c
+    gr = best.r
+  }
+  const prev = new Map([[`${sc},${sr}`, null]])
+  const q = [[sc, sr]]
+  for (let i = 0; i < q.length; i++) {
+    const [c, r] = q[i]
+    if (c === gc && r === gr) break
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dc
+      const nr = r + dr
+      const k = `${nc},${nr}`
+      if (prev.has(k) || blocked(nc, nr)) continue
+      prev.set(k, `${c},${r}`)
+      q.push([nc, nr])
+    }
+  }
+  if (!prev.has(`${gc},${gr}`)) return null
+  const path = []
+  for (let k = `${gc},${gr}`; k && k !== `${sc},${sr}`; k = prev.get(k)) {
+    const [c, r] = k.split(',').map(Number)
+    path.push({ x: c * TILE + TILE / 2, y: r * TILE + TILE / 2 })
+  }
+  return path.reverse()
+}
+// 화면을 눌러 그곳으로 걸어간다. 장소·사람·딸을 누르면 도착해서 바로 말을 걸거나 메뉴를 연다.
+function tapToMove(x, y) {
+  let item = null
+  let bestD = Infinity
+  const consider = (it, reach) => {
+    const d = Math.hypot(x - it.x, y - it.y)
+    if (d <= reach && d < bestD) { bestD = d; item = it }
+  }
+  for (const st of MAP.stations) consider({ kind: 'station', id: st.id, x: st.x, y: st.y, radius: st.radius, label: st.label, act: st.act }, 42)
+  for (const n of runtimeNpcs) consider({ kind: 'npc', id: n.id, x: n.x, y: n.y, radius: 44, label: n.name, npc: n }, 26)
+  consider({ kind: 'girl', id: 'girl', x: girl.x, y: girl.y, radius: 40, label: S.name }, 24)
+  if (!item) {
+    // 건물·노점·선착장을 눌렀다면 그 문(장소)으로 간다
+    for (const p of MAP.props) {
+      if (!['hanok', 'stall', 'dock'].includes(p.kind)) continue
+      if (x < p.c * TILE || x > (p.c + p.w) * TILE || y < p.r * TILE || y > (p.r + p.h) * TILE) continue
+      const cx = (p.c + p.w / 2) * TILE
+      const cy = (p.r + p.h) * TILE
+      let best = null
+      for (const st of MAP.stations) {
+        const d = Math.hypot(st.x - cx, st.y - cy)
+        if (d < 130 && (!best || d < best.d)) best = { st, d }
+      }
+      if (best) item = { kind: 'station', id: best.st.id, x: best.st.x, y: best.st.y, radius: best.st.radius, label: best.st.label, act: best.st.act }
+      break
+    }
+  }
+  const tx = item ? item.x : x
+  const ty = item ? item.y : y
+  const path = findPath(player.x, player.y, tx, ty)
+  if (!path) return false
+  moveTarget = { path, item, stuck: 0, x: tx, y: ty }
+  return true
+}
+
 function placeGirlBeside() {
   girl.x = player.x - 22
   girl.y = player.y + 4
@@ -424,6 +505,7 @@ function afterResult() {
   })
 }
 function newSeasonSetup() {
+  setMusicSeason(season())
   spawnPickups()
   initWeather()
   banner = { t: 0, text: `${ageAt(viewTurn)}세 · ${SEASON_NAMES[season()]}` }
@@ -517,6 +599,8 @@ window.addEventListener('keydown', (e) => {
     else if (key === 'enter' || key === ' ' || key === 'e') chooseOption(ui.menu.sel)
     return
   }
+  if (key === 'h' || key === '/' || key === '?') { ui.help = !ui.help; sfx.click(); return }
+  if (ui.help) { if (key === 'escape') ui.help = false; return }
   if (key === 'escape') return openPauseMenu()
   if (key === ' ' || key === 'enter' || key === 'e') {
     const it = nearestInteractable()
@@ -555,7 +639,9 @@ canvas.addEventListener('pointerdown', (e) => {
   if (cgView) return closeCG()
   if (dlg.active) return advanceDialogue()
   for (const h of ui.hits) if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.fn()
-  if (ui.menu) ui.menu = null
+  if (ui.help) { ui.help = false; return }
+  if (ui.menu) { ui.menu = null; return }
+  if (tapToMove(x, y)) sfx.click()
 })
 document.addEventListener('pointerdown', unlockSfx)
 document.addEventListener('click', (e) => {
@@ -577,6 +663,26 @@ function updatePlayer(dt) {
     if (heldAny(MOVE.right)) dx += 1
     if (heldAny(MOVE.up)) dy -= 1
     if (heldAny(MOVE.down)) dy += 1
+  }
+  if (dx || dy) moveTarget = null // 키를 누르면 자동 이동은 취소
+  if (!locked && moveTarget) {
+    const mt = moveTarget
+    // 장소·사람 앞에 충분히 가까워지면 도착한 것으로 본다
+    if (mt.item && Math.hypot(player.x - mt.item.x, player.y - mt.item.y) <= (mt.item.kind === 'station' ? mt.item.radius * 0.7 : 34)) {
+      const it = mt.item
+      moveTarget = null
+      activate(it)
+    } else {
+      while (mt.path.length && Math.hypot(mt.path[0].x - player.x, mt.path[0].y - player.y) < 6) mt.path.shift()
+      if (!mt.path.length) moveTarget = null
+      else {
+        dx = mt.path[0].x - player.x
+        dy = mt.path[0].y - player.y
+        const len = Math.hypot(dx, dy) || 1
+        dx /= len
+        dy /= len
+      }
+    }
   }
   player.moving = dx !== 0 || dy !== 0
   if (player.moving) {
@@ -605,6 +711,12 @@ function updatePlayer(dt) {
         }
       }
     } else player.slide = 0
+    if (moveTarget) {
+      if (Math.abs(player.x - ox) + Math.abs(player.y - oy) < 0.01) {
+        moveTarget.stuck += dt
+        if (moveTarget.stuck > 0.6) moveTarget = null // 막혀서 못 가면 포기
+      } else moveTarget.stuck = 0
+    }
     const last = girl.trail[girl.trail.length - 1]
     if (!last || Math.hypot(player.x - last.x, player.y - last.y) >= 5) girl.trail.push({ x: player.x, y: player.y })
     if (girl.trail.length > 400) girl.trail.shift()
@@ -714,6 +826,7 @@ function render() {
   objs.sort((a, b) => a.y - b.y)
   for (const o of objs) o.f()
   drawFx()
+  drawMoveMarker()
   drawWeather()
   drawTint()
   drawHud()
@@ -721,6 +834,7 @@ function render() {
   drawMenu()
   drawDialogue()
   drawBanner()
+  drawHelp()
   if (cgView) drawCGOverlay()
   if (fade.dir) { ctx.fillStyle = `rgba(0,0,0,${Math.min(1, fade.t)})`; ctx.fillRect(0, 0, W, H) }
 }
@@ -776,6 +890,58 @@ function drawPickup(p) {
     ctx.fillRect(x - 4, y - 2, 8, 1.5); ctx.fillRect(x - 4, y + 1, 6, 1.5)
   }
 }
+function drawMoveMarker() {
+  if (!moveTarget) return
+  const x = moveTarget.x
+  const y = moveTarget.y
+  const k = (elapsed * 1.6) % 1
+  ctx.strokeStyle = `rgba(255,255,255,${0.9 - k * 0.7})`
+  ctx.lineWidth = 2.4
+  ctx.beginPath(); ctx.ellipse(x, y + 4, 6 + k * 12, (6 + k * 12) * 0.45, 0, 0, Math.PI * 2); ctx.stroke()
+  ctx.fillStyle = 'rgba(255,230,120,0.95)'
+  ctx.beginPath(); ctx.arc(x, y + 4, 3, 0, Math.PI * 2); ctx.fill()
+}
+
+const HELP_LINES = [
+  ['능력치', '서당(지력) · 연무장(체력) · 화실(예술, 매력 조금) · 사찰(신앙) 에서 올려요. 시장 아르바이트는 자금, 집은 피로를 풀어요.'],
+  ['피로', '높을수록 표정이 어두워져요. 92 이상이면 몸살로 한 계절을 앓아눕고, 85 이상이 오래 이어지면 번아웃 엔딩이 돼요.'],
+  ['한 계절 한 번', '건물 앞에서 E/Space(또는 건물을 클릭)로 활동을 하면 한 계절이 지나요. 총 32계절(10~18세).'],
+  ['엔딩 힌트', '두 능력치를 70 이상으로 맞추면 직업 엔딩이 열려요. (지력+매력, 체력+예술, 지력+신앙, 매력+예술, 체력+신앙) 하나만 85 이상이면 그 분야의 대가가 되고, 자금이 많으면 상인의 길도 있어요.'],
+  ['마을 사람들', '훈장님·사범·화공·스님은 딸의 상태를 보고 조언해 줘요. 길에 떨어진 엽전·약초·글귀도 주워 보세요.'],
+  ['조작', '방향키/WASD 이동 · 화면 클릭으로 걸어가기 · E/Space 상호작용 · Esc 메뉴(저장) · H 도움말 · M 소리'],
+]
+function drawHelp() {
+  if (!ui.help) return
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.fillRect(0, 0, W, H)
+  const w = 660
+  const h = 468
+  const x = (W - w) / 2
+  const y = (H - h) / 2 + 14
+  panel(x, y, w, h, 16, 'rgba(56,34,24,0.97)', 'rgba(255,205,160,0.55)')
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+  ctx.fillStyle = '#ffe066'
+  ctx.font = `bold 18px ${FONT}`
+  ctx.fillText('도움말', x + 24, y + 36)
+  let yy = y + 66
+  for (const [title, text] of HELP_LINES) {
+    ctx.fillStyle = '#ffd6b0'
+    ctx.font = `bold 13px ${FONT}`
+    ctx.fillText(title, x + 24, yy)
+    ctx.fillStyle = '#fff'
+    ctx.font = `13px ${FONT}`
+    const lines = wrapPlain(text, w - 150)
+    lines.forEach((l, i) => ctx.fillText(l, x + 120, yy + i * 19))
+    yy += Math.max(1, lines.length) * 19 + 14
+  }
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#a89080'
+  ctx.font = `11px ${FONT}`
+  ctx.fillText('H · Esc · 클릭으로 닫기', x + w / 2, y + h - 14)
+  ctx.textAlign = 'left'
+}
+
 function drawFx() {
   for (const p of particles) {
     ctx.globalAlpha = Math.max(0, p.life / p.max)
@@ -870,6 +1036,10 @@ function drawHud() {
   ctx.font = `bold 14px ${FONT}`
   ctx.fillStyle = '#ffe066'
   ctx.fillText(`💰 ${S.money}`, W - 14, 19)
+  ctx.font = `11px ${FONT}`
+  ctx.fillStyle = '#ffd6b0'
+  ctx.fillText('? 도움말 (H)', W - 14, 34)
+  ui.hits.push({ x: W - 110, y: 24, w: 100, h: 16, fn: () => { ui.help = true; sfx.click() } })
   // 능력치 줄
   const rows = [...STAT_KEYS.map((k) => [STAT_LABELS[k], S.stats[k], STAT_COLORS[k]]), ['피로', S.stress, S.stress >= 85 ? '#ff5a4a' : S.stress >= 60 ? '#e0a030' : '#b8a8a0']]
   const cw = W / rows.length
@@ -1033,6 +1203,9 @@ function hideOverlay() {
 function startGame(state) {
   S = state
   viewTurn = S.turn
+  setMusicSeason(viewTurn % 4)
+  moveTarget = null
+  ui = { menu: null, hits: [], prompt: null, hint: 1, help: false }
   player.x = MAP.spawn.x
   player.y = MAP.spawn.y
   player.facing = 'down'
@@ -1100,7 +1273,7 @@ function showTitle() {
       <button class="mini-btn" id="gallery-btn">🖼 이벤트 CG 갤러리 (${unlockedCgs().length}/${CG_LIST.length})</button>
       ${save ? `<button class="mini-btn" id="cont-btn">이어하기 · ${save.name} ${ageAt(save.turn)}세 ${SEASON_NAMES[save.turn % 4]}</button>` : ''}
       <div class="hint">마을을 걸어 다니며 서당·연무장·화실·사찰·시장·집·나루터에서 딸과 함께 활동하세요. 한 계절에 한 번, 총 32계절. 무리하면 병이 나요. 길에 떨어진 엽전·약초·글귀도 주워 보세요. 18살이 되면 엔딩이 결정됩니다.</div>
-      <div class="hint">조작: 방향키/WASD 이동 · E/Space 상호작용 · 숫자키/클릭 선택 · Esc 메뉴(저장) · M 소리</div></div>`)
+      <div class="hint">조작: 방향키/WASD 이동 · E/Space 상호작용 · 화면 클릭으로 걸어가기 · Esc 메뉴(저장) · H 도움말 · M 소리</div></div>`)
     document.querySelectorAll('.swatch').forEach((el) => (el.onclick = () => { hairKey = el.dataset.hair; render() }))
     document.getElementById('gallery-btn').onclick = () => showGallery(() => render(), hairKey)
     document.getElementById('start-btn').onclick = () => {

@@ -11,11 +11,125 @@ export function unlockSfx() {
   } catch {
     ac = null
   }
+  startMusic()
 }
 
 export function toggleMute() {
   muted = !muted
+  if (musicGain && ac) musicGain.gain.setTargetAtTime(muted ? 0 : 0.55, ac.currentTime, 0.05)
   return muted
+}
+
+// ---- 배경음악: 계절마다 다른 분위기의 잔잔한 오음음계 선율 (파일 없이 합성) ----
+// 봄: 밝고 경쾌 / 여름: 조금 빠르고 리듬 / 가을: 느리고 쓸쓸 / 겨울: 맑은 종소리처럼 듬성듬성
+const MUSIC = [
+  { bpm: 92, root: 50, scale: [0, 2, 4, 7, 9], lead: 'triangle', leadVol: 0.075, density: 0.7, oct: 12, hat: false, seed: 11 },
+  { bpm: 104, root: 52, scale: [0, 2, 4, 7, 9], lead: 'triangle', leadVol: 0.07, density: 0.78, oct: 12, hat: true, seed: 23 },
+  { bpm: 72, root: 48, scale: [0, 3, 5, 7, 10], lead: 'sine', leadVol: 0.09, density: 0.55, oct: 12, hat: false, seed: 37 },
+  { bpm: 66, root: 55, scale: [0, 2, 4, 7, 9], lead: 'sine', leadVol: 0.085, density: 0.38, oct: 24, hat: false, seed: 51 },
+]
+let musicGain = null
+let musicTimer = null
+let musicStep = 0
+let musicNext = 0
+let musicSeason = 0
+let melody = []
+const mhz = (m) => 440 * Math.pow(2, (m - 69) / 12)
+function rng(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+function makeMelody(m) {
+  const r = rng(m.seed)
+  const notes = []
+  let deg = 5 // 스케일 안에서의 위치(두 옥타브 = 10칸)
+  for (let i = 0; i < 16; i++) {
+    if (r() > m.density) { notes.push(0); continue }
+    deg = Math.max(0, Math.min(9, deg + [-2, -1, -1, 0, 1, 1, 2][Math.floor(r() * 7)]))
+    notes.push(m.root + 24 + Math.floor(deg / 5) * 12 + m.scale[deg % 5])
+  }
+  // 앞 8칸을 반복(A A' 구조)해서 귀에 익게 한다
+  return [...notes.slice(0, 8), ...notes.slice(0, 6), notes[14], notes[15]]
+}
+export function setMusicSeason(i) {
+  musicSeason = i % 4
+  melody = makeMelody(MUSIC[musicSeason])
+  musicStep = 0
+}
+function mtone(freq, t0, dur, type, vol, decay = 1) {
+  const osc = ac.createOscillator()
+  const g = ac.createGain()
+  osc.type = type
+  osc.frequency.setValueAtTime(freq, t0)
+  g.gain.setValueAtTime(0.0001, t0)
+  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.015)
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * decay)
+  osc.connect(g).connect(musicGain)
+  osc.start(t0)
+  osc.stop(t0 + dur * decay + 0.03)
+}
+function mhat(t0) {
+  const len = Math.floor(ac.sampleRate * 0.04)
+  const buf = ac.createBuffer(1, len, ac.sampleRate)
+  const d = buf.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len)
+  const src = ac.createBufferSource()
+  src.buffer = buf
+  const f = ac.createBiquadFilter()
+  f.type = 'highpass'
+  f.frequency.value = 6500
+  const g = ac.createGain()
+  g.gain.value = 0.04
+  src.connect(f).connect(g).connect(musicGain)
+  src.start(t0)
+}
+function scheduleStep(i, t0, step) {
+  const m = MUSIC[musicSeason]
+  const s = i % 16
+  const bar = Math.floor(i / 8) % 4
+  const chordRoot = m.root - 12 + [0, 0, m.scale[3], m.scale[2]][bar]
+  if (s % 8 === 0) {
+    mtone(mhz(chordRoot), t0, step * 6, 'sine', 0.11, 1) // 낮은 베이스
+    for (const k of [7, 12, 16]) mtone(mhz(chordRoot + 12 + k - 7), t0, step * 8, 'sine', 0.035, 1) // 부드러운 화음
+  }
+  if (s === 4 || s === 12) mtone(mhz(chordRoot + 12), t0, step * 2, 'triangle', 0.04, 1)
+  if (m.hat && s % 2 === 1) mhat(t0)
+  const n = melody[s]
+  if (n) {
+    mtone(mhz(n), t0, step * (m.lead === 'sine' ? 3.2 : 1.8), m.lead, m.leadVol, 1)
+    if (m.lead === 'sine') mtone(mhz(n + 12), t0, step * 2, 'sine', m.leadVol * 0.3, 1) // 종소리 배음
+  }
+}
+function musicTick() {
+  if (!ac) return
+  if (ac.state === 'running') {
+    const step = 60 / MUSIC[musicSeason].bpm / 2
+    if (musicNext < ac.currentTime) musicNext = ac.currentTime + 0.05
+    while (musicNext < ac.currentTime + 0.35) {
+      scheduleStep(musicStep, musicNext, step)
+      musicNext += step
+      musicStep = (musicStep + 1) % 64
+    }
+  }
+  musicTimer = setTimeout(musicTick, 90)
+}
+function startMusic() {
+  if (!ac || musicTimer) return
+  try {
+    if (!melody.length) setMusicSeason(0)
+    musicGain = ac.createGain()
+    musicGain.gain.value = muted ? 0 : 0.55
+    musicGain.connect(ac.destination)
+    musicTick()
+  } catch {
+    musicTimer = null
+  }
 }
 
 export function isMuted() {
