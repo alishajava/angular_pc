@@ -13,6 +13,12 @@ export const CG_LIST = [
   { id: 'meditation', title: '새벽 명상' },
   { id: 'sleep_in', title: '달콤한 늦잠' },
   { id: 'new_clothes', title: '새 옷' },
+  { id: 'quarrel', title: '친구와의 다툼' },
+  { id: 'find_coin', title: '길에서 주운 엽전' },
+  { id: 'pickpocket', title: '소매치기' },
+  { id: 'overcharged', title: '시장의 바가지' },
+  { id: 'sick_day', title: '몸살로 앓아누운 날' },
+  { id: 'elder_advice', title: '어르신의 말씀' },
 ]
 
 const TAU = Math.PI * 2
@@ -158,6 +164,10 @@ const NPC = {
   monk: { skin: '#e8b48f', hair: '#e8b48f', hairStyle: 'short', shirt: '#8a8f7a', pants: '#6a6f5a', shoes: '#4a3a2a', eye: '#3a2a22', outfit: 'tee' },
   aunt: { skin: '#e8b48f', hair: '#5a3a28', hairStyle: 'bun', shirt: '#c0705a', pants: '#5a4a3a', shoes: '#3a2a1a', eye: '#3a2a22', outfit: 'apron' },
   kid: { skin: '#f2c79b', hair: '#2b2320', hairStyle: 'bob', shirt: '#6ab0e0', pants: '#4a5a6a', shoes: '#3a2a22', eye: '#3a2a22', outfit: 'tee' },
+  uncle: { skin: '#dba87c', hair: '#2b2320', hairStyle: 'short', shirt: '#6a8a5a', pants: '#4a4a3a', shoes: '#3a2a22', eye: '#3a2a22', outfit: 'tee', hat: 'straw' },
+  granny: { skin: '#eac8a2', hair: '#d8d4d0', hairStyle: 'bun', shirt: '#9a7ab0', pants: '#6a5a7a', shoes: '#3a2a22', eye: '#3a2a22', outfit: 'dress', jeogori: '#e8e0d0' },
+  parent: { skin: '#f2c79b', hair: '#2b2320', hairStyle: 'short', shirt: '#5f7fa8', pants: '#3a4258', shoes: '#2a2224', eye: '#3a2a22', outfit: 'tee', hat: 'gat' },
+  thief: { skin: '#d9b08a', hair: '#141218', hairStyle: 'short', shirt: '#2a2a38', pants: '#1a1a22', shoes: '#101014', eye: '#202020', outfit: 'tee' },
 }
 
 function dog(ctx, x, y, s, t, flip = 1) {
@@ -641,6 +651,241 @@ const SCENES = {
     }
     twinkles(ctx, t, 18, 25, 260, 220, 260, 300, '#fff0b0')
     glow(ctx, 390, 400, 240, '255,230,200', 0.3)
+  },
+
+  // 11. 친구와의 다툼: 등을 돌리고 "흥!", 먹구름과 번개
+  quarrel(ctx, t, W, H, who) {
+    ctx.fillStyle = grad(ctx, 0, 0, 0, H, [[0, '#55556f'], [0.6, '#8c86a2'], [1, '#a8a0b0']])
+    ctx.fillRect(0, 0, W, H)
+    for (let i = 0; i < 6; i++) hanokSil(ctx, -30 + i * 150, H * 0.66, 150, 110 + hash(i) * 40, '#4a4660')
+    ctx.fillStyle = '#7a7468'; ctx.fillRect(0, H * 0.66, W, H * 0.4)
+    ctx.fillStyle = 'rgba(0,0,0,0.12)'; for (let i = 0; i < 12; i++) ctx.fillRect(i * 70, H * 0.7 + (i % 3) * 22, 40, 4)
+    // 먹구름 + 번개
+    const cloud = (cx, cy, k) => { ctx.fillStyle = '#3c3c52'; ctx.beginPath(); ctx.arc(cx, cy, 52 * k, 0, TAU); ctx.arc(cx + 56 * k, cy + 10, 44 * k, 0, TAU); ctx.arc(cx - 56 * k, cy + 12, 40 * k, 0, TAU); ctx.arc(cx + 10 * k, cy - 30 * k, 40 * k, 0, TAU); ctx.fill() }
+    cloud(180 + Math.sin(t) * 6, 90, 1.1); cloud(620 + Math.sin(t + 2) * 6, 80, 1)
+    if (Math.sin(t * 6.3) > 0.9) { ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(0, 0, W, H) }
+    const zig = (x0, y0, amp) => { ctx.beginPath(); ctx.moveTo(x0, y0); let x = x0, y = y0; for (let i = 0; i < 7; i++) { x += (i % 2 ? -1 : 1) * amp; y += 50; ctx.lineTo(x, y) } ctx.stroke() }
+    ctx.strokeStyle = 'rgba(255,240,150,0.9)'; ctx.lineWidth = 4
+    if (Math.sin(t * 3 + 1) > 0.2) zig(395, 120, 16 + Math.sin(t * 20) * 3)
+    // 갈라진 땅 (둘 사이의 틈)
+    ctx.strokeStyle = '#2a2638'; ctx.lineWidth = 5
+    ctx.beginPath(); ctx.moveTo(400, H * 0.66); ctx.lineTo(392, H * 0.76); ctx.lineTo(410, H * 0.84); ctx.lineTo(396, H * 0.94); ctx.lineTo(404, H); ctx.stroke()
+    person(ctx, who.look, 240, 536, 3.3, { facing: 'left', t })
+    person(ctx, NPC.kid, 570, 540, 3.1, { facing: 'right', t })
+    // 말풍선 "흥!"
+    const bubble = (x, y, text, flip) => {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#3a3040'; ctx.lineWidth = 3
+      ctx.beginPath(); ctx.roundRect(x - 48, y - 28, 96, 54, 22); ctx.fill(); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(x - 10 * flip, y + 24); ctx.lineTo(x - 26 * flip, y + 46); ctx.lineTo(x + 8 * flip, y + 26); ctx.closePath(); ctx.fill(); ctx.stroke()
+      ctx.fillStyle = '#3a3040'; ctx.font = 'bold 30px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, x, y)
+    }
+    bubble(150, 150 + Math.sin(t * 2) * 3, '흥!', 1)
+    bubble(650, 190 + Math.sin(t * 2 + 1) * 3, '흥!!', -1)
+    // 💢 표시
+    const vein = (x, y, k) => { ctx.strokeStyle = '#e03a3a'; ctx.lineWidth = 5 * k; ctx.lineCap = 'round'; for (const [a, b, c, d] of [[-12, -12, -4, -4], [12, -12, 4, -4], [-12, 12, -4, 4], [12, 12, 4, 4]]) { ctx.beginPath(); ctx.moveTo(x + a * k, y + b * k); ctx.quadraticCurveTo(x + c * k, y + d * k * 2, x + c * k, y + d * k); ctx.stroke() } }
+    vein(292, 300 + Math.sin(t * 8) * 2, 1.4); vein(520, 320 + Math.sin(t * 8 + 2) * 2, 1.2)
+    // 떨어진 머리끈
+    ctx.fillStyle = '#ff8fb0'; ctx.beginPath(); ctx.ellipse(400, H * 0.9, 14, 6, 0.3, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#ffd0e0'; ctx.beginPath(); ctx.arc(392, H * 0.9 - 2, 5, 0, TAU); ctx.fill()
+    for (let i = 0; i < 40; i++) {
+      const x = (hash(i, 1) * W + t * 40) % W
+      const y = (hash(i, 2) * H + t * 380) % H
+      ctx.strokeStyle = 'rgba(210,220,255,0.35)'; ctx.lineWidth = 1.4
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 5, y + 15); ctx.stroke()
+    }
+  },
+
+  // 12. 길에서 주운 엽전: 반짝이는 큰 엽전
+  find_coin(ctx, t, W, H, who) {
+    ctx.fillStyle = grad(ctx, 0, 0, 0, H * 0.6, [[0, '#a8dcff'], [1, '#fff4d8']])
+    ctx.fillRect(0, 0, W, H)
+    glow(ctx, 640, 120, 240, '255,240,180', 0.6)
+    for (let i = 0; i < 6; i++) hanokSil(ctx, -20 + i * 150, H * 0.62, 150, 110 + hash(i, 3) * 50, i % 2 ? '#c8a07a' : '#b8906a')
+    ctx.fillStyle = grad(ctx, 0, H * 0.62, 0, H, [[0, '#d8bc90'], [1, '#b8946a']])
+    ctx.fillRect(0, H * 0.62, W, H * 0.4)
+    for (let i = 0; i < 50; i++) { ctx.fillStyle = i % 2 ? 'rgba(120,90,50,0.25)' : 'rgba(255,255,255,0.2)'; ctx.beginPath(); ctx.ellipse(hash(i, 1) * W, H * 0.66 + hash(i, 2) * H * 0.32, 6 + hash(i, 3) * 8, 3 + hash(i, 4) * 3, 0, 0, TAU); ctx.fill() }
+    // 큰 엽전
+    const bob = Math.abs(Math.sin(t * 2.4)) * 16
+    const cx = 540, cy = 430 - bob
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.beginPath(); ctx.ellipse(cx, 492, 70 - bob * 0.8, 14, 0, 0, TAU); ctx.fill()
+    ctx.save(); ctx.translate(cx, 440); ctx.rotate(t * 0.15)
+    for (let i = 0; i < 12; i++) { ctx.rotate(TAU / 12); ctx.fillStyle = 'rgba(255,240,170,0.2)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-14, -230); ctx.lineTo(14, -230); ctx.closePath(); ctx.fill() }
+    ctx.restore()
+    glow(ctx, cx, cy, 130, '255,225,110', 0.6)
+    ctx.fillStyle = '#e8b83a'; ctx.beginPath(); ctx.arc(cx, cy, 62, 0, TAU); ctx.fill()
+    ctx.strokeStyle = '#a87a1a'; ctx.lineWidth = 6; ctx.stroke()
+    ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.arc(cx - 6, cy - 6, 52, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#7a5a14'; ctx.fillRect(cx - 14, cy - 14, 28, 28)
+    ctx.fillStyle = '#d6a82e'; ctx.fillRect(cx - 9, cy - 9, 18, 18)
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.ellipse(cx - 30, cy - 30, 16, 7, -0.7, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#8a6418'; ctx.font = 'bold 18px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillText('常', cx, cy - 38); ctx.fillText('平', cx, cy + 40); ctx.fillText('通', cx - 40, cy + 2); ctx.fillText('寶', cx + 40, cy + 2)
+    person(ctx, who.look, 250, 540, 3.5, { facing: 'right', t })
+    drawEmote(ctx, 250, 540 - 215, '!', t)
+    twinkles(ctx, t, 22, 6, 380, 260, 330, 240, '#fff6b0')
+    confetti(ctx, t, W, H, 14, 4, ['#ffd23f', '#fff0a0'], 40)
+  },
+
+  // 13. 소매치기: 주머니를 들고 도망가는 그림자
+  pickpocket(ctx, t, W, H, who) {
+    ctx.fillStyle = grad(ctx, 0, 0, 0, H * 0.6, [[0, '#4a2a4a'], [1, '#c86a5a']])
+    ctx.fillRect(0, 0, W, H)
+    for (let i = 0; i < 5; i++) hanokSil(ctx, -20 + i * 190, H * 0.6, 190, 130, '#3a2238')
+    ctx.fillStyle = '#6a5240'; ctx.fillRect(0, H * 0.6, W, H * 0.4)
+    for (const x of [90, 300, 700]) {
+      ctx.fillStyle = '#5a3a28'; ctx.fillRect(x - 56, 330, 112, 14)
+      for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#fff0d8' : '#c8453c'; ctx.fillRect(x - 56 + i * 19, 290, 19, 40) }
+    }
+    // 속도선
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3
+    for (let i = 0; i < 9; i++) { const y = 360 + i * 22; const x = 380 + ((t * 600 + i * 90) % 200); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 90, y); ctx.stroke() }
+    // 도둑 (뛰어가는 중)
+    ctx.save()
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(610, 548, 70, 14, 0, 0, TAU); ctx.fill()
+    ctx.restore()
+    person(ctx, NPC.thief, 610, 540, 3.7, { facing: 'right', t, moving: true, walk: t * 14 })
+    ctx.fillStyle = '#0c0c10'; ctx.fillRect(582, 322, 62, 9) // 복면
+    // 훔친 주머니
+    ctx.save(); ctx.translate(680, 410 + Math.sin(t * 14) * 6); ctx.rotate(Math.sin(t * 14) * 0.2)
+    ctx.fillStyle = '#c8453c'; ctx.beginPath(); ctx.ellipse(0, 6, 22, 20, 0, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#e8a090'; ctx.beginPath(); ctx.ellipse(-6, 0, 8, 6, 0, 0, TAU); ctx.fill()
+    ctx.fillStyle = '#f2c040'; ctx.fillRect(-10, -16, 20, 8)
+    ctx.restore()
+    // 흩어지는 엽전
+    for (let i = 0; i < 8; i++) {
+      const ph = (t * 0.9 + i / 8) % 1
+      const x = 560 - ph * 260 + Math.sin(i) * 20
+      const y = 380 + Math.sin(ph * Math.PI) * -90 + ph * 120
+      ctx.fillStyle = '#e8b83a'; ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill()
+      ctx.fillStyle = '#7a5a14'; ctx.fillRect(x - 3, y - 3, 6, 6)
+      ctx.globalAlpha = 1
+    }
+    person(ctx, who.look, 220, 540, 3.4, { facing: 'right', t, pose: { type: 'wave', p: 0 } })
+    drawEmote(ctx, 220, 540 - 205, '!', t)
+    // 말풍선
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#3a2030'; ctx.lineWidth = 3
+    ctx.beginPath(); ctx.roundRect(130, 150, 200, 58, 24); ctx.fill(); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(210, 206); ctx.lineTo(214, 240); ctx.lineTo(240, 206); ctx.closePath(); ctx.fill(); ctx.stroke()
+    ctx.fillStyle = '#c8302a'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('내 주머니!!', 230, 180)
+    const pulse = 0.1 + Math.abs(Math.sin(t * 5)) * 0.16
+    ctx.fillStyle = `rgba(255,40,40,${pulse})`; ctx.fillRect(0, 0, W, H)
+  },
+
+  // 14. 시장의 바가지: 믿기지 않는 가격표
+  overcharged(ctx, t, W, H, who) {
+    ctx.fillStyle = grad(ctx, 0, 0, 0, H, [[0, '#ffe2b0'], [1, '#f0b878']])
+    ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = '#c8956a'; ctx.fillRect(0, 470, W, H - 470)
+    // 노점
+    for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = i % 2 ? '#fff6e6' : '#d9534f'
+      ctx.beginPath(); ctx.moveTo(300 + i * 46, 40); ctx.lineTo(346 + i * 46, 40); ctx.lineTo(352 + i * 46, 150); ctx.lineTo(294 + i * 46, 150); ctx.closePath(); ctx.fill()
+    }
+    ctx.fillStyle = '#6a4a28'; ctx.fillRect(296, 150, 10, 330); ctx.fillRect(754, 150, 10, 330)
+    ctx.fillStyle = '#a8763c'; ctx.fillRect(280, 380, 500, 40); ctx.fillStyle = '#7a4e24'; ctx.fillRect(280, 416, 500, 12)
+    for (let i = 0; i < 8; i++) { ctx.fillStyle = i % 2 ? '#e0453a' : '#f0a030'; ctx.beginPath(); ctx.arc(330 + i * 55, 368, 22, 0, TAU); ctx.fill(); ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(322 + i * 55, 360, 6, 0, TAU); ctx.fill() }
+    person(ctx, NPC.uncle, 560, 500, 3.5, { facing: 'left', t, pose: { type: 'wave', p: 0 } })
+    // 가격표
+    ctx.save(); ctx.translate(560, 200); ctx.rotate(Math.sin(t * 2) * 0.03)
+    ctx.fillStyle = '#f6e8c8'; ctx.beginPath(); ctx.roundRect(-110, -60, 220, 120, 10); ctx.fill()
+    ctx.strokeStyle = '#6a4a28'; ctx.lineWidth = 6; ctx.stroke()
+    ctx.fillStyle = '#3a2a1c'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillText('사과 한 알', 0, -28)
+    ctx.fillStyle = '#c8302a'; ctx.font = 'bold 54px sans-serif'; ctx.fillText('500냥', 0, 22)
+    ctx.restore()
+    // 놀람 효과선 + 땀
+    ctx.save(); ctx.translate(250, 330)
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU + t * 0.4; ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 120, Math.sin(a) * 120); ctx.lineTo(Math.cos(a) * 190, Math.sin(a) * 190); ctx.stroke() }
+    ctx.restore()
+    person(ctx, who.look, 250, 540, 3.5, { facing: 'right', t })
+    drawEmote(ctx, 250, 540 - 215, '...', t)
+    for (let i = 0; i < 3; i++) { const ph = (t * 0.8 + i / 3) % 1; ctx.fillStyle = `rgba(120,200,255,${1 - ph})`; ctx.beginPath(); ctx.moveTo(316, 300 + ph * 40); ctx.quadraticCurveTo(326, 316 + ph * 40, 316, 322 + ph * 40); ctx.quadraticCurveTo(306, 316 + ph * 40, 316, 300 + ph * 40); ctx.fill() }
+    // 날아가는 엽전
+    for (let i = 0; i < 6; i++) {
+      const ph = (t * 0.7 + i / 6) % 1
+      const x = 300 + ph * 220
+      const y = 420 - Math.sin(ph * Math.PI) * 130
+      ctx.fillStyle = '#e8b83a'; ctx.beginPath(); ctx.arc(x, y, 10, 0, TAU); ctx.fill()
+      ctx.fillStyle = '#7a5a14'; ctx.fillRect(x - 3, y - 3, 6, 6)
+    }
+  },
+
+  // 15. 몸살로 앓아누운 날: 빗소리, 이마의 물수건, 곁을 지키는 보호자
+  sick_day(ctx, t, W, H, who) {
+    ctx.fillStyle = grad(ctx, 0, 0, 0, H, [[0, '#2a3a58'], [1, '#4a5a7a']])
+    ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = '#6a5a4a'; ctx.fillRect(0, 452, W, H - 452)
+    // 비 오는 창
+    ctx.fillStyle = '#7a8aa8'; ctx.fillRect(520, 60, 200, 230)
+    ctx.strokeStyle = '#2a2230'; ctx.lineWidth = 6; ctx.strokeRect(520, 60, 200, 230)
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(620, 60); ctx.lineTo(620, 290); ctx.moveTo(520, 175); ctx.lineTo(720, 175); ctx.stroke()
+    ctx.fillStyle = 'rgba(220,230,255,0.25)'; ctx.beginPath(); ctx.arc(600, 120, 26, 0, TAU); ctx.fill()
+    for (let i = 0; i < 26; i++) {
+      const x = 526 + hash(i, 1) * 188
+      const y = 66 + ((hash(i, 2) * 220 + t * 220) % 220)
+      ctx.strokeStyle = 'rgba(200,215,255,0.7)'; ctx.lineWidth = 1.6
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 12); ctx.stroke()
+    }
+    // 침대
+    ctx.fillStyle = '#5a3e26'; ctx.fillRect(60, 372, 640, 56); ctx.fillRect(60, 312, 24, 220); ctx.fillRect(676, 350, 24, 180)
+    ctx.fillStyle = '#e8eef8'; ctx.beginPath(); ctx.roundRect(92, 340, 590, 90, 28); ctx.fill()
+    ctx.fillStyle = '#d6e0f0'; ctx.beginPath(); ctx.roundRect(110, 316, 150, 64, 26); ctx.fill()
+    const bx = 190
+    ctx.fillStyle = who.hairHex; ctx.beginPath(); ctx.ellipse(bx - 8, 340, 62, 40, 0, 0, TAU); ctx.fill()
+    ctx.fillStyle = who.look.skin; ctx.beginPath(); ctx.arc(bx, 344, 40, 0, TAU); ctx.fill()
+    ctx.fillStyle = 'rgba(255,90,90,0.38)'; ctx.beginPath(); ctx.arc(bx, 344, 40, 0, TAU); ctx.fill() // 열
+    ctx.fillStyle = who.hairHex; ctx.beginPath(); ctx.arc(bx, 340, 41, Math.PI * 1.05, Math.PI * 1.95); ctx.lineTo(bx + 36, 332); ctx.quadraticCurveTo(bx, 316, bx - 38, 334); ctx.closePath(); ctx.fill()
+    ctx.fillStyle = '#f4f8ff'; ctx.beginPath(); ctx.roundRect(bx - 28, 322, 56, 16, 6); ctx.fill(); ctx.strokeStyle = '#a8b8d0'; ctx.lineWidth = 1.5; ctx.stroke() // 물수건
+    ctx.strokeStyle = '#3a2a22'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'
+    for (const dx of [-14, 14]) { ctx.beginPath(); ctx.arc(bx + dx, 348, 7, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke() }
+    ctx.beginPath(); ctx.moveTo(bx - 22, 336); ctx.lineTo(bx - 8, 340); ctx.moveTo(bx + 22, 336); ctx.lineTo(bx + 8, 340); ctx.stroke() // 걱정 눈썹
+    ctx.strokeStyle = '#a85a46'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(bx - 6, 361); ctx.quadraticCurveTo(bx, 357, bx + 6, 361); ctx.stroke()
+    for (let i = 0; i < 2; i++) { const ph = (t * 0.7 + i / 2) % 1; ctx.fillStyle = `rgba(150,210,255,${1 - ph})`; ctx.beginPath(); ctx.moveTo(bx + 40, 330 + ph * 30); ctx.quadraticCurveTo(bx + 49, 344 + ph * 30, bx + 40, 350 + ph * 30); ctx.quadraticCurveTo(bx + 31, 344 + ph * 30, bx + 40, 330 + ph * 30); ctx.fill() }
+    const br = Math.sin(t * 2.2) * 2.4
+    ctx.fillStyle = '#7a9ac8'; ctx.beginPath(); ctx.roundRect(150, 376 - br, 540, 80, [26, 26, 12, 12]); ctx.fill()
+    ctx.fillStyle = '#9ab8e0'; for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.arc(190 + i * 58, 402 - br + (i % 2) * 18, 9, 0, TAU); ctx.fill() }
+    // 협탁: 약사발과 김
+    ctx.fillStyle = '#6a4a2c'; ctx.fillRect(560, 410, 120, 12); ctx.fillRect(572, 422, 10, 60); ctx.fillRect(660, 422, 10, 60)
+    ctx.fillStyle = '#d8d0c0'; ctx.beginPath(); ctx.roundRect(590, 380, 60, 30, [4, 4, 20, 20]); ctx.fill()
+    ctx.fillStyle = '#5a3a1a'; ctx.beginPath(); ctx.ellipse(620, 384, 26, 6, 0, 0, TAU); ctx.fill()
+    for (let i = 0; i < 4; i++) { const ph = (t * 0.5 + i / 4) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.7 - ph * 0.7})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(610 + i * 8, 376); ctx.quadraticCurveTo(600 + i * 8 + Math.sin(ph * 6 + i) * 8, 340 - ph * 50, 612 + i * 8, 316 - ph * 70); ctx.stroke() }
+    person(ctx, NPC.parent, 600, 560, 3.2, { facing: 'left', t })
+    drawEmote(ctx, 600, 560 - 200, '...', t)
+    ctx.fillStyle = 'rgba(20,30,60,0.2)'; ctx.fillRect(0, 0, W, H)
+  },
+
+  // 16. 어르신의 말씀: 은행나무 아래 마루, 따뜻한 차 한 잔
+  elder_advice(ctx, t, W, H, who) {
+    ctx.fillStyle = grad(ctx, 0, 0, 0, H * 0.7, [[0, '#ffd89a'], [1, '#ffb878']])
+    ctx.fillRect(0, 0, W, H)
+    glow(ctx, 620, 150, 260, '255,236,180', 0.5)
+    // 은행나무
+    ctx.fillStyle = '#6a4a2c'; ctx.fillRect(110, 190, 34, 280)
+    for (const [x, y, r] of [[60, 150, 90], [170, 120, 100], [250, 190, 80], [110, 230, 90], [200, 240, 70]]) { ctx.fillStyle = '#f2b830'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill() }
+    for (const [x, y, r] of [[90, 130, 50], [190, 110, 55], [140, 200, 50]]) { ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill() }
+    hanokSil(ctx, 330, H * 0.58, 520, 220, '#8a4a3a')
+    // 마루
+    ctx.fillStyle = grad(ctx, 0, 440, 0, H, [[0, '#c8956a'], [1, '#8a5a30']]); ctx.fillRect(0, 440, W, H - 440)
+    ctx.strokeStyle = 'rgba(60,30,10,0.25)'; ctx.lineWidth = 2
+    for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.moveTo(0, 450 + i * 12); ctx.lineTo(W, 450 + i * 12); ctx.stroke() }
+    // 다과상
+    ctx.fillStyle = '#7a4e2a'; ctx.beginPath(); ctx.roundRect(300, 470, 200, 26, 8); ctx.fill(); ctx.fillRect(320, 494, 12, 40); ctx.fillRect(468, 494, 12, 40)
+    ctx.fillStyle = '#e8e0d0'; ctx.beginPath(); ctx.roundRect(340, 442, 70, 30, 10); ctx.fill(); ctx.fillRect(404, 450, 22, 6)
+    for (const x of [436, 466]) { ctx.fillStyle = '#f6f2ea'; ctx.beginPath(); ctx.roundRect(x, 450, 22, 22, [3, 3, 10, 10]); ctx.fill() }
+    for (let i = 0; i < 3; i++) { const ph = (t * 0.5 + i / 3) % 1; ctx.strokeStyle = `rgba(255,255,255,${0.7 - ph * 0.7})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(444 + i * 8, 446); ctx.quadraticCurveTo(436 + i * 8 + Math.sin(ph * 6) * 6, 420 - ph * 40, 446 + i * 8, 396 - ph * 50); ctx.stroke() }
+    person(ctx, NPC.granny, 230, 540, 3.4, { facing: 'right', t, pose: { type: 'wave', p: 0 } })
+    person(ctx, who.look, 600, 548, 3.4, { facing: 'left', t })
+    // 떠오르는 글자 德
+    const by = 250 + Math.sin(t * 1.6) * 8
+    glow(ctx, 415, by, 130, '255,230,150', 0.5)
+    ctx.fillStyle = '#7a4a14'; ctx.font = 'bold 80px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.globalAlpha = 0.85; ctx.fillText('德', 415, by); ctx.globalAlpha = 1
+    for (let i = 0; i < 24; i++) {
+      const ph = (t * 0.2 + hash(i, 5)) % 1
+      ctx.save(); ctx.translate((hash(i, 1) * W + Math.sin(ph * 8 + i) * 18) % W, ph * H); ctx.rotate(ph * 8 + i)
+      ctx.fillStyle = i % 3 ? '#ffd24a' : '#f2a030'; ctx.beginPath(); ctx.ellipse(0, 0, 7, 5, 0, 0, TAU); ctx.fill(); ctx.restore()
+    }
+    twinkles(ctx, t, 14, 18, 300, 150, 260, 200, '#fff6c0')
   },
 }
 

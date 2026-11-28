@@ -117,10 +117,10 @@ export const ACTIVITIES = [
 // --- Random events ----------------------------------------------------------
 export const EVENTS = [
   { cg: 'street_show', text: '거리 공연을 보고 감탄했다.', run: (s) => { s.stats.art = clamp(s.stats.art + 5) } },
-  { text: '친구와 사소한 일로 다투었다.', run: (s) => { s.stress = clamp(s.stress + 8); s.stats.charm = clamp(s.stats.charm - 2) } },
-  { text: '길에서 용돈을 주웠다.', run: (s) => { s.money += 12 } },
+  { cg: 'quarrel', text: '친구와 사소한 일로 다투었다.', run: (s) => { s.stress = clamp(s.stress + 8); s.stats.charm = clamp(s.stats.charm - 2) } },
+  { cg: 'find_coin', text: '길에서 용돈을 주웠다.', run: (s) => { s.money += 12 } },
   {
-    text: '소매치기를 당했다.',
+    cg: 'pickpocket', text: '소매치기를 당했다.',
     condition: (s) => s.money >= 10,
     run: (s) => { s.money = Math.max(0, s.money - 12) },
   },
@@ -133,12 +133,12 @@ export const EVENTS = [
   { cg: 'meditation', text: '명상을 통해 마음의 평화를 얻었다.', run: (s) => { s.stats.faith = clamp(s.stats.faith + 5); s.stress = clamp(s.stress - 10) } },
   { cg: 'sleep_in', text: '오랜만에 늦잠을 잤다.', run: (s) => { s.stress = clamp(s.stress - 10) } },
   {
-    text: '시장에서 바가지를 썼다.',
+    cg: 'overcharged', text: '시장에서 바가지를 썼다.',
     condition: (s) => s.money >= 10,
     run: (s) => { s.money = Math.max(0, s.money - 10) },
   },
-  { text: '몸살이 나서 하루 종일 앓았다.', run: (s) => { s.stress = clamp(s.stress + 14) } },
-  { text: '이웃 어른께 좋은 말씀을 들었다.', run: (s) => { s.stats.faith = clamp(s.stats.faith + 4); s.stats.int = clamp(s.stats.int + 3) } },
+  { cg: 'sick_day', text: '몸살이 나서 하루 종일 앓았다.', run: (s) => { s.stress = clamp(s.stress + 14) } },
+  { cg: 'elder_advice', text: '이웃 어른께 좋은 말씀을 들었다.', run: (s) => { s.stats.faith = clamp(s.stats.faith + 4); s.stats.int = clamp(s.stats.int + 3) } },
   { cg: 'new_clothes', text: '새 옷을 지어 입고 한껏 멋을 냈다.', run: (s) => { s.stats.charm = clamp(s.stats.charm + 5); s.money = Math.max(0, s.money - 8) } },
 ]
 
@@ -219,6 +219,8 @@ export function resolveTurn(state, activity) {
     state.stress = clamp(state.stress - rand(20, 28))
     lines.push(`${state.name}은(는) 몸살로 하루 종일 앓아누웠다.`)
     state.sick = false
+    state.pendingCg = 'sick_day'
+    state.pendingCgText = `${state.name}은(는) 몸살로 하루 종일 앓아누웠다.`
   } else {
     lines.push(activity.run(state))
     if (Math.random() < 0.55) {
