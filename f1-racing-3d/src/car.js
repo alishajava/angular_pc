@@ -36,6 +36,7 @@ export function makeCar(index, team, name, number, isPlayer) {
     surf: 'track', lap: 0, lapStart: 0, lapTimes: [], best: Infinity, finished: false, finishT: 0,
     skill: 1, laneOff: 0, laneTarget: 0, baseLane: 0, react: 0, slip: false, slide: 0,
     pos: 0, bump: 0, hitFlash: 0, boost: 1, boosting: false, boostOn: false, padCool: {},
+    damage: 0, wingLost: false, wheelLost: 0, dmgSide: 0, events: [], hitX: 0, hitY: 0,
   }
 }
 
@@ -65,7 +66,9 @@ export function stepCar(c, tr, dt, canDrive) {
   const gripF = (off ? 0.55 : 1) * (1 - 0.3 * c.brk)
   const spd = Math.max(Math.abs(vf), 40)
   const omega = c.steer * Math.min(3.2, (ALAT * gripF) / spd) * clamp(Math.abs(vf) / 45, 0, 1) * (vf >= 0 ? 1 : -1)
-  c.a += omega * dt
+  // 휠/윙이 망가지면 한쪽으로 쏠린다
+  const pull = (c.wheelLost ? c.wheelLost * 0.55 : c.dmgSide * c.damage * 0.28) * clamp(Math.abs(vf) / 380, 0, 1)
+  c.a += (omega + pull) * dt
   fx = Math.cos(c.a)
   fy = Math.sin(c.a)
   vf = c.vx * fx + c.vy * fy
@@ -76,11 +79,12 @@ export function stepCar(c, tr, dt, canDrive) {
   c.boostOn = bst
   if (bst) c.boost = Math.max(0, c.boost - dt * 0.26)
   else if (canDrive) c.boost = Math.min(1, c.boost + dt * 0.05)
-  const vcap = VMAX * (off ? (c.surf === 'gravel' ? 0.55 : 0.42) : 1) + (c.slip && !off ? 95 : 0) + (bst ? 330 : 0)
+  const dmgK = 1 - 0.42 * c.damage // 파손되면 최고속도 · 가속이 떨어진다
+  const vcap = (VMAX * (off ? (c.surf === 'gravel' ? 0.55 : 0.42) : 1) + (c.slip && !off ? 95 : 0) + (bst ? 330 : 0)) * dmgK
   let acc = 0
   const thr = canDrive ? c.thr : 0
   const brk = canDrive ? c.brk : 0
-  if (thr > 0) acc += ACC * (c.slip ? 1.2 : 1) * Math.max(0, 1 - Math.max(0, vf) / vcap) * thr
+  if (thr > 0) acc += ACC * (c.slip ? 1.2 : 1) * (1 - 0.3 * c.damage) * Math.max(0, 1 - Math.max(0, vf) / vcap) * thr
   if (bst) acc += 760 * Math.max(0, 1 - Math.max(0, vf) / vcap)
   if (brk > 0) acc += vf > 8 ? -BRAKE * brk : -330 * brk
   acc -= vf * Math.abs(vf) * DRAG + vf * 0.12
@@ -117,6 +121,8 @@ export function trackInfo(c, tr, full = false) {
       c.vy -= ny * vn * 1.35
       c.hitFlash = Math.min(1, vn / 400)
       c.bump = Math.max(c.bump, vn)
+      c.hitX = c.x
+      c.hitY = c.y
     }
     c.dist = wall
   }
@@ -164,7 +170,7 @@ export function aiDrive(c, tr, cars, dt, race) {
   const diff = wrapA(want - c.a)
   c.steerTarget = clamp(diff * 2.6, -1, 1)
   // 속도표 (브레이킹 구간이 미리 반영돼 있다)
-  const sk = c.skillEff ?? c.skill
+  const sk = (c.skillEff ?? c.skill) * (1 - 0.35 * c.damage)
   const vi = Math.floor(c.fidx + 3 + speed / 260) % N
   let vt = Math.min(tr.vprof[vi] * sk, 1100 * sk)
   vt = Math.min(vt, blockSpeed)
@@ -206,12 +212,33 @@ export function collide(a, b) {
           const j = -rv * 0.55
           a.vx -= nx * j; a.vy -= ny * j
           b.vx += nx * j; b.vy += ny * j
+          if (-rv > a.bump) { a.hitX = (ax + bx) / 2; a.hitY = (ay + by) / 2 }
+          if (-rv > b.bump) { b.hitX = (ax + bx) / 2; b.hitY = (ay + by) / 2 }
           a.bump = Math.max(a.bump, -rv)
           b.bump = Math.max(b.bump, -rv)
+          // 부딪힌 위치에 따라 차가 돌아간다 (앞쪽을 맞으면 코가 밀려난다)
+          const cross = (af[0] * ny - af[1] * nx)
+          const crossB = (bf[0] * ny - bf[1] * nx)
+          a.a += clamp(-oa * cross * -rv * 0.00005, -0.2, 0.2)
+          b.a += clamp(ob * crossB * -rv * 0.00005, -0.2, 0.2)
         }
         hit = true
       }
     }
   }
   return hit
+}
+
+// 프레임 끝에서 한 번: 이번 프레임의 최대 충격(c.bump)으로 파손을 계산한다.
+// 가벼운 접촉(충격 75 미만)은 피해가 없다. scale 은 난이도별 배율.
+export function settleDamage(c, scale = 1) {
+  const imp = c.bump
+  if (imp < 75) return
+  c.damage = Math.min(0.92, c.damage + ((imp - 60) / 2600) * scale)
+  c.hitFlash = Math.max(c.hitFlash, Math.min(1, imp / 380))
+  if (!c.dmgSide) c.dmgSide = Math.random() < 0.5 ? -1 : 1
+  c.events.push({ type: 'hit', power: imp, x: c.hitX || c.x, y: c.hitY || c.y })
+  const eff = imp * scale
+  if (!c.wingLost && (eff > 240 || c.damage > 0.16)) { c.wingLost = true; c.events.push({ type: 'wing' }) }
+  if (!c.wheelLost && (c.damage > 0.6 || eff > 800)) { c.wheelLost = c.dmgSide; c.events.push({ type: 'wheel', side: c.dmgSide }) }
 }

@@ -1,8 +1,9 @@
 // F1 그랑프리 레이싱 3D — 운전석 시점 (three.js). 차량 물리 · AI 7대 · 서킷 3개 + 직접 그리기 · 부스터 · 슬립스트림
 import { TRACKS, buildTrack, pointAt, customFromStroke } from './tracks.js'
-import { TEAMS, DRIVERS, KMH, VMAX, clamp, wrapA, makeCar, placeCar, stepCar, trackInfo, aiDrive, collide, speedOf } from './car.js'
+import { TEAMS, DRIVERS, KMH, VMAX, clamp, wrapA, makeCar, placeCar, stepCar, trackInfo, aiDrive, collide, speedOf, settleDamage } from './car.js'
 import { unlockAudio, updateEngine, sfx, toggleMute, isMuted } from './sfx.js'
 import * as THREE from 'three'
+import { createFx } from './fx3d.js'
 import { buildTrackGroup, makeSky, makeCarModel, makeSteeringWheel } from './world3d.js'
 
 const canvas = document.getElementById('game') // 위에 겹친 HUD(2D) 캔버스
@@ -19,6 +20,7 @@ const SETTINGS_KEY = 'f1-racing-3d-settings-v1' // v2: 기본 난이도를 '쉬�
 const BEST_KEY = 'f1-racing-3d-best-v1'
 const LAP_CHOICES = [2, 3, 5, 8]
 const DIFF_NAMES = ['쉬움', '보통', '어려움']
+const DMG_SCALE = [0.55, 0.85, 1.15] // 내 차가 받는 파손 배율
 const DIFF_SKILL = [0.5, 0.7, 0.88] // AI 실력 (1.0 = 사람이 낼 수 있는 한계에 가까움)
 const settings = { track: 0, laps: 1, diff: 0, team: 0 }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')) } catch { /* noop */ }
@@ -398,10 +400,10 @@ function playerControl(c) {
     const diff = wrapA(Math.atan2(target.y - c.y, target.x - c.x) - c.a)
     steer = clamp(diff * 2.4, -1, 1)
     if (!brk) {
-      thr = 1
-      // 급하게 꺾어야 하면 알아서 속도를 줄여 준다
+      thr = 1 // 마우스를 누르고 있는 동안은 계속 가속
+      // 거의 반대쪽(뒤)을 눌렀을 때만 알아서 속도를 줄여 방향을 돌린다
       const sp = Math.hypot(c.vx, c.vy)
-      if (Math.abs(diff) > 0.8 && sp > 380) { thr = 0; brk = 0.55 }
+      if (Math.abs(diff) > 2.0 && sp > 350) { thr = 0; brk = 0.5 }
     }
   }
   c.thr = thr
@@ -454,10 +456,7 @@ function simulate(dt) {
     stepCar(c, tr, dt, race.go)
   }
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
-    if (collide(cars[i], cars[j]) && (cars[i].isPlayer || cars[j].isPlayer) && Math.max(cars[i].bump, cars[j].bump) > 60) {
-      sfx.hit(Math.min(2, Math.max(cars[i].bump, cars[j].bump) / 250))
-      race.shake = Math.min(1, Math.max(race.shake, 0.4))
-    }
+    collide(cars[i], cars[j])
   }
   const N = tr.N
   for (const c of cars) {
@@ -477,7 +476,9 @@ function simulate(dt) {
     }
     if (c.isPlayer && c.boostOn && !c.wasBoost && !race.attract) sfx.boost()
     c.wasBoost = c.boostOn
-    if (c.isPlayer && c.bump > 120 && c.dist >= tr.width / 2 + 189) { sfx.hit(1); race.shake = Math.max(race.shake, 0.5) }
+    // 충돌 · 벽에 부딪힌 충격으로 파손 (난이도가 낮을수록 덜 부서진다)
+    settleDamage(c, c.isPlayer ? DMG_SCALE[settings.diff] : 1)
+    handleCarEvents(c)
     // 랩 처리
     const li = Math.floor(c.prog / N)
     if (li > c.maxLap) {
@@ -537,6 +538,7 @@ root.add(new THREE.HemisphereLight(0xdfeeff, 0x4a6a45, 1.0))
 const sunLight = new THREE.DirectionalLight(0xfff3dc, 1.0)
 sunLight.position.set(4000, 8000, 2500)
 root.add(sunLight)
+const fx = createFx(root)
 const sky = makeSky()
 scene.add(sky)
 const camera = new THREE.PerspectiveCamera(80, W / H, 0.5, 40000)
@@ -595,6 +597,37 @@ function setupModels() {
 const camPos = new THREE.Vector3()
 let lastRender = performance.now()
 
+// 충돌 이벤트 → 불꽃 · 파편 · 부품 이탈 · 소리 · 알림
+function handleCarEvents(c) {
+  for (const ev of c.events) {
+    if (ev.type === 'hit') {
+      const n = clamp(Math.floor(ev.power / 22), 4, 28)
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.283
+        const sp = 140 + Math.random() * 420
+        const bright = i % 3 === 0
+        fx.chip(ev.x, 8 + Math.random() * 6, ev.y, Math.cos(a) * sp + c.vx * 0.3, 160 + Math.random() * 380, Math.sin(a) * sp + c.vy * 0.3,
+          bright ? 0xffd23f : i % 2 ? c.team.body : '#1b1d22', bright ? 1.6 : 3 + Math.random() * 4, bright ? 1.6 : 2 + Math.random() * 3, bright ? 7 : 3 + Math.random() * 4, bright ? 0.45 : 1.8 + Math.random())
+      }
+      if (c.isPlayer && !race.attract) { sfx.crash(ev.power / 260); race.shake = Math.max(race.shake, Math.min(1, ev.power / 420)) }
+    } else if (ev.type === 'wing') {
+      const fxv = Math.cos(c.a)
+      const fzv = Math.sin(c.a)
+      for (let i = 0; i < 3; i++) fx.chip(c.x + fxv * 44, 6, c.y + fzv * 44, c.vx * 0.9 + (Math.random() - 0.5) * 260, 200 + Math.random() * 200, c.vy * 0.9 + (Math.random() - 0.5) * 260, i === 1 ? c.team.accent : c.team.body, 9, 2, 14, 7)
+      if (c.isPlayer && !race.attract) toast('프런트 윙이 부러졌어요!', '#ff8a5c', 2.6)
+    } else if (ev.type === 'wheel') {
+      const fxv = Math.cos(c.a)
+      const fzv = Math.sin(c.a)
+      const rx = -fzv * ev.side
+      const rz = fxv * ev.side
+      fx.chip(c.x + fxv * 21 + rx * 15, 6, c.y + fzv * 21 + rz * 15, c.vx * 1.1 + rx * 300, 320, c.vy * 1.1 + rz * 300, '#15171b', 11, 11, 8, 9)
+      if (c.isPlayer && !race.attract) toast('바퀴가 떨어졌어요! 한쪽으로 쏠려요', '#ff5c5c', 3)
+    }
+  }
+  c.events.length = 0
+  if (c.isPlayer && !race.attract && c.damage > 0.5 && !race.warned) { race.warned = true; toast('차가 많이 상했어요. 속도가 떨어져요', '#ff8a5c', 2.6) }
+}
+
 function updateModels(dt) {
   for (const c of race.cars) {
     const md = c.model
@@ -609,6 +642,17 @@ function updateModels(dt) {
     for (const piv of u.pivots) piv.rotation.y = -c.steer * 0.45
     u.helmet.visible = !(c.isPlayer && camMode === 'cockpit')
     for (const m of u.rear) m.visible = !(c.isPlayer && camMode === 'cockpit')
+    for (const m of u.frontWing) m.visible = !c.wingLost
+    if (c.wheelLost) u.wheels[c.wheelLost > 0 ? 2 : 0].visible = false
+    if (c.wheelLost) md.rotation.x += c.wheelLost * 0.05 // 바퀴가 없는 쪽으로 기운다
+    // 파손된 차는 연기 · 불을 뿜는다
+    const ref = race.player || race.cars[0]
+    if (dt > 0 && c.damage > 0.3 && Math.hypot(c.x - ref.x, c.y - ref.y) < 4000) {
+      const ex = c.x - Math.cos(c.a) * 22
+      const ez = c.y - Math.sin(c.a) * 22
+      if (Math.random() < (c.damage - 0.25) * 1.2) fx.puffAt(ex, 16, ez, 'smoke')
+      if (c.damage > 0.72 && Math.random() < 0.8) fx.puffAt(ex, 14, ez, 'fire')
+    }
   }
 }
 
@@ -621,7 +665,7 @@ function updateCameraRig(dt) {
     if (camera.parent !== md) { camera.parent && camera.parent.remove(camera); md.add(camera) }
     camera.position.set(-2, 13.2, 0)
     camera.rotation.set(-0.035 + Math.sin(race.t * 31) * 0.0007 * (speedOf(target) / VMAX), -Math.PI / 2, 0)
-    const boostShake = target.boostOn ? 0.5 : 0
+    const boostShake = (target.boostOn ? 0.5 : 0) + race.shake * 2.2
     if (boostShake) camera.position.add(tmpV.set((Math.random() - 0.5) * boostShake, (Math.random() - 0.5) * boostShake, (Math.random() - 0.5) * boostShake))
   } else {
     if (camera.parent !== scene) { camera.parent && camera.parent.remove(camera); scene.add(camera) }
@@ -691,6 +735,7 @@ function screenToWorld(sx, sy) {
 const MIRROR = { x: (W - 250) / 2, y: 8, w: 250, h: 62 }
 function render3D(dt) {
   updateModels(dt)
+  fx.update(dt)
   updateCameraRig(dt)
   if (curGroup) {
     const u = curGroup.userData
@@ -764,6 +809,7 @@ function drawHUD() {
     text(g, 208, y + 2, 13, '#cfd6e4', 'right', 'normal')
   })
   if (!p) return
+  if (p.hitFlash > 0.03) { ctx.fillStyle = `rgba(255,40,30,${p.hitFlash * 0.38})`; ctx.fillRect(0, 0, W, H) }
   if (camMode === 'cockpit' && !race.attract) {
     ctx.strokeStyle = 'rgba(20,22,28,0.95)'
     ctx.lineWidth = 6
@@ -824,6 +870,13 @@ function drawHUD() {
     ctx.fillStyle = k / 15 < rpm ? (k > 11 ? '#ff3b3b' : k > 8 ? '#ffd23f' : '#4be38d') : 'rgba(255,255,255,0.12)'
     ctx.fillRect(20 + k * 15.4, H - 92, 12, 11)
   }
+  // 파손 게이지
+  panel(10, H - 164, 250, 28)
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'
+  ctx.fillRect(76, H - 156, 176, 12)
+  ctx.fillStyle = p.damage > 0.65 ? '#ff4b3b' : p.damage > 0.3 ? '#ffb347' : '#4be38d'
+  ctx.fillRect(76, H - 156, 176 * clamp(p.damage / 0.92, 0, 1), 12)
+  text('DAMAGE', 18, H - 145, 13, '#ffb0a0')
   // 부스터 게이지
   panel(10, H - 134, 250, 28)
   ctx.fillStyle = 'rgba(255,255,255,0.12)'

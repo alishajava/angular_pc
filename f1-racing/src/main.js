@@ -1,6 +1,6 @@
 // F1 그랑프리 레이싱 — 탑다운 캔버스 레이싱 (차량 물리 · AI 7대 · 3개 서킷 · 출발 신호 · 랩 타임 · 슬립스트림)
 import { TRACKS, buildTrack, pointAt, customFromStroke } from './tracks.js'
-import { TEAMS, DRIVERS, KMH, VMAX, clamp, wrapA, makeCar, placeCar, stepCar, trackInfo, aiDrive, collide, drawCar, speedOf } from './car.js'
+import { TEAMS, DRIVERS, KMH, VMAX, clamp, wrapA, makeCar, placeCar, stepCar, trackInfo, aiDrive, collide, drawCar, speedOf, settleDamage } from './car.js'
 import { unlockAudio, updateEngine, sfx, toggleMute, isMuted } from './sfx.js'
 
 const canvas = document.getElementById('game')
@@ -16,6 +16,7 @@ const SETTINGS_KEY = 'f1-racing-settings-v2' // v2: 기본 난이도를 '쉬움'
 const BEST_KEY = 'f1-racing-best-v1'
 const LAP_CHOICES = [2, 3, 5, 8]
 const DIFF_NAMES = ['쉬움', '보통', '어려움']
+const DMG_SCALE = [0.55, 0.85, 1.15] // 내 차가 받는 파손 배율
 const DIFF_SKILL = [0.5, 0.7, 0.88] // AI 실력 (1.0 = 사람이 낼 수 있는 한계에 가까움)
 const settings = { track: 0, laps: 1, diff: 0, team: 0 }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')) } catch { /* noop */ }
@@ -406,10 +407,10 @@ function playerControl(c) {
     const diff = wrapA(Math.atan2(target.y - c.y, target.x - c.x) - c.a)
     steer = clamp(diff * 2.4, -1, 1)
     if (!brk) {
-      thr = 1
-      // 급하게 꺾어야 하면 알아서 속도를 줄여 준다
+      thr = 1 // 마우스를 누르고 있는 동안은 계속 가속
+      // 거의 반대쪽(뒤)을 눌렀을 때만 알아서 속도를 줄여 방향을 돌린다
       const sp = Math.hypot(c.vx, c.vy)
-      if (Math.abs(diff) > 0.8 && sp > 380) { thr = 0; brk = 0.55 }
+      if (Math.abs(diff) > 2.0 && sp > 350) { thr = 0; brk = 0.5 }
     }
   }
   c.thr = thr
@@ -462,10 +463,7 @@ function simulate(dt) {
     stepCar(c, tr, dt, race.go)
   }
   for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
-    if (collide(cars[i], cars[j]) && (cars[i].isPlayer || cars[j].isPlayer) && Math.max(cars[i].bump, cars[j].bump) > 60) {
-      sfx.hit(Math.min(2, Math.max(cars[i].bump, cars[j].bump) / 250))
-      race.shake = Math.min(1, Math.max(race.shake, 0.4))
-    }
+    collide(cars[i], cars[j])
   }
   const N = tr.N
   for (const c of cars) {
@@ -485,7 +483,9 @@ function simulate(dt) {
     }
     if (c.isPlayer && c.boostOn && !c.wasBoost && !race.attract) sfx.boost()
     c.wasBoost = c.boostOn
-    if (c.isPlayer && c.bump > 120 && c.dist >= tr.width / 2 + 189) { sfx.hit(1); race.shake = Math.max(race.shake, 0.5) }
+    // 충돌 · 벽에 부딪힌 충격으로 파손 (난이도가 낮을수록 덜 부서진다)
+    settleDamage(c, c.isPlayer ? DMG_SCALE[settings.diff] : 1)
+    handleCarEvents(c)
     // 랩 처리
     const li = Math.floor(c.prog / N)
     if (li > c.maxLap) {
@@ -526,12 +526,18 @@ function simulate(dt) {
   for (const c of cars) {
     if (Math.abs(c.x - cam.x) > 1400 || Math.abs(c.y - cam.y) > 1400) continue
     const sp = speedOf(c)
+    if (c.damage > 0.3 && Math.random() < (c.damage - 0.25) * 0.9) addParticle(c, '#3d3d42', 1.0, 11)
+    if (c.damage > 0.72 && Math.random() < 0.7) addParticle(c, '#ff8a2a', 0.35, 8)
     if (c.boostOn && Math.random() < 0.9) addParticle(c, Math.random() < 0.5 ? '#ffb347' : '#8fd8ff', 0.28, 7)
     if (c.surf !== 'track' && sp > 140 && Math.random() < 0.7) addParticle(c, c.surf === 'gravel' ? '#cdbb8e' : '#5d8f4a', 0.7, 14)
     else if ((c.slide > 0.75 || (c.brk > 0.9 && sp > 500)) && Math.random() < 0.6) addParticle(c, '#e8e8ee', 0.5, 10)
   }
   particles = particles.filter((q) => (q.t -= dt) > 0)
-  for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.r += dt * 26 }
+  for (const q of particles) {
+    q.x += q.vx * dt
+    q.y += q.vy * dt
+    if (q.kind) { q.rot += q.vr * dt; q.vx *= 1 - 1.4 * dt; q.vy *= 1 - 1.4 * dt } else q.r += dt * 26
+  }
   for (const t of toasts) t.t -= dt
   toasts = toasts.filter((t) => t.t > 0)
   race.shake = Math.max(0, race.shake - dt * 2.5)
@@ -541,6 +547,38 @@ function simulate(dt) {
     if (isFinite(best)) race.newBest = saveBest(race.tr.def.id, best)
     mode = 'results'
   }
+}
+// 충돌 이벤트 → 불꽃 · 파편 · 부품 이탈 · 소리 · 알림
+function chip(x, y, vx, vy, color, w, h, life) {
+  if (particles.length > 320) return
+  particles.push({ kind: 'chip', x, y, vx, vy, r: 0, t: life, max: life, color, w, h, rot: Math.random() * 6.3, vr: (Math.random() - 0.5) * 16 })
+}
+function handleCarEvents(c) {
+  for (const ev of c.events) {
+    const near = Math.abs(c.x - cam.x) < 1400 && Math.abs(c.y - cam.y) < 1400
+    if (ev.type === 'hit' && near) {
+      const n = clamp(Math.floor(ev.power / 26), 3, 24)
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.3
+        const sp = 120 + Math.random() * 420
+        if (i % 3 === 0) particles.push({ kind: 'spark', x: ev.x, y: ev.y, vx: Math.cos(a) * sp * 1.4, vy: Math.sin(a) * sp * 1.4, r: 0, t: 0.35, max: 0.35, color: '#ffd23f' })
+        else chip(ev.x, ev.y, Math.cos(a) * sp + c.vx * 0.3, Math.sin(a) * sp + c.vy * 0.3, i % 2 ? c.team.body : '#1b1d22', 5 + Math.random() * 7, 3 + Math.random() * 4, 1.6 + Math.random())
+      }
+      if (c.isPlayer && !race.attract) { sfx.crash(ev.power / 260); race.shake = Math.max(race.shake, Math.min(1, ev.power / 420)) } else if (!race.attract && near && ev.power > 200) sfx.hit(0.6)
+    } else if (ev.type === 'wing' && near) {
+      const fx = Math.cos(c.a)
+      const fy = Math.sin(c.a)
+      for (let i = 0; i < 3; i++) chip(c.x + fx * 30, c.y + fy * 30, c.vx * 0.9 + (Math.random() - 0.5) * 260, c.vy * 0.9 + (Math.random() - 0.5) * 260, i === 1 ? c.team.accent : c.team.body, 16, 8, 6)
+      if (c.isPlayer && !race.attract) toast('프런트 윙이 부러졌어요!', '#ff8a5c', 2.6)
+    } else if (ev.type === 'wheel' && near) {
+      const fx = Math.cos(c.a)
+      const fy = Math.sin(c.a)
+      chip(c.x + fx * 17 - fy * 15 * ev.side, c.y + fy * 17 + fx * 15 * ev.side, c.vx * 1.1 - fy * 300 * ev.side, c.vy * 1.1 + fx * 300 * ev.side, '#15171b', 13, 8, 8)
+      if (c.isPlayer && !race.attract) toast('바퀴가 떨어졌어요! 한쪽으로 쏠려요', '#ff5c5c', 3)
+    }
+  }
+  c.events.length = 0
+  if (c.isPlayer && !race.attract && c.damage > 0.5 && !race.warned) { race.warned = true; toast('차가 많이 상했어요. 속도가 떨어져요', '#ff8a5c', 2.6) }
 }
 function addParticle(c, color, life, r) {
   if (particles.length > 170) return
@@ -649,6 +687,23 @@ function drawWorld() {
   drawStartArea(tr)
   // 입자
   for (const q of particles) {
+    if (q.kind === 'chip') {
+      ctx.globalAlpha = clamp(q.t / 0.6, 0, 1)
+      ctx.save()
+      ctx.translate(q.x, q.y)
+      ctx.rotate(q.rot)
+      ctx.fillStyle = q.color
+      ctx.fillRect(-q.w / 2, -q.h / 2, q.w, q.h)
+      ctx.restore()
+      continue
+    }
+    if (q.kind === 'spark') {
+      ctx.globalAlpha = clamp(q.t / q.max, 0, 1)
+      ctx.strokeStyle = q.color
+      ctx.lineWidth = 3
+      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.04, q.y - q.vy * 0.04); ctx.stroke()
+      continue
+    }
     ctx.globalAlpha = clamp(q.t / q.max, 0, 1) * 0.55
     ctx.fillStyle = q.color
     ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, 6.3); ctx.fill()
@@ -828,6 +883,13 @@ function drawHUD() {
     ctx.fillStyle = k / 15 < rpm ? (k > 11 ? '#ff3b3b' : k > 8 ? '#ffd23f' : '#4be38d') : 'rgba(255,255,255,0.12)'
     ctx.fillRect(20 + k * 15.4, H - 92, 12, 11)
   }
+  // 파손 게이지
+  panel(10, H - 164, 250, 28)
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'
+  ctx.fillRect(76, H - 156, 176, 12)
+  ctx.fillStyle = p.damage > 0.65 ? '#ff4b3b' : p.damage > 0.3 ? '#ffb347' : '#4be38d'
+  ctx.fillRect(76, H - 156, 176 * clamp(p.damage / 0.92, 0, 1), 12)
+  text('DAMAGE', 18, H - 145, 13, '#ffb0a0')
   // 부스터 게이지
   panel(10, H - 134, 250, 28)
   ctx.fillStyle = 'rgba(255,255,255,0.12)'

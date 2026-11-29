@@ -358,9 +358,6 @@ export function makeCarModel(team, isPlayer) {
   addS(new THREE.BoxGeometry(16, 0.4, 3.4), 'acc', 20, 11.1, 0) // 줄무늬
   addS(new THREE.CylinderGeometry(1.6, 4.6, 30, 10), 'body', 34, 5.5, 0, Math.PI / 2) // 노즈
   for (const s of [-1, 1]) addS(new THREE.BoxGeometry(20, 6, 8), 'body', -2, 6, s * 10) // 사이드 포드
-  // 앞 날개
-  addS(new THREE.BoxGeometry(7, 1.4, 34), 'acc', 46, 2.2, 0)
-  for (const s of [-1, 1]) addS(new THREE.BoxGeometry(8, 6, 1), 'body', 46, 4.4, s * 17)
   // 서스펜션 암 · 헤일로
   for (const s of [-1, 1]) addS(new THREE.BoxGeometry(2, 1.2, 8), 'black', 21, 5.6, s * 9)
   const halo = new THREE.TorusGeometry(4.6, 0.38, 6, 14, Math.PI)
@@ -371,6 +368,10 @@ export function makeCarModel(team, isPlayer) {
     const merged = mergeGeometries(parts[k])
     g.add(new THREE.Mesh(merged, { body, acc, black }[k]))
   }
+  // 앞 날개 (충돌로 부러지면 숨긴다)
+  const frontWing = []
+  frontWing.push(add(new THREE.BoxGeometry(7, 1.4, 34), acc, 46, 2.2, 0))
+  for (const s of [-1, 1]) frontWing.push(add(new THREE.BoxGeometry(8, 6, 1), body, 46, 4.4, s * 17))
   // 뒷 날개 (운전석 시점에서는 숨긴다)
   const rear = []
   rear.push(add(new THREE.BoxGeometry(7, 1.6, 28), acc, -31, 18, 0))
@@ -403,7 +404,7 @@ export function makeCarModel(team, isPlayer) {
   blob.rotation.x = -Math.PI / 2
   blob.position.set(0, 0.55, 0)
   g.add(blob)
-  g.userData = { wheels, pivots, helmet, rear, blob }
+  g.userData = { wheels, pivots, helmet, rear, blob, frontWing }
   return g
 }
 

@@ -105,6 +105,26 @@ function whoosh(dur) {
   src.connect(bp).connect(g).connect(master)
   src.start(t)
 }
+// 충돌 소리: 저역 잡음이 빠르게 사라지는 '쾅'
+function crunch(vol) {
+  if (!ctx) return
+  const t = ctx.currentTime
+  const len = Math.floor(ctx.sampleRate * 0.4)
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+  const d = buf.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len)
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  const lp = ctx.createBiquadFilter()
+  lp.type = 'lowpass'
+  lp.frequency.setValueAtTime(1800, t)
+  lp.frequency.exponentialRampToValueAtTime(200, t + 0.35)
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(0.35 * vol, t)
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.38)
+  src.connect(lp).connect(g).connect(master)
+  src.start(t)
+}
 export const sfx = {
   light: () => beep(740, 0.22),
   go: () => { beep(1480, 0.5, 0.2); beep(1110, 0.5, 0.12) },
@@ -114,5 +134,6 @@ export const sfx = {
   finish: () => { for (let i = 0; i < 4; i++) setTimeout(() => beep(660 + i * 220, 0.2, 0.16, 'triangle'), i * 140) },
   tick: () => beep(520, 0.05, 0.1, 'triangle'),
   boost: () => whoosh(0.45),
+  crash: (v = 1) => { crunch(Math.min(1, 0.4 + v * 0.3)); beep(70, 0.25, 0.16, 'sawtooth') },
   pad: () => { beep(660, 0.08, 0.14, 'triangle'); setTimeout(() => beep(990, 0.14, 0.14, 'triangle'), 70); whoosh(0.3) },
 }
