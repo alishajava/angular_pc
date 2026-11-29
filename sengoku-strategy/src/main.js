@@ -1262,157 +1262,654 @@ function territoryPath(cx, cy, shape) {
   ctx.closePath()
 }
 
-function drawMapGrid() {
-  ctx.strokeStyle = 'rgba(139, 115, 70, 0.25)'
-  ctx.lineWidth = 1
-  for (let x = 0; x <= CANVAS_W; x += 40) {
-    ctx.beginPath()
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, CANVAS_H)
-    ctx.stroke()
-  }
-  for (let y = 0; y <= CANVAS_H; y += 40) {
-    ctx.beginPath()
-    ctx.moveTo(0, y)
-    ctx.lineTo(CANVAS_W, y)
-    ctx.stroke()
+// ───────────────────────── 지도 그래픽 ─────────────────────────
+function seeded(seed) {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
   }
 }
 
+// 바다 + 대륙(해안선) + 숲/산/강/나침반을 한 번만 그려 두고 매 프레임 복사한다
+let mapBackdrop = null
+function buildMapBackdrop() {
+  const c = document.createElement('canvas')
+  c.width = CANVAS_W
+  c.height = CANVAS_H
+  const g = c.getContext('2d')
+  const rnd = seeded(7)
+  // 바다
+  const sea = g.createLinearGradient(0, 0, 0, CANVAS_H)
+  sea.addColorStop(0, '#7fb6bb')
+  sea.addColorStop(1, '#5a97a4')
+  g.fillStyle = sea
+  g.fillRect(0, 0, CANVAS_W, CANVAS_H)
+  g.strokeStyle = 'rgba(255,255,255,0.18)'
+  g.lineWidth = 1.5
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * CANVAS_W
+    const y = rnd() * CANVAS_H
+    g.beginPath()
+    g.moveTo(x, y)
+    g.quadraticCurveTo(x + 7, y - 4, x + 14, y)
+    g.quadraticCurveTo(x + 21, y + 4, x + 28, y)
+    g.stroke()
+  }
+  // 대륙: 둥근 외곽선(해안) — 지도 영역보다 약간 크게
+  const cx = MAP_X0 + MAP_W / 2
+  const cy = MAP_Y0 + MAP_H / 2
+  const pts = []
+  const N = 46
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2
+    const wob = 1 + Math.sin(a * 3 + 1) * 0.045 + Math.sin(a * 7) * 0.03 + (rnd() - 0.5) * 0.04
+    pts.push([cx + Math.cos(a) * (MAP_W / 2 + 120) * wob, cy + Math.sin(a) * (MAP_H / 2 + 70) * wob])
+  }
+  const land = () => {
+    g.beginPath()
+    pts.forEach(([x, y], i) => {
+      const [nx, ny] = pts[(i + 1) % N]
+      const mx = (x + nx) / 2
+      const my = (y + ny) / 2
+      if (i === 0) g.moveTo((pts[N - 1][0] + x) / 2, (pts[N - 1][1] + y) / 2)
+      g.quadraticCurveTo(x, y, mx, my)
+    })
+    g.closePath()
+  }
+  // 얕은 물 + 해안 그림자
+  g.save()
+  g.shadowColor = 'rgba(30,70,80,0.55)'
+  g.shadowBlur = 22
+  land()
+  g.fillStyle = '#c8bb8a'
+  g.fill()
+  g.restore()
+  land()
+  g.lineWidth = 12
+  g.strokeStyle = 'rgba(190,230,230,0.35)'
+  g.stroke()
+  const grd = g.createRadialGradient(cx, cy, 40, cx, cy, 460)
+  grd.addColorStop(0, '#efe3bd')
+  grd.addColorStop(0.7, '#e2d3a2')
+  grd.addColorStop(1, '#cdbb86')
+  land()
+  g.fillStyle = grd
+  g.fill()
+  g.lineWidth = 3
+  g.strokeStyle = '#7a6638'
+  g.stroke()
+  // 종이 질감(점 + 섬유)
+  g.save()
+  land()
+  g.clip()
+  for (let i = 0; i < 1700; i++) {
+    g.fillStyle = `rgba(${90 + rnd() * 40},${70 + rnd() * 30},40,${0.03 + rnd() * 0.05})`
+    g.fillRect(rnd() * CANVAS_W, rnd() * CANVAS_H, 1 + rnd() * 2, 1 + rnd() * 2)
+  }
+  g.strokeStyle = 'rgba(120,95,50,0.07)'
+  g.lineWidth = 1
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * CANVAS_W
+    const y = rnd() * CANVAS_H
+    g.beginPath()
+    g.moveTo(x, y)
+    g.lineTo(x + (rnd() - 0.5) * 60, y + (rnd() - 0.5) * 30)
+    g.stroke()
+  }
+  // 강: 지도를 가로지르는 푸른 곡선
+  g.lineCap = 'round'
+  for (const [pathPts, w] of [[[[MAP_X0 + 120, MAP_Y0 + 40], [MAP_X0 + 260, MAP_Y0 + 120], [MAP_X0 + 330, MAP_Y0 + 210], [MAP_X0 + 520, MAP_Y0 + 250], [MAP_X0 + 690, MAP_Y0 + 330]], 7], [[[MAP_X0 + 420, MAP_Y0 + 10], [MAP_X0 + 470, MAP_Y0 + 90], [MAP_X0 + 520, MAP_Y0 + 200]], 4]]) {
+    g.beginPath()
+    g.moveTo(pathPts[0][0], pathPts[0][1])
+    for (let i = 1; i < pathPts.length; i++) {
+      const [px, py] = pathPts[i - 1]
+      const [qx, qy] = pathPts[i]
+      g.quadraticCurveTo(px + (qx - px) * 0.5, py - 18, qx, qy)
+    }
+    g.strokeStyle = 'rgba(96,150,170,0.85)'
+    g.lineWidth = w
+    g.stroke()
+    g.strokeStyle = 'rgba(170,215,225,0.6)'
+    g.lineWidth = w * 0.4
+    g.stroke()
+  }
+  // 숲과 산 (영지 근처는 피한다)
+  const centers = REGION_DEFS.map((r) => [r.x + MAP_X0, r.y + MAP_Y0])
+  const free = (x, y, d) => centers.every(([rx, ry]) => Math.hypot(x - rx, y - ry) > d)
+  for (let i = 0; i < 70; i++) {
+    const x = MAP_X0 + 10 + rnd() * (MAP_W - 20)
+    const y = MAP_Y0 + 4 + rnd() * (MAP_H - 8)
+    if (!free(x, y, 70)) continue
+    g.fillStyle = 'rgba(0,0,0,0.12)'
+    g.beginPath()
+    g.ellipse(x + 1, y + 7, 6, 2.2, 0, 0, Math.PI * 2)
+    g.fill()
+    g.fillStyle = i % 3 ? '#5d8a4a' : '#4d7a40'
+    g.beginPath()
+    g.moveTo(x, y - 9)
+    g.lineTo(x - 6, y + 5)
+    g.lineTo(x + 6, y + 5)
+    g.closePath()
+    g.fill()
+    g.fillStyle = '#6b4a2a'
+    g.fillRect(x - 1, y + 5, 2, 3)
+  }
+  for (let i = 0; i < 16; i++) {
+    const x = MAP_X0 + 20 + rnd() * (MAP_W - 40)
+    const y = MAP_Y0 + 14 + rnd() * (MAP_H - 28)
+    if (!free(x, y, 84)) continue
+    const s = 0.8 + rnd() * 0.7
+    g.fillStyle = '#9a8a6a'
+    g.beginPath()
+    g.moveTo(x - 14 * s, y + 8 * s)
+    g.lineTo(x - 2 * s, y - 14 * s)
+    g.lineTo(x + 6 * s, y - 2 * s)
+    g.lineTo(x + 10 * s, y - 8 * s)
+    g.lineTo(x + 20 * s, y + 8 * s)
+    g.closePath()
+    g.fill()
+    g.fillStyle = 'rgba(255,255,255,0.8)'
+    g.beginPath()
+    g.moveTo(x - 2 * s, y - 14 * s)
+    g.lineTo(x - 7 * s, y - 5 * s)
+    g.lineTo(x + 1 * s, y - 6 * s)
+    g.lineTo(x + 3 * s, y - 2 * s)
+    g.closePath()
+    g.fill()
+    g.strokeStyle = 'rgba(60,45,25,0.6)'
+    g.lineWidth = 1
+    g.stroke()
+  }
+  g.restore()
+  // 나침반
+  const nx = MAP_X0 + 56
+  const ny = MAP_Y0 + MAP_H - 50
+  g.save()
+  g.translate(nx, ny)
+  g.fillStyle = 'rgba(255,248,225,0.8)'
+  g.beginPath()
+  g.arc(0, 0, 30, 0, Math.PI * 2)
+  g.fill()
+  g.strokeStyle = '#6a5428'
+  g.lineWidth = 2
+  g.stroke()
+  g.beginPath()
+  g.arc(0, 0, 24, 0, Math.PI * 2)
+  g.lineWidth = 1
+  g.stroke()
+  for (const [rot, col] of [[0, '#b0302a'], [Math.PI / 2, '#6a5428'], [Math.PI, '#6a5428'], [-Math.PI / 2, '#6a5428']]) {
+    g.save()
+    g.rotate(rot)
+    g.fillStyle = col
+    g.beginPath()
+    g.moveTo(0, -27)
+    g.lineTo(5, 0)
+    g.lineTo(-5, 0)
+    g.closePath()
+    g.fill()
+    g.restore()
+  }
+  g.fillStyle = '#3a2e18'
+  g.font = 'bold 11px sans-serif'
+  g.textAlign = 'center'
+  g.fillText('北', 0, -33)
+  g.restore()
+  // 가장자리 비네트
+  const vg = g.createRadialGradient(CANVAS_W / 2, CANVAS_H / 2, CANVAS_H * 0.4, CANVAS_W / 2, CANVAS_H / 2, CANVAS_H * 0.95)
+  vg.addColorStop(0, 'rgba(0,0,0,0)')
+  vg.addColorStop(1, 'rgba(30,20,8,0.45)')
+  g.fillStyle = vg
+  g.fillRect(0, 0, CANVAS_W, CANVAS_H)
+  return c
+}
+
 function drawBackground() {
-  // parchment-style map instead of a flat dark panel
-  ctx.fillStyle = '#e8dcbb'
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
-  drawMapGrid()
+  if (!mapBackdrop) mapBackdrop = buildMapBackdrop()
+  ctx.drawImage(mapBackdrop, 0, 0)
 }
 
 function factionColor(ownerId) {
   return ownerId ? FACTIONS[ownerId].color : NEUTRAL_COLOR
 }
 
+function shade(hex, f) {
+  const v = parseInt(hex.slice(1), 16)
+  const ch = (n) => Math.max(0, Math.min(255, Math.round(n * f)))
+  return `rgb(${ch((v >> 16) & 255)},${ch((v >> 8) & 255)},${ch(v & 255)})`
+}
+
+// 부드러운 영지 윤곽 (꼭짓점을 곡선으로 잇는다)
+function blobPath(cx, cy, shape, k = 1.3) {
+  const n = shape.length
+  const P = shape.map(([dx, dy]) => [cx + dx * k, cy + dy * k])
+  ctx.beginPath()
+  for (let i = 0; i < n; i++) {
+    const [x, y] = P[i]
+    const [nx, ny] = P[(i + 1) % n]
+    const mx = (x + nx) / 2
+    const my = (y + ny) / 2
+    if (i === 0) ctx.moveTo((P[n - 1][0] + x) / 2, (P[n - 1][1] + y) / 2)
+    ctx.quadraticCurveTo(x, y, mx, my)
+  }
+  ctx.closePath()
+}
+
+function drawCastle(x, y, color, level) {
+  const s = 1 + Math.min(level, 3) * 0.12
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(s, s)
+  ctx.fillStyle = 'rgba(0,0,0,0.28)'
+  ctx.beginPath()
+  ctx.ellipse(2, 9, 15, 4, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#e8e2d2'
+  ctx.fillRect(-12, -2, 24, 11) // 성벽
+  ctx.strokeStyle = '#4a3f2c'
+  ctx.lineWidth = 1.2
+  ctx.strokeRect(-12, -2, 24, 11)
+  for (let i = -12; i < 12; i += 6) ctx.fillRect(i, -5, 3.5, 3.5) // 성가퀴
+  ctx.fillStyle = '#d8d0bc'
+  ctx.fillRect(-6, -13, 12, 11) // 천수각
+  ctx.strokeRect(-6, -13, 12, 11)
+  ctx.fillStyle = shade(color, 0.85) // 지붕
+  ctx.beginPath()
+  ctx.moveTo(-9, -13)
+  ctx.lineTo(0, -21)
+  ctx.lineTo(9, -13)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#3a2e18'
+  ctx.fillRect(-2, 2, 4, 7) // 성문
+  ctx.fillRect(-1.2, -9, 2.4, 3.4)
+  // 깃발
+  ctx.strokeStyle = '#3a2e18'
+  ctx.beginPath()
+  ctx.moveTo(0, -21)
+  ctx.lineTo(0, -29)
+  ctx.stroke()
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.moveTo(0, -29)
+  ctx.lineTo(9 + Math.sin(performance.now() / 260) * 1.2, -26.5)
+  ctx.lineTo(0, -24)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+}
+
+function drawTerrainMark(r, p) {
+  ctx.save()
+  ctx.globalAlpha = 0.55
+  if (r.terrain === 'mountain') {
+    ctx.fillStyle = '#4a3f2c'
+    for (const [dx, s] of [[-24, 0.9], [22, 1.1]]) {
+      ctx.beginPath()
+      ctx.moveTo(p.x + dx - 9 * s, p.y + 22)
+      ctx.lineTo(p.x + dx, p.y + 22 - 15 * s)
+      ctx.lineTo(p.x + dx + 9 * s, p.y + 22)
+      ctx.closePath()
+      ctx.fill()
+    }
+  } else if (r.terrain === 'coast') {
+    ctx.strokeStyle = '#e8f6f8'
+    ctx.lineWidth = 1.6
+    for (const [dx, dy] of [[-26, 18], [16, 22]]) {
+      ctx.beginPath()
+      ctx.moveTo(p.x + dx, p.y + dy)
+      ctx.quadraticCurveTo(p.x + dx + 4, p.y + dy - 4, p.x + dx + 8, p.y + dy)
+      ctx.quadraticCurveTo(p.x + dx + 12, p.y + dy + 4, p.x + dx + 16, p.y + dy)
+      ctx.stroke()
+    }
+  } else {
+    ctx.strokeStyle = '#e6d070'
+    ctx.lineWidth = 1.4
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath()
+      ctx.moveTo(p.x - 28 + i * 3, p.y + 14 + i * 3)
+      ctx.lineTo(p.x - 14 + i * 3, p.y + 14 + i * 3)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
 function drawMap() {
-  ctx.strokeStyle = 'rgba(90, 70, 40, 0.45)'
-  ctx.lineWidth = 2
-  ctx.setLineDash([6, 5])
+  const t = performance.now() / 1000
+  const validTargets = state.phase === 'targeting' ? NEIGHBORS[state.attackFromId] : null
+  const focusId = state.attackFromId || state.selectedRegionId
+
+  // 길: 가장자리가 있는 흙길 + 가운데 점선. 선택한 영지에서 뻗은 길은 금색으로 강조
   for (const [a, b] of ADJACENCY_PAIRS) {
     const pa = worldToCanvas(region(a))
     const pb = worldToCanvas(region(b))
+    const mx = (pa.x + pb.x) / 2 + (pb.y - pa.y) * 0.06
+    const my = (pa.y + pb.y) / 2 - (pb.x - pa.x) * 0.06
+    const hot = focusId && (a === focusId || b === focusId)
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = 'rgba(70,50,25,0.55)'
+    ctx.lineWidth = hot ? 8 : 6
     ctx.beginPath()
     ctx.moveTo(pa.x, pa.y)
-    ctx.lineTo(pb.x, pb.y)
+    ctx.quadraticCurveTo(mx, my, pb.x, pb.y)
     ctx.stroke()
+    ctx.strokeStyle = hot ? '#f2d070' : '#c8a868'
+    ctx.lineWidth = hot ? 5 : 3.6
+    ctx.stroke()
+    ctx.setLineDash([2, 7])
+    ctx.strokeStyle = 'rgba(255,248,220,0.75)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.setLineDash([])
   }
-  ctx.setLineDash([])
-
-  const validTargets = state.phase === 'targeting' ? NEIGHBORS[state.attackFromId] : null
 
   for (const r of state.regions) {
     const p = worldToCanvas(r)
     const isSelected = state.selectedRegionId === r.id || state.attackFromId === r.id
     const isValidTarget = validTargets && validTargets.includes(r.id) && r.owner !== 'player'
+    const base = factionColor(r.owner)
+    const pulse = 0.5 + 0.5 * Math.sin(t * 4)
 
-    territoryPath(p.x, p.y, r.shape)
-    ctx.fillStyle = factionColor(r.owner)
+    // 그림자 + 본체(방사형 그라데이션)
+    ctx.save()
+    ctx.translate(3, 5)
+    blobPath(p.x, p.y, r.shape)
+    ctx.fillStyle = 'rgba(40,28,10,0.32)'
     ctx.fill()
-    ctx.lineWidth = isSelected ? 4 : isValidTarget ? 3 : 2.5
-    ctx.strokeStyle = isValidTarget ? '#ffe066' : isSelected ? '#fff' : '#2a2017'
+    ctx.restore()
+    blobPath(p.x, p.y, r.shape)
+    const grad = ctx.createRadialGradient(p.x - 12, p.y - 14, 6, p.x, p.y, 52)
+    grad.addColorStop(0, shade(base, 1.28))
+    grad.addColorStop(1, shade(base, 0.82))
+    ctx.fillStyle = grad
+    ctx.fill()
+    // 안쪽 줄무늬(영지 느낌) + 지형 표시
+    ctx.save()
+    blobPath(p.x, p.y, r.shape)
+    ctx.clip()
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)'
+    ctx.lineWidth = 3
+    for (let i = -60; i < 60; i += 9) {
+      ctx.beginPath()
+      ctx.moveTo(p.x + i - 40, p.y + 50)
+      ctx.lineTo(p.x + i + 40, p.y - 50)
+      ctx.stroke()
+    }
+    drawTerrainMark(r, p)
+    ctx.restore()
+    blobPath(p.x, p.y, r.shape)
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = 4
+    ctx.strokeStyle = shade(base, 0.45)
+    ctx.stroke()
+    ctx.lineWidth = 1.5
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'
     ctx.stroke()
 
-    if (r.defense > 0) {
-      ctx.fillStyle = '#8a5a12'
-      for (let i = 0; i < r.defense; i++) {
-        ctx.beginPath()
-        ctx.arc(p.x - 20 + i * 10, p.y - 56, 3, 0, Math.PI * 2)
-        ctx.fill()
-      }
+    // 선택/공격 대상 강조
+    if (isSelected || isValidTarget) {
+      blobPath(p.x, p.y, r.shape, 1.3 + 0.07 + pulse * 0.05)
+      ctx.lineWidth = 3.5
+      ctx.setLineDash(isValidTarget ? [8, 5] : [])
+      ctx.lineDashOffset = -t * 24
+      ctx.strokeStyle = isValidTarget ? `rgba(255,${120 + pulse * 100},70,0.95)` : `rgba(255,240,170,${0.7 + pulse * 0.3})`
+      ctx.stroke()
+      ctx.setLineDash([])
     }
 
+    // 성
+    drawCastle(p.x, p.y - 2, base, r.defense)
+
+    // 이름표(위) + 병력 칩(아래)
+    ctx.font = 'bold 13px sans-serif'
+    const nameW = ctx.measureText(r.name).width + 20
+    ctx.fillStyle = 'rgba(52,38,20,0.9)'
+    ctx.beginPath()
+    ctx.roundRect(p.x - nameW / 2, p.y - 62, nameW, 20, 6)
+    ctx.fill()
+    ctx.strokeStyle = shade(base, 1.15)
+    ctx.lineWidth = 1.5
+    ctx.stroke()
     ctx.textAlign = 'center'
-    ctx.fillStyle = '#2b2317'
+    ctx.fillStyle = '#fbf0cf'
+    ctx.fillText(r.name, p.x, p.y - 47.5)
+    const troops = `${totalTroops(r)}`
     ctx.font = 'bold 12px sans-serif'
-    ctx.fillText(r.name, p.x, p.y - 44)
-
+    const tw = ctx.measureText(troops).width + 30
+    ctx.fillStyle = 'rgba(30,22,10,0.88)'
+    ctx.beginPath()
+    ctx.roundRect(p.x - tw / 2, p.y + 24, tw, 18, 9)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.fillStyle = '#f2d070'
     ctx.font = 'bold 11px sans-serif'
-    ctx.lineWidth = 3
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'
-    ctx.strokeText(`${totalTroops(r)}`, p.x, p.y + 4)
+    ctx.fillText('⚔', p.x - tw / 2 + 11, p.y + 37)
     ctx.fillStyle = '#fff'
-    ctx.fillText(`${totalTroops(r)}`, p.x, p.y + 4)
-
-    ctx.fillStyle = 'rgba(43,35,23,0.65)'
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillText(troops, p.x + 6, p.y + 37.5)
+    // 축성 레벨: 별
+    if (r.defense > 0) {
+      ctx.fillStyle = '#f2d070'
+      ctx.font = '9px sans-serif'
+      ctx.fillText('★'.repeat(Math.min(r.defense, 5)), p.x, p.y + 54)
+    }
     ctx.font = '9px sans-serif'
-    ctx.fillText(TERRAIN_LABEL[r.terrain], p.x, p.y + 50)
+    ctx.fillStyle = 'rgba(48,36,18,0.75)'
+    ctx.fillText(TERRAIN_LABEL[r.terrain], p.x, p.y + (r.defense > 0 ? 64 : 54))
   }
 }
 
 function drawHud() {
-  ctx.fillStyle = 'rgba(43, 35, 23, 0.88)'
-  ctx.fillRect(0, 0, 230, 54)
+  const w = 232
+  ctx.fillStyle = 'rgba(40,29,14,0.92)'
+  ctx.beginPath()
+  ctx.roundRect(8, 8, w, 50, [0, 0, 12, 12])
+  ctx.fill()
+  ctx.strokeStyle = '#c9a85c'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  // 계절 아이콘
+  const sx = 30
+  const sy = 31
+  const season = state.season
+  ctx.save()
+  ctx.translate(sx, sy)
+  if (season === 0) {
+    for (let i = 0; i < 5; i++) {
+      ctx.rotate((Math.PI * 2) / 5)
+      ctx.fillStyle = '#ffb3c6'
+      ctx.beginPath()
+      ctx.ellipse(0, -6, 4, 6, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = '#ffe066'
+    ctx.beginPath()
+    ctx.arc(0, 0, 3, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (season === 1) {
+    ctx.fillStyle = '#ffd23f'
+    ctx.beginPath()
+    ctx.arc(0, 0, 8, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = '#ffd23f'
+    ctx.lineWidth = 2
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(Math.PI / 4)
+      ctx.beginPath()
+      ctx.moveTo(0, -11)
+      ctx.lineTo(0, -15)
+      ctx.stroke()
+    }
+  } else if (season === 2) {
+    ctx.fillStyle = '#e0742a'
+    ctx.beginPath()
+    ctx.moveTo(0, -11)
+    ctx.quadraticCurveTo(12, -4, 0, 11)
+    ctx.quadraticCurveTo(-12, -4, 0, -11)
+    ctx.fill()
+    ctx.strokeStyle = '#8a3a10'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(0, -9)
+    ctx.lineTo(0, 12)
+    ctx.stroke()
+  } else {
+    ctx.strokeStyle = '#d8eefa'
+    ctx.lineWidth = 2
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate(Math.PI / 3)
+      ctx.beginPath()
+      ctx.moveTo(0, -11)
+      ctx.lineTo(0, 11)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
   ctx.textAlign = 'left'
-  ctx.fillStyle = '#fff'
+  ctx.fillStyle = '#fff4d0'
   ctx.font = 'bold 15px sans-serif'
-  ctx.fillText(`${state.year}년 ${SEASON_NAMES[state.season]} (${state.turnCount}/${MAX_SEASONS})`, 16, 26)
+  ctx.fillText(`${state.year}년 ${SEASON_NAMES[state.season]}`, 50, 28)
+  ctx.font = '11px sans-serif'
+  ctx.fillStyle = '#c9b98c'
+  ctx.fillText(`${state.turnCount} / ${MAX_SEASONS} 계절`, 50, 46)
+  // 진행 막대
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'
+  ctx.fillRect(116, 41, 60, 5)
+  ctx.fillStyle = '#e0b040'
+  ctx.fillRect(116, 41, 60 * (state.turnCount / MAX_SEASONS), 5)
   const f = faction('player')
-  ctx.font = '13px sans-serif'
-  ctx.fillStyle = '#ffe066'
-  ctx.fillText(`금 ${Math.floor(f.gold)}`, 16, 46)
-  ctx.fillStyle = '#9fe08a'
-  ctx.fillText(`쌀 ${Math.floor(f.rice)}`, 100, 46)
+  // 금화 / 쌀
+  ctx.fillStyle = '#f2c83a'
+  ctx.beginPath()
+  ctx.arc(194, 24, 7, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#8a6a10'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.fillStyle = '#8a6a10'
+  ctx.fillRect(192, 21, 4, 6)
+  ctx.fillStyle = '#ffe9a0'
+  ctx.font = 'bold 13px sans-serif'
+  ctx.fillText(`${Math.floor(f.gold)}`, 206, 29)
+  ctx.fillStyle = '#e8d890'
+  ctx.beginPath()
+  ctx.ellipse(194, 45, 4, 7, 0.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.ellipse(199, 45, 4, 7, -0.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#c8f0a8'
+  ctx.fillText(`${Math.floor(f.rice)}`, 206, 50)
 }
 
 function drawRankingPanel() {
   const x0 = PANEL_X0
-  ctx.fillStyle = '#2b2317'
-  ctx.fillRect(x0, MAP_Y0, PANEL_W, MAP_H)
+  const g = ctx.createLinearGradient(0, MAP_Y0, 0, MAP_Y0 + MAP_H)
+  g.addColorStop(0, '#3a2c16')
+  g.addColorStop(1, '#241a0c')
+  ctx.fillStyle = g
+  ctx.beginPath()
+  ctx.roundRect(x0, MAP_Y0, PANEL_W, MAP_H, 12)
+  ctx.fill()
   ctx.strokeStyle = '#c9a85c'
   ctx.lineWidth = 2
-  ctx.strokeRect(x0, MAP_Y0, PANEL_W, MAP_H)
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(201,168,92,0.35)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.roundRect(x0 + 4, MAP_Y0 + 4, PANEL_W - 8, MAP_H - 8, 9)
+  ctx.stroke()
   ctx.textAlign = 'left'
-  ctx.fillStyle = '#fff'
-  ctx.font = 'bold 13px sans-serif'
-  ctx.fillText('천하 정세', x0 + 10, MAP_Y0 + 20)
+  ctx.fillStyle = '#f6e2a8'
+  ctx.font = 'bold 14px sans-serif'
+  ctx.fillText('천하 정세', x0 + 14, MAP_Y0 + 24)
+  ctx.fillStyle = 'rgba(201,168,92,0.5)'
+  ctx.fillRect(x0 + 14, MAP_Y0 + 30, PANEL_W - 28, 1)
 
   const ranking = FACTION_ORDER.map((id) => ({ id, count: regionCountFor(id) })).sort((a, b) => b.count - a.count)
-  let y = MAP_Y0 + 44
+  let y = MAP_Y0 + 54
   for (const row of ranking) {
     const f = faction(row.id)
+    // 깃발
+    ctx.fillStyle = '#5a4630'
+    ctx.fillRect(x0 + 16, y - 15, 2, 20)
     ctx.fillStyle = f.alive ? f.color : '#555'
     ctx.beginPath()
-    ctx.arc(x0 + 16, y - 5, 6, 0, Math.PI * 2)
+    ctx.moveTo(x0 + 18, y - 15)
+    ctx.lineTo(x0 + 32, y - 11)
+    ctx.lineTo(x0 + 18, y - 6)
+    ctx.closePath()
     ctx.fill()
-    ctx.fillStyle = f.alive ? '#fff' : '#888'
-    ctx.font = '12px sans-serif'
-    ctx.fillText(`${f.name}${f.alive ? '' : ' (멸망)'} - ${row.count}개 영지`, x0 + 28, y)
-    y += 22
+    ctx.fillStyle = f.alive ? '#fbf0cf' : '#888'
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillText(`${f.name}${f.alive ? '' : ' (멸망)'}`, x0 + 40, y - 2)
+    // 영지 수 막대(7칸)
+    for (let i = 0; i < 7; i++) {
+      ctx.fillStyle = i < row.count ? (f.alive ? f.color : '#555') : 'rgba(255,255,255,0.1)'
+      ctx.fillRect(x0 + 40 + i * 20, y + 3, 17, 5)
+    }
+    ctx.fillStyle = '#e8d8a8'
+    ctx.font = '11px sans-serif'
+    ctx.textAlign = 'right'
+    ctx.fillText(`${row.count}`, x0 + PANEL_W - 14, y - 2)
+    ctx.textAlign = 'left'
+    y += 30
   }
 
-  y += 14
-  ctx.fillStyle = '#fff'
-  ctx.font = 'bold 12px sans-serif'
-  ctx.fillText('외교 (클릭)', x0 + 10, y)
   y += 6
+  ctx.fillStyle = '#f6e2a8'
+  ctx.font = 'bold 12px sans-serif'
+  ctx.fillText('외교 (클릭)', x0 + 14, y)
+  y += 4
   for (const id of FACTION_ORDER) {
     if (id === 'player') continue
-    y += 24
+    y += 28
     const f = faction(id)
     const rel = relationOf('player', id)
-    ctx.fillStyle = f.alive ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.05)'
-    ctx.fillRect(x0 + 10, y - 16, PANEL_W - 20, 20)
-    ctx.fillStyle = f.alive ? '#fff' : '#777'
+    ctx.fillStyle = f.alive ? 'rgba(255,240,200,0.12)' : 'rgba(255,255,255,0.04)'
+    ctx.beginPath()
+    ctx.roundRect(x0 + 10, y - 18, PANEL_W - 20, 24, 7)
+    ctx.fill()
+    ctx.strokeStyle = f.alive ? shade(f.color, 1.1) : '#444'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.fillStyle = f.alive ? f.color : '#555'
+    ctx.beginPath()
+    ctx.arc(x0 + 22, y - 6, 5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = f.alive ? '#fbf0cf' : '#777'
     ctx.font = '11px sans-serif'
-    const pactLabel = rel.pact ? ` [${rel.pact === 'nonaggression' ? '불가침' : rel.pact === 'alliance' ? '동맹' : '혼인'}]` : ''
-    ctx.fillText(`${f.name} 관계 ${rel.score}${pactLabel}`, x0 + 16, y - 2)
+    const pactLabel = rel.pact ? ` ${rel.pact === 'nonaggression' ? '불가침' : rel.pact === 'alliance' ? '동맹' : '혼인'}` : ''
+    ctx.fillText(`${f.name}${pactLabel}`, x0 + 32, y - 2)
+    // 관계 수치 막대 (-100 ~ 100)
+    const k = Math.max(-1, Math.min(1, rel.score / 100))
+    ctx.fillStyle = 'rgba(255,255,255,0.15)'
+    ctx.fillRect(x0 + 130, y - 9, 80, 5)
+    ctx.fillStyle = k >= 0 ? '#7fd08a' : '#e07060'
+    ctx.fillRect(x0 + 170, y - 9, 40 * k, 5)
+    ctx.fillRect(x0 + 170 - 0, y - 9, 0.01, 5)
+    ctx.fillStyle = '#e8d8a8'
+    ctx.font = '10px sans-serif'
+    ctx.fillText(`${rel.score}`, x0 + 214, y - 3)
   }
 
   if (state.selectedRegionId) {
     const r = region(state.selectedRegionId)
     let ry = y + 34
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 12px sans-serif'
-    ctx.fillText(`${r.name} 상세`, x0 + 10, ry)
+    ctx.fillStyle = 'rgba(255,240,200,0.07)'
+    ctx.beginPath()
+    ctx.roundRect(x0 + 8, ry - 18, PANEL_W - 16, MAP_Y0 + MAP_H - ry + 10, 8)
+    ctx.fill()
+    ctx.fillStyle = '#f6e2a8'
+    ctx.font = 'bold 13px sans-serif'
+    ctx.fillText(`${r.name} 상세`, x0 + 14, ry)
     ry += 18
     ctx.font = '11px sans-serif'
-    ctx.fillStyle = '#ddd'
+    ctx.fillStyle = '#e8dcc0'
     const lines = [
       `소유: ${r.owner ? faction(r.owner).name : '독립'} / 지형: ${TERRAIN_LABEL[r.terrain]}`,
       `농업 Lv${r.agriculture} 상업 Lv${r.commerce} 축성 Lv${r.defense}`,
@@ -1421,7 +1918,7 @@ function drawRankingPanel() {
       `장수: ${r.general.name} (통솔${r.general.lead}/정치${r.general.pol}/지략${r.general.int})`,
     ]
     for (const line of lines) {
-      ctx.fillText(line, x0 + 10, ry)
+      ctx.fillText(line, x0 + 14, ry)
       ry += 16
     }
   }
