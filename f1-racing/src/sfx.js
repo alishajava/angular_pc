@@ -83,6 +83,28 @@ function beep(freq, dur, vol = 0.18, type = 'square') {
   o.start(t)
   o.stop(t + dur + 0.02)
 }
+// 잡음을 대역 필터로 훑어 올리는 '쉬익' 소리 (부스터)
+function whoosh(dur) {
+  if (!ctx) return
+  const t = ctx.currentTime
+  const len = Math.floor(ctx.sampleRate * dur)
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+  const d = buf.getChannelData(0)
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  const bp = ctx.createBiquadFilter()
+  bp.type = 'bandpass'
+  bp.Q.value = 1.4
+  bp.frequency.setValueAtTime(500, t)
+  bp.frequency.exponentialRampToValueAtTime(3200, t + dur)
+  const g = ctx.createGain()
+  g.gain.setValueAtTime(0.0, t)
+  g.gain.linearRampToValueAtTime(0.22, t + dur * 0.25)
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+  src.connect(bp).connect(g).connect(master)
+  src.start(t)
+}
 export const sfx = {
   light: () => beep(740, 0.22),
   go: () => { beep(1480, 0.5, 0.2); beep(1110, 0.5, 0.12) },
@@ -91,4 +113,6 @@ export const sfx = {
   hit: (v = 1) => beep(110 - v * 20, 0.18, Math.min(0.25, 0.08 + v * 0.1), 'sawtooth'),
   finish: () => { for (let i = 0; i < 4; i++) setTimeout(() => beep(660 + i * 220, 0.2, 0.16, 'triangle'), i * 140) },
   tick: () => beep(520, 0.05, 0.1, 'triangle'),
+  boost: () => whoosh(0.45),
+  pad: () => { beep(660, 0.08, 0.14, 'triangle'); setTimeout(() => beep(990, 0.14, 0.14, 'triangle'), 70); whoosh(0.3) },
 }

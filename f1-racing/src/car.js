@@ -35,7 +35,7 @@ export function makeCar(index, team, name, number, isPlayer) {
     fidx: 0, lastF: 0, prog: 0, idx: 0, lat: 0, dist: 0,
     surf: 'track', lap: 0, lapStart: 0, lapTimes: [], best: Infinity, finished: false, finishT: 0,
     skill: 1, laneOff: 0, laneTarget: 0, baseLane: 0, react: 0, slip: false, slide: 0,
-    pos: 0, bump: 0, hitFlash: 0,
+    pos: 0, bump: 0, hitFlash: 0, boost: 1, boosting: false, boostOn: false, padCool: {},
   }
 }
 
@@ -71,11 +71,17 @@ export function stepCar(c, tr, dt, canDrive) {
   vf = c.vx * fx + c.vy * fy
   let vl = -c.vx * fy + c.vy * fx
   // 가감속
-  const vcap = VMAX * (off ? (c.surf === 'gravel' ? 0.55 : 0.42) : 1) + (c.slip && !off ? 95 : 0)
+  // 부스터: 게이지가 남아 있는 동안 가속과 최고속도가 크게 올라간다
+  const bst = !!(c.boosting && c.boost > 0.002 && canDrive)
+  c.boostOn = bst
+  if (bst) c.boost = Math.max(0, c.boost - dt * 0.26)
+  else if (canDrive) c.boost = Math.min(1, c.boost + dt * 0.05)
+  const vcap = VMAX * (off ? (c.surf === 'gravel' ? 0.55 : 0.42) : 1) + (c.slip && !off ? 95 : 0) + (bst ? 330 : 0)
   let acc = 0
   const thr = canDrive ? c.thr : 0
   const brk = canDrive ? c.brk : 0
   if (thr > 0) acc += ACC * (c.slip ? 1.2 : 1) * Math.max(0, 1 - Math.max(0, vf) / vcap) * thr
+  if (bst) acc += 760 * Math.max(0, 1 - Math.max(0, vf) / vcap)
   if (brk > 0) acc += vf > 8 ? -BRAKE * brk : -330 * brk
   acc -= vf * Math.abs(vf) * DRAG + vf * 0.12
   if (off) acc -= vf * (c.surf === 'gravel' ? 1.3 : 0.9)
@@ -167,6 +173,8 @@ export function aiDrive(c, tr, cars, dt, race) {
   c.thr = clamp((vt - speed) / 70 + 0.25, 0, 1)
   c.brk = clamp((speed - vt - 15) / 110, 0, 1)
   if (c.thr > 0.01) c.brk = 0
+  // 코너를 빠져나오며 가속할 때만 부스터를 쓴다 (게이지가 충분할 때)
+  c.boosting = c.boost > 0.12 && c.thr > 0.95 && speed < vt - 90 && Math.abs(c.steerTarget) < 0.3 && c.surf === 'track'
   // 너무 틀어져 있으면(스핀) 감속
   if (Math.abs(diff) > 1.2) { c.thr = 0.2; c.brk = Math.abs(diff) > 2 ? 0.5 : 0 }
 }
@@ -219,6 +227,13 @@ export function drawCar(ctx, c, t, shadow = true) {
     ctx.beginPath()
     ctx.ellipse(-2, 5, 36, 17, 0, 0, Math.PI * 2)
     ctx.fill()
+  }
+  if (c.boostOn) {
+    const L = 34 + Math.random() * 26
+    ctx.fillStyle = 'rgba(255,140,30,0.85)'
+    ctx.beginPath(); ctx.moveTo(-30, -5); ctx.lineTo(-30 - L, 0); ctx.lineTo(-30, 5); ctx.closePath(); ctx.fill()
+    ctx.fillStyle = 'rgba(120,200,255,0.95)'
+    ctx.beginPath(); ctx.moveTo(-30, -3); ctx.lineTo(-30 - L * 0.62, 0); ctx.lineTo(-30, 3); ctx.closePath(); ctx.fill()
   }
   // 바퀴 (앞바퀴는 조향 방향으로 살짝 꺾인다)
   const st = c.steer * 0.45

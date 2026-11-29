@@ -1,5 +1,5 @@
 // F1 그랑프리 레이싱 — 탑다운 캔버스 레이싱 (차량 물리 · AI 7대 · 3개 서킷 · 출발 신호 · 랩 타임 · 슬립스트림)
-import { TRACKS, buildTrack, pointAt } from './tracks.js'
+import { TRACKS, buildTrack, pointAt, customFromStroke } from './tracks.js'
 import { TEAMS, DRIVERS, KMH, VMAX, clamp, wrapA, makeCar, placeCar, stepCar, trackInfo, aiDrive, collide, drawCar, speedOf } from './car.js'
 import { unlockAudio, updateEngine, sfx, toggleMute, isMuted } from './sfx.js'
 
@@ -40,10 +40,20 @@ const fmt = (s) => {
 }
 
 // ---------- 서킷 캐시 ----------
+const CUSTOM_KEY = 'f1-racing-custom-v1'
+const CUSTOM_ID = TRACKS.length // 마우스로 그린 코스는 마지막 번호
+let customDef = null
+try {
+  const c = JSON.parse(localStorage.getItem(CUSTOM_KEY) || 'null')
+  if (c && c.ctrl) customDef = { id: 'custom', name: '내가 그린 코스', desc: '직접 그린 나만의 서킷.', width: 200, ctrl: c.ctrl, scale: 1, color: '#f2c14e' }
+} catch { /* noop */ }
+if (settings.track === CUSTOM_ID && !customDef) settings.track = 0
+if (settings.track > CUSTOM_ID || settings.track < 0) settings.track = 0
+const trackDef = (i) => (i === CUSTOM_ID ? customDef : TRACKS[i])
 const trackCache = {}
 function getTrack(i) {
   if (trackCache[i]) return trackCache[i]
-  const tr = buildTrack(TRACKS[i])
+  const tr = buildTrack(trackDef(i))
   const path = new Path2D()
   const wallL = new Path2D()
   const wallR = new Path2D()
@@ -87,7 +97,8 @@ function getTrack(i) {
 }
 
 // ---------- 상태 ----------
-let mode = 'title' // 'title' | 'race' | 'results'
+let mode = 'title' // 'title' | 'race' | 'results' | 'draw'
+let drawing = { pts: [], active: false, error: '' }
 let paused = false
 let race = null
 let cam = { x: 0, y: 0, a: 0, z: 0.7 }
@@ -96,7 +107,7 @@ let toasts = []
 let menuRow = 0
 let touchMode = false
 const keys = {}
-const touch = { left: false, right: false, gas: false, brake: false }
+const touch = { left: false, right: false, gas: false, brake: false, boost: false }
 const touchIds = new Map()
 
 const GRID_BACK = 64
@@ -156,7 +167,8 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) { keys[e.code] = true; return }
   keys[e.code] = true
   if (e.code === 'KeyM') { toggleMute(); toast(isMuted() ? '소리 끔' : '소리 켬', '#bbb', 1.2) }
-  if (mode === 'title') titleKey(e.code)
+  if (mode === 'draw') { if (e.code === 'Escape') mode = 'title'; if (e.code === 'KeyC') drawing = { pts: [], active: false, error: '' } }
+  else if (mode === 'title') titleKey(e.code)
   else if (mode === 'results') {
     if (e.code === 'Enter' || e.code === 'Space') startFromSettings()
     if (e.code === 'Escape' || e.code === 'KeyQ') toTitle()
@@ -188,11 +200,27 @@ function titleKey(code) {
   else if (code === 'ArrowDown') menuRow = (menuRow + 1) % 5
   else if (code === 'ArrowLeft') changeRow(menuRow, -1)
   else if (code === 'ArrowRight') changeRow(menuRow, 1)
-  else if (code === 'Enter' || code === 'Space') { if (menuRow === 4) startFromSettings(); else changeRow(menuRow, 1) }
+  else if (code === 'KeyD') openEditor()
+  else if (code === 'Enter' || code === 'Space') { if (menuRow === 4) startFromSettings(); else if (menuRow === 0) startFromSettings(); else changeRow(menuRow, 1) }
+}
+function selectTrack(i) {
+  if (i === CUSTOM_ID && !customDef) { openEditor(); return }
+  settings.track = i
+  newRace({ track: i, attract: true })
+  saveSettings()
+  sfx.tick()
+}
+function openEditor() {
+  drawing = { pts: [], active: false, error: '' }
+  mode = 'draw'
 }
 function changeRow(row, d) {
   sfx.tick()
-  if (row === 0) { settings.track = (settings.track + d + TRACKS.length) % TRACKS.length; newRace({ track: settings.track, attract: true }) }
+  if (row === 0) {
+    let i = (settings.track + d + CUSTOM_ID + 1) % (CUSTOM_ID + 1)
+    selectTrack(i)
+    return
+  }
   if (row === 1) settings.laps = (settings.laps + d + LAP_CHOICES.length) % LAP_CHOICES.length
   if (row === 2) settings.diff = (settings.diff + d + 3) % 3
   if (row === 3) settings.team = (settings.team + d + TEAMS.length) % TEAMS.length
@@ -200,13 +228,14 @@ function changeRow(row, d) {
 }
 
 // 마우스/터치
-const MENU_ROWS = [0, 1, 2, 3, 4].map((i) => ({ y: 318 + i * 50, h: 44 }))
+const CARD = { x0: 39, y: 204, w: 210, h: 104, gap: 14 }
+const MENU_ROWS = [{ y: CARD.y, h: CARD.h }, ...[1, 2, 3, 4].map((i) => ({ y: 322 + (i - 1) * 50, h: 58 }))]
 function toCanvas(e) {
   const r = canvas.getBoundingClientRect()
   return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
 }
 const TOUCH_BTN = {
-  left: { x: 18, y: 478, w: 110, h: 100 }, right: { x: 138, y: 478, w: 110, h: 100 },
+  left: { x: 18, y: 478, w: 110, h: 100 }, right: { x: 138, y: 478, w: 110, h: 100 }, boost: { x: 470, y: 478, w: 130, h: 100 },
   brake: { x: 612, y: 478, w: 150, h: 100 }, gas: { x: 772, y: 478, w: 170, h: 100 },
 }
 function hitBtn(p) {
@@ -217,8 +246,20 @@ canvas.addEventListener('pointerdown', (e) => {
   unlockAudio()
   if (e.pointerType === 'touch') touchMode = true
   const p = toCanvas(e)
+  if (mode === 'draw') { editorDown(e, p); return }
   if (mode === 'title') {
+    if (p.y >= CARD.y && p.y <= CARD.y + CARD.h) {
+      const ci = Math.floor((p.x - CARD.x0) / (CARD.w + CARD.gap))
+      if (ci >= 0 && ci <= CUSTOM_ID && p.x - CARD.x0 - ci * (CARD.w + CARD.gap) <= CARD.w) {
+        menuRow = 0
+        // 이미 고른 코스를 다시 누르면 바로 시작, 직접 그린 코스 카드의 아래쪽을 누르면 다시 그리기
+        if (ci === CUSTOM_ID && customDef && p.y > CARD.y + CARD.h - 28) openEditor()
+        else if (ci === settings.track) startFromSettings()
+        else selectTrack(ci)
+      }
+    }
     MENU_ROWS.forEach((r, i) => {
+      if (i === 0) return
       if (p.y >= r.y && p.y <= r.y + r.h && p.x > 250 && p.x < 710) {
         menuRow = i
         if (i === 4) startFromSettings()
@@ -238,8 +279,76 @@ function releasePointer(e) {
   const b = touchIds.get(e.pointerId)
   if (b) { touch[b] = false; touchIds.delete(e.pointerId) }
 }
-canvas.addEventListener('pointerup', releasePointer)
+canvas.addEventListener('pointermove', (e) => { if (mode === 'draw') editorMove(toCanvas(e)) })
+canvas.addEventListener('pointerup', (e) => { if (mode === 'draw') editorUp(toCanvas(e)); releasePointer(e) })
 canvas.addEventListener('pointercancel', releasePointer)
+
+// ---------- 코스 그리기 ----------
+const EDITOR_BTN = { back: { x: 20, y: 540, w: 130, h: 42 }, clear: { x: 160, y: 540, w: 130, h: 42 } }
+function inBtn(p, b) { return p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h }
+function editorDown(e, p) {
+  if (inBtn(p, EDITOR_BTN.back)) { mode = 'title'; return }
+  if (inBtn(p, EDITOR_BTN.clear)) { drawing = { pts: [], active: false, error: '' }; return }
+  drawing = { pts: [p], active: true, error: '' }
+  canvas.setPointerCapture(e.pointerId)
+}
+function editorMove(p) {
+  if (!drawing.active) return
+  const l = drawing.pts[drawing.pts.length - 1]
+  if (Math.hypot(p.x - l.x, p.y - l.y) > 7) drawing.pts.push(p)
+}
+function editorUp(p) {
+  if (!drawing.active) return
+  drawing.active = false
+  const pts = drawing.pts
+  if (pts.length < 12) { drawing.error = '조금 더 길게 그려 주세요'; return }
+  const f = pts[0]
+  const l = pts[pts.length - 1]
+  if (Math.hypot(f.x - l.x, f.y - l.y) > 110) { drawing.error = '시작한 점 근처에서 끝내 주세요 (닫힌 코스)'; return }
+  const r = customFromStroke(pts)
+  if (r.error) { drawing.error = r.error; return }
+  customDef = r.def
+  try { localStorage.setItem(CUSTOM_KEY, JSON.stringify({ ctrl: r.def.ctrl })) } catch { /* noop */ }
+  delete trackCache[CUSTOM_ID]
+  settings.track = CUSTOM_ID
+  saveSettings()
+  mode = 'title'
+  newRace({ track: CUSTOM_ID, attract: true })
+  sfx.best()
+  void p
+}
+function drawEditor() {
+  ctx.fillStyle = '#10131b'
+  ctx.fillRect(0, 0, W, H)
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)'
+  ctx.lineWidth = 1
+  for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke() }
+  for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke() }
+  text('나만의 서킷 그리기', W / 2, 54, 34, '#fff', 'center')
+  text('마우스(또는 손가락)로 누른 채 닫힌 고리를 그리고, 시작한 점 근처에서 떼세요', W / 2, 88, 16, '#cfd6e4', 'center', 'normal')
+  text('겹치지 않게 · 너무 뾰족하지 않게 그리면 좋아요. 그린 코스는 자동으로 부드럽게 다듬어져요.', W / 2, 112, 14, '#8a93a6', 'center', 'normal')
+  const pts = drawing.pts
+  if (pts.length > 1) {
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = '#3b3f47'
+    ctx.lineWidth = 26
+    ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke()
+    ctx.strokeStyle = '#f2f2f2'
+    ctx.lineWidth = 2
+    ctx.setLineDash([12, 14])
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.fillStyle = '#4be38d'
+    ctx.beginPath(); ctx.arc(pts[0].x, pts[0].y, 11, 0, 6.3); ctx.fill()
+    text('START', pts[0].x, pts[0].y - 18, 13, '#4be38d', 'center')
+  }
+  if (drawing.error) text(drawing.error, W / 2, 512, 20, '#ff8a5c', 'center')
+  for (const [k, b] of Object.entries(EDITOR_BTN)) {
+    panel(b.x, b.y, b.w, b.h, 0.7)
+    text(k === 'back' ? '← 돌아가기 (Esc)' : '지우기 (C)', b.x + b.w / 2, b.y + 27, 14, '#fff', 'center')
+  }
+}
 
 function recover(c) {
   const tr = race.tr
@@ -257,6 +366,7 @@ function playerControl(c, dt) {
   const R = keys.ArrowRight || keys.KeyD || touch.right
   c.thr = keys.ArrowUp || keys.KeyW || touch.gas ? 1 : 0
   c.brk = keys.ArrowDown || keys.KeyS || touch.brake ? 1 : 0
+  c.boosting = !!(keys.Space || keys.ShiftLeft || keys.ShiftRight || touch.boost)
   c.steerTarget = (R ? 1 : 0) - (L ? 1 : 0)
   void dt
 }
@@ -305,6 +415,21 @@ function simulate(dt) {
   const N = tr.N
   for (const c of cars) {
     trackInfo(c, tr)
+    // 부스터 패드: 위를 지나면 게이지 +40% 와 순간 가속
+    for (let pi = 0; pi < tr.pads.length; pi++) {
+      let d = c.fidx - tr.pads[pi]
+      if (d > N / 2) d -= N
+      if (d < -N / 2) d += N
+      if (Math.abs(d) < 1.4 && Math.abs(c.lat) < 62 && (c.padCool[pi] || 0) <= race.t) {
+        c.padCool[pi] = race.t + 6
+        c.boost = Math.min(1, c.boost + 0.4)
+        c.vx += Math.cos(c.a) * 120
+        c.vy += Math.sin(c.a) * 120
+        if (c.isPlayer && !race.attract) { sfx.pad(); toast('부스터 패드!  게이지 +40%', '#7ee8ff', 1.4) }
+      }
+    }
+    if (c.isPlayer && c.boostOn && !c.wasBoost && !race.attract) sfx.boost()
+    c.wasBoost = c.boostOn
     if (c.isPlayer && c.bump > 120 && c.dist >= tr.width / 2 + 189) { sfx.hit(1); race.shake = Math.max(race.shake, 0.5) }
     // 랩 처리
     const li = Math.floor(c.prog / N)
@@ -346,6 +471,7 @@ function simulate(dt) {
   for (const c of cars) {
     if (Math.abs(c.x - cam.x) > 1400 || Math.abs(c.y - cam.y) > 1400) continue
     const sp = speedOf(c)
+    if (c.boostOn && Math.random() < 0.9) addParticle(c, Math.random() < 0.5 ? '#ffb347' : '#8fd8ff', 0.28, 7)
     if (c.surf !== 'track' && sp > 140 && Math.random() < 0.7) addParticle(c, c.surf === 'gravel' ? '#cdbb8e' : '#5d8f4a', 0.7, 14)
     else if ((c.slide > 0.75 || (c.brk > 0.9 && sp > 500)) && Math.random() < 0.6) addParticle(c, '#e8e8ee', 0.5, 10)
   }
@@ -377,7 +503,7 @@ function updateCamera(dt) {
   cam.x += (tx - cam.x) * Math.min(1, dt * 7)
   cam.y += (ty - cam.y) * Math.min(1, dt * 7)
   cam.a += wrapA(target.a - cam.a) * Math.min(1, dt * 3.6)
-  const tz = race.attract ? 0.42 : 0.82 - (sp / VMAX) * 0.38
+  const tz = (race.attract ? 0.42 : 0.82 - (sp / VMAX) * 0.38) - (target.boostOn ? 0.07 : 0)
   cam.z += (tz - cam.z) * Math.min(1, dt * 1.6)
 }
 
@@ -451,6 +577,7 @@ function drawWorld() {
     ctx.stroke(w)
     ctx.setLineDash([])
   }
+  drawPads(tr)
   drawStartArea(tr)
   // 입자
   for (const q of particles) {
@@ -481,6 +608,30 @@ function drawWorld() {
     ctx.restore()
   }
   ctx.restore()
+}
+
+function drawPads(tr) {
+  for (const f of tr.pads) {
+    const p = pointAt(tr, f, 0)
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(p.h)
+    const pulse = 0.65 + 0.35 * Math.sin(race.t * 6 + f)
+    ctx.fillStyle = `rgba(40,160,255,${0.18 * pulse})`
+    ctx.fillRect(-46, -68, 92, 136)
+    ctx.lineWidth = 9
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (let k = 0; k < 3; k++) {
+      ctx.strokeStyle = `rgba(${k === 1 ? '255,230,90' : '120,220,255'},${0.55 + 0.4 * pulse})`
+      ctx.beginPath()
+      ctx.moveTo(-30 + k * 28, -44)
+      ctx.lineTo(-10 + k * 28, 0)
+      ctx.lineTo(-30 + k * 28, 44)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
 }
 
 function drawStartArea(tr) {
@@ -558,6 +709,18 @@ function drawHUD() {
     text(g, 208, y + 2, 13, '#cfd6e4', 'right', 'normal')
   })
   if (!p) return
+  if (p.boostOn) {
+    ctx.strokeStyle = 'rgba(160,220,255,0.28)'
+    ctx.lineWidth = 3
+    for (let k = 0; k < 18; k++) {
+      const a = (k / 18) * 6.283 + race.t * 0.3
+      const r0 = 250 + ((race.t * 900 + k * 97) % 160)
+      ctx.beginPath()
+      ctx.moveTo(W / 2 + Math.cos(a) * r0, H * 0.62 + Math.sin(a) * r0 * 0.8)
+      ctx.lineTo(W / 2 + Math.cos(a) * (r0 + 110), H * 0.62 + Math.sin(a) * (r0 + 110) * 0.8)
+      ctx.stroke()
+    }
+  }
   // 타이밍
   panel(W / 2 - 150, 10, 300, 52)
   const cur = p.maxLap >= 0 && !p.finished ? race.t - p.lapStart : 0
@@ -597,6 +760,14 @@ function drawHUD() {
     ctx.fillStyle = k / 15 < rpm ? (k > 11 ? '#ff3b3b' : k > 8 ? '#ffd23f' : '#4be38d') : 'rgba(255,255,255,0.12)'
     ctx.fillRect(20 + k * 15.4, H - 92, 12, 11)
   }
+  // 부스터 게이지
+  panel(10, H - 134, 250, 28)
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'
+  ctx.fillRect(66, H - 126, 186, 12)
+  ctx.fillStyle = p.boostOn ? (Math.floor(race.t * 12) & 1 ? '#fff6a0' : '#ffb347') : p.boost > 0.999 ? '#6fe0ff' : '#3aa8ff'
+  ctx.fillRect(66, H - 126, 186 * p.boost, 12)
+  text('BOOST', 18, H - 115, 13, '#9fd')
+  if (!race.go || race.t < race.goT + 6) text('Space / Shift', 266, H - 115, 12, '#8a93a6', 'left', 'normal')
   if (p.slip && race.go) { panel(270, H - 62, 150, 34, 0.6); text('SLIPSTREAM ▶▶', 345, H - 39, 14, '#7ee8ff', 'center') }
   if (p.surf !== 'track' && race.go) text('코스 이탈!', W / 2, H - 150, 20, '#ff8a5c', 'center')
   if (race.wrongT > 0.8) text('역주행! ↻ R 키로 복귀', W / 2, 170, 26, '#ff5c5c', 'center')
@@ -615,7 +786,7 @@ function drawTouch() {
   for (const [k, b] of Object.entries(TOUCH_BTN)) {
     ctx.fillStyle = touch[k] ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.16)'
     ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 16); ctx.fill()
-    text({ left: '◀', right: '▶', gas: '가속', brake: '브레이크' }[k], b.x + b.w / 2, b.y + b.h / 2 + 9, k === 'gas' || k === 'brake' ? 22 : 30, '#fff', 'center')
+    text({ left: '◀', right: '▶', gas: '가속', brake: '브레이크', boost: '부스터' }[k], b.x + b.w / 2, b.y + b.h / 2 + 9, k === 'gas' || k === 'brake' || k === 'boost' ? 22 : 30, '#fff', 'center')
   }
 }
 
@@ -665,28 +836,52 @@ function pickFastest() {
 }
 
 function drawTitle() {
-  ctx.fillStyle = 'rgba(6,8,14,0.74)'
+  ctx.fillStyle = 'rgba(6,8,14,0.78)'
   ctx.fillRect(0, 0, W, H)
   // 로고
   ctx.save()
-  ctx.translate(W / 2, 100)
+  ctx.translate(W / 2, 84)
   ctx.transform(1, 0, -0.2, 1, 0, 0)
-  text('F1', -150, 40, 104, '#e10600', 'center')
-  text('GRAND PRIX', 66, 14, 46, '#fff', 'center')
-  text('RACING', 66, 54, 30, '#ffd23f', 'center')
+  text('F1', -150, 36, 96, '#e10600', 'center')
+  text('GRAND PRIX', 66, 12, 44, '#fff', 'center')
+  text('RACING', 66, 50, 28, '#ffd23f', 'center')
   ctx.restore()
-  for (let k = 0; k < 6; k++) { ctx.fillStyle = k & 1 ? '#fff' : '#111'; ctx.fillRect(W / 2 - 240 + k * 80, 168, 80, 6) }
-  text('서킷 선택 · 3 코스 · AI 7대와 레이스', W / 2, 206, 16, '#cfd6e4', 'center', 'normal')
-  const tr = TRACKS[settings.track]
+  for (let k = 0; k < 6; k++) { ctx.fillStyle = k & 1 ? '#fff' : '#111'; ctx.fillRect(W / 2 - 240 + k * 80, 150, 80, 5) }
+  text('코스를 클릭해서 고르세요 · 직접 그린 코스도 달릴 수 있어요', W / 2, 184, 15, '#cfd6e4', 'center', 'normal')
+  // 서킷 카드 (마우스로 직접 선택)
+  for (let i = 0; i <= CUSTOM_ID; i++) {
+    const x = CARD.x0 + i * (CARD.w + CARD.gap)
+    const sel = settings.track === i
+    ctx.fillStyle = sel ? 'rgba(225,6,0,0.5)' : 'rgba(255,255,255,0.09)'
+    ctx.beginPath(); ctx.roundRect(x, CARD.y, CARD.w, CARD.h, 12); ctx.fill()
+    if (sel) { ctx.strokeStyle = menuRow === 0 ? '#fff' : '#ffd23f'; ctx.lineWidth = 3; ctx.stroke() }
+    const def = trackDef(i)
+    if (def) {
+      const tr = getTrack(i)
+      const mc = tr.mini.canvas
+      const k = Math.min(190 / mc.width, 58 / mc.height)
+      ctx.drawImage(mc, x + (CARD.w - mc.width * k) / 2, CARD.y + 8, mc.width * k, mc.height * k)
+      text(def.name, x + CARD.w / 2, CARD.y + 84, 16, '#fff', 'center')
+      const b = bests[def.id]
+      text(i === CUSTOM_ID ? '아래를 눌러 다시 그리기' : b ? `최고 ${fmt(b)}` : '기록 없음', x + CARD.w / 2, CARD.y + 99, 11, '#aab', 'center', 'normal')
+    } else {
+      text('✎', x + CARD.w / 2, CARD.y + 52, 44, '#ffd23f', 'center')
+      text('직접 그리기', x + CARD.w / 2, CARD.y + 84, 16, '#fff', 'center')
+      text('마우스로 코스 만들기', x + CARD.w / 2, CARD.y + 99, 11, '#aab', 'center', 'normal')
+    }
+  }
+  const cur = trackDef(settings.track)
+  text(cur ? cur.desc : '', W / 2, 323, 13, '#ffd23f', 'center', 'normal')
   const rows = [
-    ['서킷', tr.name, tr.desc],
-    ['레이스 길이', `${LAP_CHOICES[settings.laps]} 랩`, ''],
-    ['난이도', DIFF_NAMES[settings.diff], 'AI 의 실력이 달라져요'],
-    ['내 팀', TEAMS[settings.team].name, ''],
-    ['', '▶ 레이스 시작', ''],
+    null,
+    ['레이스 길이', `${LAP_CHOICES[settings.laps]} 랩`],
+    ['난이도', DIFF_NAMES[settings.diff]],
+    ['내 팀', TEAMS[settings.team].name],
+    ['', '▶ 레이스 시작'],
   ]
   rows.forEach((r, i) => {
-    const y = MENU_ROWS[i].y
+    if (!r) return
+    const y = MENU_ROWS[i].y + 14
     const sel = menuRow === i
     ctx.fillStyle = sel ? 'rgba(225,6,0,0.55)' : 'rgba(255,255,255,0.1)'
     ctx.beginPath(); ctx.roundRect(250, y, 460, 44, 10); ctx.fill()
@@ -698,11 +893,10 @@ function drawTitle() {
       if (i === 3) { ctx.fillStyle = TEAMS[settings.team].body; ctx.fillRect(520, y + 12, 8, 20) }
     } else text(r[1], W / 2, y + 30, 22, '#fff', 'center')
   })
-  const sub = TRACKS[settings.track].desc
-  text(sub, W / 2, 292, 15, '#ffd23f', 'center', 'normal')
-  const b = bests[tr.id]
-  text(b ? `내 최고 랩  ${fmt(b)}` : '아직 기록 없음', W / 2, 562, 15, '#9fd', 'center', 'normal')
-  text('↑↓ 선택 · ←→ 변경 · Enter 시작 · M 소리', W / 2, 586, 13, '#8a93a6', 'center', 'normal')
+  const tr = trackDef(settings.track)
+  const b = tr && bests[tr.id]
+  text(b ? `내 최고 랩  ${fmt(b)}` : '아직 기록 없음', W / 2, 560, 15, '#9fd', 'center', 'normal')
+  text('↑↓ 선택 · ←→ 변경 · Enter 시작 · D 코스 그리기 · M 소리', W / 2, 584, 13, '#8a93a6', 'center', 'normal')
 }
 
 // ---------- 메인 루프 ----------
@@ -711,6 +905,7 @@ function frame(now) {
   const raw = (now - last) / 1000
   last = now
   const dt = Math.min(0.05, raw) * TS
+  if (mode === 'draw') { drawEditor(); requestAnimationFrame(frame); return }
   if (!paused) {
     // 고정 간격으로 쪼개서 진행 (고속에서 충돌/코스 판정이 안정적)
     const steps = Math.max(1, Math.ceil(dt / (1 / 90)))

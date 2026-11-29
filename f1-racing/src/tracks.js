@@ -43,7 +43,7 @@ const wrapAngle = (a) => {
 
 function rawLoop(def) {
   // 중심(centripetal) Catmull-Rom: 제어점을 부드럽게 잇는 닫힌 곡선
-  const SC = 1.45 // 서킷 전체 크기 배율
+  const SC = def.scale ?? 1.45 // 서킷 전체 크기 배율
   const P = def.ctrl.map(([x, y]) => ({ x: x * SC, y: y * SC }))
   const n = P.length
   const out = []
@@ -127,6 +127,18 @@ export function buildTrack(def) {
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const p of pts) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y) }
+  // 부스터 패드: 곧은 구간에 골고루 (출발선 근처는 피한다)
+  const pads = []
+  const cand = curv.map((c, i) => {
+    let m = 0
+    for (let k = -4; k <= 4; k++) m = Math.max(m, curv[(i + k + N) % N])
+    return { i, m }
+  }).filter((o) => o.i > 26 && o.i < N - 12 && o.m < 0.0012).sort((x, y) => x.m - y.m)
+  const want = 5
+  for (const o of cand) {
+    if (pads.length >= want) break
+    if (pads.every((p) => Math.min(Math.abs(p - o.i), N - Math.abs(p - o.i)) > N / 8)) pads.push(o.i)
+  }
   const minRadius = 1 / Math.max(...curv)
   // 나무: 코스에서 충분히 떨어진 곳에 (시드 고정)
   const trees = []
@@ -141,7 +153,7 @@ export function buildTrack(def) {
   }
   return {
     def, pts, N, spacing, heading, curv, vprof: v, width: def.width,
-    length: N * spacing, bounds: { minX, minY, maxX, maxY }, minRadius, trees,
+    length: N * spacing, bounds: { minX, minY, maxX, maxY }, minRadius, trees, pads,
   }
 }
 
@@ -193,4 +205,57 @@ export function pointAt(tr, fidx, lateral = 0) {
   const x = a.x + (b.x - a.x) * t
   const y = a.y + (b.y - a.y) * t
   return { x: x - Math.sin(h) * lateral, y: y + Math.cos(h) * lateral, h }
+}
+
+// 서킷이 스스로 겹치는지 (겹치면 레이스가 망가진다): 멀리 떨어진 두 점이 너무 가까운 곳이 있는지 본다
+export function minSeparation(tr) {
+  const { pts, N } = tr
+  let md = Infinity
+  for (let i = 0; i < N; i += 2) {
+    for (let j = i + 40; j < N; j += 2) {
+      if (N - (j - i) < 40) continue
+      md = Math.min(md, Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y))
+    }
+  }
+  return md
+}
+
+// 마우스로 그린 화면 좌표 → 서킷 제어점. 실패하면 { error } 를 돌려준다.
+export function customFromStroke(raw, width = 200) {
+  if (raw.length < 12) return { error: '조금 더 길게 그려 주세요' }
+  const pts = raw.slice()
+  pts.push(pts[0])
+  let len = 0
+  const cum = [0]
+  for (let i = 1; i < pts.length; i++) { len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); cum.push(len) }
+  if (len < 400) return { error: '조금 더 크게 그려 주세요' }
+  const M = 36
+  let c = []
+  let j = 0
+  for (let k = 0; k < M; k++) {
+    const d = (k / M) * len
+    while (cum[j + 1] < d) j++
+    const t = (d - cum[j]) / (cum[j + 1] - cum[j] || 1)
+    c.push({ x: pts[j].x + (pts[j + 1].x - pts[j].x) * t, y: pts[j].y + (pts[j + 1].y - pts[j].y) * t })
+  }
+  for (let iter = 1; iter <= 9; iter++) {
+    c = c.map((p, i) => {
+      const a = c[(i - 1 + M) % M]
+      const b = c[(i + 1) % M]
+      return { x: (a.x + 2 * p.x + b.x) / 4, y: (a.y + 2 * p.y + b.y) / 4 }
+    })
+    if (iter < 3) continue
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const p of c) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y) }
+    const sc = 11000 / Math.max(maxX - minX, maxY - minY, 1)
+    const cx = (minX + maxX) / 2
+    const cy = (minY + maxY) / 2
+    const ctrl = c.map((p) => [Math.round((p.x - cx) * sc), Math.round((p.y - cy) * sc)])
+    const def = { id: 'custom', name: '내가 그린 코스', desc: '직접 그린 나만의 서킷.', width, ctrl, scale: 1, color: '#f2c14e' }
+    const tr = buildTrack(def)
+    if (minSeparation(tr) < width * 1.7) { if (iter === 9) return { error: '코스가 겹치거나 너무 가까워요. 겹치지 않게 다시 그려 주세요' }; continue }
+    if (tr.minRadius < 170) { if (iter === 9) return { error: '코너가 너무 급해요. 더 부드럽게 그려 주세요' }; continue }
+    return { def }
+  }
+  return { error: '다시 그려 주세요' }
 }
