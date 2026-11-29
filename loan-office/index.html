@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>나니와 대부 사무소</title>
     <style>
-      :root { --bg:#14100f; --panel:#201816; --panel2:#2a201d; --line:#4a3a33; --ink:#f3ece4; --sub:#b7a89c; --gold:#e8b84a; --red:#d4483a; --green:#5fbf72; --blue:#5aa0e0; }
+      :root { --bg:#2e2420; --panel:#3e302a; --panel2:#4c3b33; --line:#7a5f50; --ink:#fbf4ec; --sub:#d6c6b8; --gold:#e8b84a; --red:#d4483a; --green:#5fbf72; --blue:#5aa0e0; }
       * { box-sizing: border-box; }
       html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: 'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif; min-height: 100%; }
-      body { background: radial-gradient(ellipse at 50% -10%, #3a1f18 0%, #14100f 55%); min-height: 100vh; }
-      button { font: inherit; cursor: pointer; border: 0; color: var(--ink); background: #3a2d28; padding: 8px 14px; border-radius: 8px; }
-      button:hover:not(:disabled) { background: #4a3a33; }
+      body { background: radial-gradient(ellipse at 50% -10%, #8a4a34 0%, #2e2420 60%); min-height: 100vh; }
+      button { font: inherit; cursor: pointer; border: 0; color: var(--ink); background: #5a443a; padding: 8px 14px; border-radius: 8px; }
+      button:hover:not(:disabled) { background: #6a5246; }
       button:disabled { opacity: 0.4; cursor: not-allowed; }
       button.pri { background: var(--gold); color: #2a1a08; font-weight: 800; }
       button.pri:hover:not(:disabled) { background: #f4c85a; }
@@ -23,7 +23,7 @@
       .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
       .stat span { display: block; color: var(--sub); font-size: 0.78rem; }
       .stat b { font-size: 1.15rem; }
-      .bar { height: 7px; background: #3a2d28; border-radius: 4px; overflow: hidden; margin-top: 5px; }
+      .bar { height: 7px; background: #5a443a; border-radius: 4px; overflow: hidden; margin-top: 5px; }
       .bar i { display: block; height: 100%; border-radius: 4px; }
       .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; }
       @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
@@ -58,7 +58,7 @@
       .emp { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #3a2d28; }
       .emp small { color: var(--sub); display: block; }
       .center { text-align: center; }
-      .overlay { position: fixed; inset: 0; background: rgba(8,5,4,0.88); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 10; }
+      .overlay { position: fixed; inset: 0; background: rgba(40,28,22,0.72); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 10; }
       .overlay .box { max-width: 560px; width: 100%; background: var(--panel); border: 1px solid var(--gold); border-radius: 16px; padding: 24px; text-align: center; }
       .overlay h2 { margin: 0 0 8px; font-size: 1.6rem; color: var(--gold); }
       .overlay p { color: #d8cbbf; line-height: 1.7; }
@@ -67,19 +67,19 @@
       .endstats span:nth-child(odd) { color: var(--sub); }
       .note { color: var(--sub); font-size: 0.8rem; margin-top: 18px; line-height: 1.6; }
       /* 비주얼 노벨 장면 */
-      .vn { position: fixed; inset: 0; z-index: 30; background: radial-gradient(ellipse at 50% 30%, #3a2218 0%, #120c0a 70%); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
-      .vn-bg { position: absolute; left: 0; right: 0; top: 8%; text-align: center; font-size: 9rem; opacity: 0.18; pointer-events: none; }
+      .vn { position: fixed; inset: 0; z-index: 30; background: radial-gradient(ellipse at 50% 30%, #9a5a3c 0%, #3a2a22 75%); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
+      .vn-bg { position: absolute; left: 0; right: 0; top: 8%; text-align: center; font-size: 9rem; opacity: 0.3; pointer-events: none; }
       .vn-title { position: absolute; left: 18px; top: 14px; color: var(--gold); font-weight: 800; letter-spacing: 0.04em; font-size: 1.05rem; text-shadow: 0 2px 6px #000; }
       .vn-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 200px; }
       .vn-portrait { font-size: clamp(6rem, 16vw, 9rem); filter: drop-shadow(0 10px 18px #000a); animation: pop 0.25s; }
       @keyframes pop { from { transform: translateY(10px) scale(0.96); opacity: 0; } }
-      .vn-box { max-width: 900px; width: 100%; margin: 0 auto; background: rgba(20,14,12,0.96); border: 2px solid var(--gold); border-radius: 16px; padding: 14px 18px 16px; min-height: 150px; cursor: pointer; position: relative; }
+      .vn-box { max-width: 900px; width: 100%; margin: 0 auto; background: rgba(50,38,32,0.96); border: 2px solid var(--gold); border-radius: 16px; padding: 14px 18px 16px; min-height: 150px; cursor: pointer; position: relative; }
       .vn-name { position: absolute; top: -16px; left: 18px; background: var(--gold); color: #2a1a08; font-weight: 800; padding: 2px 14px; border-radius: 99px; }
       .vn-text { margin-top: 8px; font-size: 1.12rem; line-height: 1.75; min-height: 4.2em; white-space: pre-wrap; }
       .vn-hint { color: var(--sub); text-align: right; font-size: 0.85rem; }
       .vn-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-      .vn-choices button { text-align: left; background: #3a2d28; border: 1px solid var(--line); padding: 11px 14px; font-size: 1rem; line-height: 1.4; }
-      .vn-choices button:hover { background: #5a3a2a; border-color: var(--gold); }
+      .vn-choices button { text-align: left; background: #5a443a; border: 1px solid var(--line); padding: 11px 14px; font-size: 1rem; line-height: 1.4; }
+      .vn-choices button:hover { background: #7a523a; border-color: var(--gold); }
       .epi { text-align: left; font-size: 0.9rem; line-height: 1.7; margin: 10px 0; color: #e0d2c4; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; }
     </style>
   </head>

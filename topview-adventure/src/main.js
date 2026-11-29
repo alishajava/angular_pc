@@ -708,9 +708,15 @@ window.addEventListener('keydown', (e) => {
   }
 })
 window.addEventListener('keyup', (e) => heldKeys.delete(e.key.toLowerCase()))
-canvas.addEventListener('click', () => {
+canvas.addEventListener('click', (e) => {
   unlockSfx()
   if (state.phase === 'title') {
+    // 화면 아래쪽(이어하기 안내 줄)을 누르면 이어하기, 그 외에는 새로 시작
+    const r = canvas.getBoundingClientRect()
+    if ((e.clientY - r.top) / r.height > 0.9 && continueGame()) {
+      sfx.start()
+      return
+    }
     state.phase = 'play'
     sfx.start()
   } else if (dlg.active) {
@@ -2223,5 +2229,20 @@ function loop(time) {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+// ---- 터치 조작 패드: 화면 버튼을 키 입력으로 바꿔 준다 (두 번 탭하면 대시도 동작) ----
+for (const btn of document.querySelectorAll('#pad button')) {
+  const k = btn.dataset.k
+  const fire = (type) => window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true }))
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    btn.setPointerCapture(e.pointerId)
+    fire('keydown')
+  })
+  const up = () => fire('keyup')
+  btn.addEventListener('pointerup', up)
+  btn.addEventListener('pointercancel', up)
+  btn.addEventListener('contextmenu', (e) => e.preventDefault())
+}
 
 window.__tv = { player, flags, inventory, state, H: SH, ROOMS, enterRoom, say, dlg, room: () => currentRoomKey }
