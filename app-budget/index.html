@@ -51,6 +51,20 @@
   .empty { text-align:center; color:var(--sub); padding:26px 0; }
   .tools { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
   .tools button { border:1px solid var(--line); background:var(--card); color:var(--sub); border-radius:99px; padding:5px 12px; font-size:.8rem; }
+  .gwrap { display:flex; gap:18px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .donut { width:170px; height:170px; flex:none; }
+  .donut text { fill:var(--ink); text-anchor:middle; font-family:inherit; }
+  .legend { flex:1; min-width:190px; font-size:.88rem; }
+  .legend div { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:8px; cursor:default; }
+  .legend div:hover, .legend div.hl { background:var(--bg); }
+  .legend i { width:11px; height:11px; border-radius:3px; flex:none; }
+  .legend b { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:600; }
+  .legend small { color:var(--sub); width:42px; text-align:right; }
+  .bars { width:100%; height:auto; display:block; }
+  .bars text { fill:var(--sub); font-size:11px; font-family:inherit; }
+  .bars .grid { stroke:var(--line); stroke-width:1; }
+  .sub { margin:18px 0 6px; font-size:.82rem; color:var(--sub); font-weight:600; }
+  .gtip { min-height:1.3em; font-size:.82rem; color:var(--sub); text-align:center; margin-top:4px; }
   @media (max-width:520px) { form { grid-template-columns:1fr 1fr; } form .seg { grid-column:1 / -1; } form .seg button { flex:1; } }
 </style>
 </head>
@@ -75,6 +89,10 @@
   </div>
   <div class="panel" id="catPanel"><h2>이번 달 지출 분류</h2><div id="cats"></div></div>
   <div class="panel"><h2>내역</h2><div id="list"></div><div class="tools"><button id="csv">CSV 내보내기</button></div></div>
+  <div class="panel" id="graphPanel">
+    <h2>지출 그래프</h2>
+    <div id="graphs"></div>
+  </div>
 </div>
 <script>
 const KEY = 'app-budget-v1'
@@ -189,6 +207,69 @@ $('csv').onclick = () => {
   a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }))
   a.download = '가계부.csv'; a.click()
 }
+
+// ---------- 하단 지출 그래프 (도넛: 분류별 / 막대: 일별) ----------
+const svgNS = 'http://www.w3.org/2000/svg'
+function arcPath(cx, cy, r0, r1, a0, a1) {
+  const p = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)]
+  const large = a1 - a0 > Math.PI ? 1 : 0
+  const [x0, y0] = p(r1, a0), [x1, y1] = p(r1, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0)
+  return `M${x0} ${y0} A${r1} ${r1} 0 ${large} 1 ${x1} ${y1} L${x2} ${y2} A${r0} ${r0} 0 ${large} 0 ${x3} ${y3}Z`
+}
+function renderGraphs() {
+  const box = $('graphs')
+  const exps = items.filter((i) => i.kind === 'e' && i.date.startsWith(ym(cur)))
+  if (!exps.length) { box.innerHTML = '<div class="empty">이 달의 지출이 없어서 그릴 그래프가 없어요</div>'; return }
+  const total = exps.reduce((s, i) => s + i.amount, 0)
+  const by = {}
+  exps.forEach((i) => (by[i.cat] = (by[i.cat] || 0) + i.amount))
+  const rows = Object.entries(by).sort((a, b) => b[1] - a[1])
+  // 도넛
+  let a = -Math.PI / 2
+  const segs = rows.map(([name, v]) => {
+    const c = catInfo('e', name)
+    const ang = (v / total) * Math.PI * 2
+    const full = rows.length === 1
+    const d = full ? arcPath(85, 85, 52, 80, a, a + Math.PI * 2 - 0.0001) : arcPath(85, 85, 52, 80, a, a + ang)
+    a += ang
+    return `<path d="${d}" fill="${c[2]}" data-cat="${name}"><title>${name} ${won(v)} (${Math.round((v / total) * 100)}%)</title></path>`
+  }).join('')
+  const donut = `<svg class="donut" viewBox="0 0 170 170" role="img" aria-label="분류별 지출 비율">${segs}<text x="85" y="80" font-size="11" style="fill:var(--sub)">총 지출</text><text x="85" y="100" font-size="15" font-weight="700">${won(total)}</text></svg>`
+  const legend = rows.map(([name, v]) => { const c = catInfo('e', name); return `<div data-cat="${name}"><i style="background:${c[2]}"></i>${c[1]} ${name}<b>${won(v)}</b><small>${Math.round((v / total) * 100)}%</small></div>` }).join('')
+  // 일별 막대
+  const days = new Date(cur.getFullYear(), cur.getMonth() + 1, 0).getDate()
+  const per = Array(days + 1).fill(0)
+  exps.forEach((i) => (per[Number(i.date.slice(8, 10))] += i.amount))
+  const max = Math.max(...per)
+  const niceMax = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); const m = max / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p })()
+  const W = 480, H = 180, L = 40, B = 22, T = 10, R = 6
+  const bw = (W - L - R) / days
+  const short = (n) => (n >= 10000 ? (n / 10000).toFixed(n % 10000 ? 1 : 0).replace(/\.0$/, '') + '만' : n >= 1000 ? Math.round(n / 1000) + '천' : String(n))
+  let g = ''
+  for (let k = 0; k <= 4; k++) {
+    const y = T + ((H - T - B) * (4 - k)) / 4
+    g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3}" text-anchor="end">${k ? short((niceMax * k) / 4) : 0}</text>`
+  }
+  for (let d = 1; d <= days; d++) {
+    const v = per[d]
+    const x = L + (d - 1) * bw
+    const h = (v / niceMax) * (H - T - B)
+    if (v) g += `<rect x="${x + bw * 0.15}" y="${H - B - h}" width="${bw * 0.7}" height="${h}" rx="2" fill="var(--exp)" data-day="${d}" data-v="${v}"><title>${cur.getMonth() + 1}월 ${d}일 ${won(v)}</title></rect>`
+    if (d === 1 || d % 5 === 0 || d === days) g += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${d}</text>`
+  }
+  box.innerHTML = `<div class="gwrap">${donut}<div class="legend">${legend}</div></div><div class="sub">일별 지출</div><svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="일별 지출 막대 그래프">${g}</svg><div class="gtip" id="gtip">막대나 조각을 눌러 자세히 보세요</div>`
+  const tip = $('gtip')
+  box.querySelectorAll('[data-day]').forEach((r) => (r.onclick = () => (tip.textContent = `${cur.getMonth() + 1}월 ${r.dataset.day}일 · ${won(Number(r.dataset.v))}`)))
+  const hl = (cat, on) => box.querySelectorAll(`.legend [data-cat="${cat}"]`).forEach((e) => e.classList.toggle('hl', on))
+  box.querySelectorAll('path[data-cat]').forEach((p) => {
+    p.style.cursor = 'pointer'
+    p.onmouseenter = () => hl(p.dataset.cat, true)
+    p.onmouseleave = () => hl(p.dataset.cat, false)
+    p.onclick = () => { const v = by[p.dataset.cat]; tip.textContent = `${p.dataset.cat} · ${won(v)} (${Math.round((v / total) * 100)}%)` }
+  })
+}
+const _render = render
+render = function () { _render(); renderGraphs() }
 fillCats(); render()
 </script>
 </body>
