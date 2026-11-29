@@ -14,6 +14,7 @@ renderer.setSize(window.innerWidth, window.innerHeight)
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = THREE.PCFShadowMap // PCFSoft보다 가볍다
+renderer.shadowMap.autoUpdate = false // 그림자는 아래 loop 에서 2~3프레임에 한 번만 다시 그린다
 document.body.appendChild(renderer.domElement)
 
 const hemiLight = new THREE.HemisphereLight(0xffffff, 0x6b8caf, 1.4)
@@ -190,7 +191,7 @@ const grassTexture = makeSpeckleTexture('#5fa85f', ['#5aa35a', '#65ad63', '#56a0
 grassTexture.repeat.set(GROUND_VISUAL_SIZE / TEXTURE_TILE, GROUND_VISUAL_SIZE / TEXTURE_TILE)
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(GROUND_VISUAL_SIZE, GROUND_VISUAL_SIZE),
-  new THREE.MeshStandardMaterial({ map: grassTexture }),
+  new THREE.MeshLambertMaterial({ map: grassTexture }),
 )
 ground.rotation.x = -Math.PI / 2
 ground.receiveShadow = true
@@ -227,7 +228,7 @@ function makeCrateTexture() {
 // A few scattered landmark boxes so walking around actually feels like going somewhere.
 // Each one is also solid: `landmarkBoxes` holds the collision data `boxBlocks()` checks
 // against, including its height so a high enough jump can clear a short box.
-const landmarkMat = new THREE.MeshStandardMaterial({ map: makeCrateTexture() })
+const landmarkMat = new THREE.MeshLambertMaterial({ map: makeCrateTexture() })
 const LANDMARKS = [
   [8, 1, 4],
   [-10, 1.5, -6],
@@ -266,9 +267,9 @@ const WALL_HEIGHT = 3.2
 const DOOR_WIDTH = 1.4
 const HOUSE_CENTER = { x: -16, z: 2 }
 const HOUSE_HALF = 3
-const wallMat = new THREE.MeshStandardMaterial({ color: 0xe8d9b5 })
-const roofMat = new THREE.MeshStandardMaterial({ color: 0x8b4a3a })
-const floorMat = new THREE.MeshStandardMaterial({ color: 0x9c6b43 })
+const wallMat = new THREE.MeshLambertMaterial({ color: 0xe8d9b5 })
+const roofMat = new THREE.MeshLambertMaterial({ color: 0x8b4a3a })
+const floorMat = new THREE.MeshLambertMaterial({ color: 0x9c6b43 })
 const walls = []
 
 function addWall(cx, cz, halfX, halfZ) {
@@ -282,7 +283,7 @@ function addWall(cx, cz, halfX, halfZ) {
 
 // Window panes and the lamp inside only light up at night (see
 // updateNightLights) - by day the glass is just a dark pane.
-const windowMat = new THREE.MeshStandardMaterial({ color: 0x27323f, emissive: 0xffc46b, emissiveIntensity: 0 })
+const windowMat = new THREE.MeshLambertMaterial({ color: 0x27323f, emissive: 0xffc46b, emissiveIntensity: 0 })
 const houseLight = new THREE.PointLight(0xffc98a, 0, 12, 1.6)
 
 {
@@ -350,7 +351,7 @@ function makeLimb(group, color, radius, length, jointX, jointY) {
   pivot.position.set(jointX, jointY, 0)
   const mesh = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius, Math.max(0.05, length - radius * 2), 4, 8),
-    new THREE.MeshStandardMaterial({ color }),
+    new THREE.MeshLambertMaterial({ color }),
   )
   mesh.position.y = -length / 2
   pivot.add(mesh)
@@ -363,7 +364,7 @@ function makeLeg(group, color, radius, upperLen, lowerLen, jointX, jointY) {
   hip.position.set(jointX, jointY, 0)
   const upperMesh = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius, Math.max(0.05, upperLen - radius * 2), 4, 8),
-    new THREE.MeshStandardMaterial({ color }),
+    new THREE.MeshLambertMaterial({ color }),
   )
   upperMesh.position.y = -upperLen / 2
   hip.add(upperMesh)
@@ -373,7 +374,7 @@ function makeLeg(group, color, radius, upperLen, lowerLen, jointX, jointY) {
   hip.add(knee)
   const lowerMesh = new THREE.Mesh(
     new THREE.CapsuleGeometry(radius * 0.85, Math.max(0.05, lowerLen - radius * 1.7), 4, 8),
-    new THREE.MeshStandardMaterial({ color }),
+    new THREE.MeshLambertMaterial({ color }),
   )
   lowerMesh.position.y = -lowerLen / 2
   knee.add(lowerMesh)
@@ -392,7 +393,7 @@ function shade(color, f) {
   return new THREE.Color(color).multiplyScalar(f)
 }
 function flat(color, extra = {}) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra })
+  return new THREE.MeshLambertMaterial({ color, ...extra })
 }
 function faceBox(parent, w, h, d, color, x, y, z, rz = 0, extra) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), flat(color, extra))
@@ -521,7 +522,7 @@ function addPrimitiveFace(group, hairColor, look = {}) {
     faceBlob(group, 0.06, 0.5, 1, 0.8, SKIN, s * 0.295, HY - 0.01, 0)
   }
 
-  const hairMat = flat(hairColor, { roughness: 0.6 })
+  const hairMat = flat(hairColor)
   const cap = new THREE.Mesh(new THREE.SphereGeometry(0.318, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.5), hairMat)
   cap.position.y = HY
   cap.rotation.x = -0.3
@@ -555,12 +556,12 @@ function createCharacter(outfitColor, hairColor = 0x3a2a22) {
 
   const torso = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.3, 0.3, 4, 8),
-    new THREE.MeshStandardMaterial({ color: outfitColor }),
+    new THREE.MeshLambertMaterial({ color: outfitColor }),
   )
   torso.position.y = 1.05
   group.add(torso)
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 18), new THREE.MeshStandardMaterial({ color: SKIN }))
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 18), new THREE.MeshLambertMaterial({ color: SKIN }))
   head.position.y = 1.55
   group.add(head)
   addPrimitiveFace(group, hairColor)
@@ -637,7 +638,7 @@ function recolorParts(model, names, hex) {
 // 뒷머리를 추가해 정수리·옆머리와 이어 준다.
 // (모델 좌표: 머리 x ±0.39, y 1.93~2.79, z ±0.35)
 function addModelHairBack(model, hex) {
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.8 })
+  const mat = new THREE.MeshLambertMaterial({ color: new THREE.Color(hex) })
   const parts = [
     // [w, h, d, x, y, z]
     [0.86, 0.68, 0.14, 0, 2.31, -0.37], // 뒤통수 (정수리 아래 ~ 목 위)
@@ -772,7 +773,7 @@ function makeWheel(group, x, y, z) {
   pivot.rotation.z = Math.PI / 2
   const mesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.35, 0.35, 0.28, 14),
-    new THREE.MeshStandardMaterial({ color: 0x1a1a1a }),
+    new THREE.MeshLambertMaterial({ color: 0x1a1a1a }),
   )
   pivot.add(mesh)
   group.add(pivot)
@@ -784,14 +785,14 @@ function createCar() {
 
   const body = new THREE.Mesh(
     new THREE.BoxGeometry(1.6, 0.6, 3.2),
-    new THREE.MeshStandardMaterial({ color: 0xe0433f }),
+    new THREE.MeshLambertMaterial({ color: 0xe0433f }),
   )
   body.position.y = 0.55
   group.add(body)
 
   const cabin = new THREE.Mesh(
     new THREE.BoxGeometry(1.3, 0.5, 1.6),
-    new THREE.MeshStandardMaterial({ color: 0xbfe3f2 }),
+    new THREE.MeshLambertMaterial({ color: 0xbfe3f2 }),
   )
   cabin.position.set(0, 1.0, -0.2)
   group.add(cabin)
@@ -803,7 +804,7 @@ function createCar() {
     makeWheel(group, -0.85, 0.35, -1.0),
   ]
 
-  const headlightMat = new THREE.MeshStandardMaterial({ color: 0xffffcc, emissive: 0x554400 })
+  const headlightMat = new THREE.MeshLambertMaterial({ color: 0xffffcc, emissive: 0x554400 })
   const headlightL = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), headlightMat)
   headlightL.position.set(0.55, 0.55, 1.62)
   group.add(headlightL)
@@ -858,7 +859,7 @@ const PATH_STRIPS = [
   [6, -11, 2, 24],
   [6, 9, 2, 12],
 ]
-const pathMat = new THREE.MeshStandardMaterial({
+const pathMat = new THREE.MeshLambertMaterial({
   map: makeSpeckleTexture('#b89a6a', ['#b09263', '#c0a272', '#aa8c5e'], 1400, 23),
   polygonOffset: true,
   polygonOffsetFactor: -2,
@@ -876,8 +877,8 @@ for (const [cx, cz, sizeX, sizeZ] of PATH_STRIPS) {
 }
 
 const LAMP_POSITIONS = [[-8, 3.7], [4.3, 3.7], [7.7, -15]]
-const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x2c2f36 })
-const lampBulbMat = new THREE.MeshStandardMaterial({ color: 0xfff3d0, emissive: 0xffd28a, emissiveIntensity: 0 })
+const lampPoleMat = new THREE.MeshLambertMaterial({ color: 0x2c2f36 })
+const lampBulbMat = new THREE.MeshLambertMaterial({ color: 0xfff3d0, emissive: 0xffd28a, emissiveIntensity: 0 })
 for (const [x, z] of LAMP_POSITIONS) {
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 3.2, 8), lampPoleMat)
   pole.position.set(x, 1.6, z)
@@ -956,8 +957,8 @@ const BORDER_TREE_COUNT = 70
   const trunkGeo = new THREE.CylinderGeometry(0.16, 0.24, 1.5, 6).translate(0, 0.75, 0)
   const lowerGeo = new THREE.ConeGeometry(1.25, 2.3, 7).translate(0, 2.4, 0)
   const upperGeo = new THREE.ConeGeometry(0.9, 1.9, 7).translate(0, 3.55, 0)
-  const trunkMesh = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x7a5536, flatShading: true }), trees.length)
-  const foliageMat = new THREE.MeshStandardMaterial({ flatShading: true })
+  const trunkMesh = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x7a5536, flatShading: true }), trees.length)
+  const foliageMat = new THREE.MeshLambertMaterial({ flatShading: true })
   const lowerMesh = new THREE.InstancedMesh(lowerGeo, foliageMat, trees.length)
   const upperMesh = new THREE.InstancedMesh(upperGeo, foliageMat, trees.length)
 
@@ -982,7 +983,7 @@ const BORDER_TREE_COUNT = 70
     scene.add(mesh)
   }
 
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x8b8f96, flatShading: true })
+  const rockMat = new THREE.MeshLambertMaterial({ color: 0x8b8f96, flatShading: true })
   for (let placed = 0, tries = 0; placed < 4 && tries < 2000; tries++) {
     const x = (rnd() * 2 - 1) * innerLimit
     const z = (rnd() * 2 - 1) * innerLimit
@@ -2026,9 +2027,11 @@ function applyQuality(tier) {
   }
   if (tier >= 2) sun.castShadow = false
 }
+const NO_ADAPT = new URLSearchParams(location.search).has('noadapt') // 측정할 때 자동 화질 조절을 끈다
 let perfFrames = 0
 let perfSum = 0
 function watchPerf(rawMs) {
+  if (NO_ADAPT) return
   if (rawMs > 250) return // 탭 전환 등으로 끊긴 프레임은 무시
   perfFrames++
   perfSum += rawMs
@@ -2040,6 +2043,7 @@ function watchPerf(rawMs) {
   }
 }
 
+let shadowTick = 0
 let lastTime = performance.now()
 function loop(time) {
   const dt = Math.min(0.05, (time - lastTime) / 1000)
@@ -2083,7 +2087,43 @@ function loop(time) {
   updateCamera()
   updateSkyDecor(dt)
   updateQuestMarkers(dt)
+  // 그림자 맵 갱신을 건너뛰면 그림자 패스(씬을 한 번 더 그리는 비용)를 아낀다. 1프레임 늦는 그림자는 눈에 띄지 않는다.
+  shadowTick++
+  renderer.shadowMap.needsUpdate = qualityTier === 0 ? shadowTick % 2 === 0 : shadowTick % 3 === 0
   renderer.render(scene, camera)
+  if (debugBox) updateDebug(time)
   requestAnimationFrame(loop)
+}
+// 눈·입·단추 같은 아주 작은 부품은 그림자가 눈에 띄지 않는다 → 그림자 맵에서 빼서 그리기 호출을 줄인다
+function trimTinyShadowCasters() {
+  const sc = new THREE.Vector3()
+  scene.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || !o.castShadow) return
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere()
+    o.getWorldScale(sc)
+    if (o.geometry.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z) < 0.1) o.castShadow = false
+  })
+}
+trimTinyShadowCasters()
+
+// 주소 끝에 ?debug 를 붙이면 왼쪽 위에 FPS / 그리기 호출 / 삼각형 수가 보인다 (성능 점검용)
+const debugBox = new URLSearchParams(location.search).has('debug') ? document.createElement('pre') : null
+let dbgFrames = 0
+let dbgLast = 0
+function updateDebug(time) {
+  dbgFrames++
+  if (time - dbgLast < 500) return
+  const fps = Math.round((dbgFrames * 1000) / (time - dbgLast || 1))
+  const i = renderer.info
+  debugBox.textContent = `FPS ${fps}\ndraw ${i.render.calls}  tri ${i.render.triangles}\ngeo ${i.memory.geometries}  tex ${i.memory.textures}  prog ${i.programs?.length ?? 0}\nquality ${qualityTier}`
+  window.__stats = { fps, calls: i.render.calls, tris: i.render.triangles, geos: i.memory.geometries, tex: i.memory.textures, progs: i.programs?.length ?? 0, lights: scene.children.filter((o) => o.isLight && o.visible && o.intensity > 0).length }
+  dbgFrames = 0
+  dbgLast = time
+}
+if (debugBox) {
+  window.__scene = scene
+  window.__sun = sun
+  debugBox.style.cssText = 'position:fixed;left:8px;top:8px;margin:0;padding:6px 9px;background:rgba(0,0,0,.6);color:#9f9;font:12px/1.4 monospace;border-radius:6px;pointer-events:none;z-index:99'
+  document.body.appendChild(debugBox)
 }
 requestAnimationFrame(loop)
