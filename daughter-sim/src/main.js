@@ -10,7 +10,7 @@ import {
 
 // ====================================================================== 상수 ==
 const SAVE_KEY = 'daughter-topview-save-v1'
-const PLAYER_SPEED = 118
+const PLAYER_SPEED = 150
 const PLAYER_HALF = 9
 const FONT = '"Apple SD Gothic Neo","Malgun Gothic",sans-serif'
 
@@ -733,7 +733,7 @@ function updatePlayer(dt) {
 // 딸은 보호자가 지나온 길(trail)을 그대로 따라온다 (벽을 뚫지 않는다)
 function updateGirl(dt) {
   if (girl.emoteT > 0) { girl.emoteT -= dt; if (girl.emoteT <= 0) girl.emote = null }
-  const speed = 128
+  const speed = 160
   while (girl.trail.length && Math.hypot(girl.trail[0].x - girl.x, girl.trail[0].y - girl.y) < 3) girl.trail.shift()
   const dist = Math.hypot(player.x - girl.x, player.y - girl.y)
   if (dist > 26 && girl.trail.length) {
@@ -789,11 +789,11 @@ function updateFx(dt) {
   if (banner) { banner.t += dt; if (banner.t > 2.4) banner = null }
   if (dlg.active && dlg.shown < dlg.text.length) {
     const b = Math.floor(dlg.shown)
-    dlg.shown = Math.min(dlg.text.length, dlg.shown + dt * 55)
+    dlg.shown = Math.min(dlg.text.length, dlg.shown + dt * 95)
     if (Math.floor(dlg.shown) % 2 === 0 && Math.floor(dlg.shown) > b && dlg.text[Math.floor(dlg.shown) - 1] !== ' ') sfx.blip && sfx.blip(380)
   }
   if (fade.dir === 1) {
-    fade.t += dt * 4.5
+    fade.t += dt * 7
     if (fade.t >= 1) {
       const cb = fade.mid
       fade.mid = null
@@ -802,22 +802,45 @@ function updateFx(dt) {
       if (cb) cb()
     }
   } else if (fade.dir === -1) {
-    fade.t = Math.max(0, fade.t - dt * 6)
+    fade.t = Math.max(0, fade.t - dt * 9)
     if (fade.t <= 0) { fade.dir = 0; fade.t = 0 }
   }
 }
 
 // ================================================================== 그리기 ==
+// ---- 성능: 움직이지 않는 건물/나무/소품은 계절별로 한 번만 그려 두고 이미지로 찍는다 ----
+const ANIMATED_PROPS = new Set(['smoke', 'boat', 'reeds'])
+const propCache = {}
+function drawPropCached(p, idx) {
+  if (ANIMATED_PROPS.has(p.kind)) return drawProp(ctx, p, elapsed, season())
+  const key = `${season()}:${idx}`
+  let e = propCache[key]
+  if (!e) {
+    const x = p.c * TILE
+    const y = p.r * TILE
+    const pad = 90
+    const c = document.createElement('canvas')
+    c.width = p.w * TILE + pad * 2
+    c.height = p.h * TILE + pad * 2
+    const g = c.getContext('2d')
+    g.translate(pad - x, pad - y)
+    drawProp(g, p, 0, season())
+    e = propCache[key] = { c, ox: x - pad, oy: y - pad }
+  }
+  ctx.drawImage(e.c, e.ox, e.oy)
+}
+
 function render() {
   ctx.clearRect(0, 0, W, H)
   ui.hits = []
   if (!S) { ctx.fillStyle = '#ffe3cf'; ctx.fillRect(0, 0, W, H); return }
   ctx.drawImage(getGround(), 0, 0)
   const objs = []
-  for (const p of MAP.props) {
+  for (let pi = 0; pi < MAP.props.length; pi++) {
+    const p = MAP.props[pi]
     const under = p.kind === 'dock' || p.kind === 'flowers' || p.kind === 'boat' || p.kind === 'reeds'
     const sy = p.kind === 'smoke' ? 9999 : under ? (p.kind === 'flowers' ? -1 : p.r * TILE) : (p.r + p.h) * TILE - 2
-    objs.push({ y: sy, f: () => drawProp(ctx, p, elapsed, season()) })
+    objs.push({ y: sy, f: () => drawPropCached(p, pi) })
   }
   for (const n of runtimeNpcs) objs.push({ y: n.y + 6, f: () => drawNpc(n) })
   for (const p of pickups) objs.push({ y: p.y, f: () => drawPickup(p) })
@@ -961,14 +984,24 @@ function drawFx() {
   }
   ctx.globalAlpha = 1
 }
+const tintCache = {}
 function drawTint() {
-  const t = PAL[season()].tint
-  if (t) { ctx.fillStyle = t; ctx.fillRect(0, 0, W, H) }
-  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.5, W / 2, H / 2, H * 0.98)
-  v.addColorStop(0, 'rgba(0,0,0,0)')
-  v.addColorStop(1, 'rgba(40,20,10,0.22)')
-  ctx.fillStyle = v
-  ctx.fillRect(0, 0, W, H)
+  const sn = season()
+  let c = tintCache[sn]
+  if (!c) {
+    c = tintCache[sn] = document.createElement('canvas')
+    c.width = W
+    c.height = H
+    const g = c.getContext('2d')
+    const t = PAL[sn].tint
+    if (t) { g.fillStyle = t; g.fillRect(0, 0, W, H) }
+    const v = g.createRadialGradient(W / 2, H / 2, H * 0.5, W / 2, H / 2, H * 0.98)
+    v.addColorStop(0, 'rgba(0,0,0,0)')
+    v.addColorStop(1, 'rgba(40,20,10,0.22)')
+    g.fillStyle = v
+    g.fillRect(0, 0, W, H)
+  }
+  ctx.drawImage(c, 0, 0)
 }
 function panel(x, y, w, h, r = 10, fill = 'rgba(52,32,22,0.88)', stroke = 'rgba(255,205,160,0.45)') {
   ctx.fillStyle = fill
