@@ -42,7 +42,32 @@ const TOOLS = [
   { id: 'com', label: '가게', cost: ZONE_COST, key: '3', color: ZONE_COLORS.com[1], desc: '가게가 있으면 달마다 들어오는 돈이 늘어요.' },
   { id: 'ind', label: '공장', cost: ZONE_COST, key: '4', color: ZONE_COLORS.ind[1], desc: '공장도 수입을 올려 줘요. 연기가 폴폴 나요.' },
   { id: 'bulldoze', label: '철거', cost: BULLDOZE_COST, key: '5', color: '#b04040', desc: '잘못 지은 걸 치워요. 공짜예요! (시청은 철거 불가)' },
+  { id: 'park', label: '공원', cost: 30, key: '6', color: '#4f9a4a', desc: '공원: 가까운 집·가게·공장이 더 잘 자라고 수입이 늘어요. (반경 3칸)' },
+  { id: 'school', label: '학교', cost: 60, key: '7', color: '#e0b030', desc: '학교: 주변(반경 5칸) 건물이 더 높이 자라고 수입이 늘어요.' },
+  { id: 'hospital', label: '병원', cost: 80, key: '8', color: '#e8eef4', desc: '병원: 주변(반경 6칸) 건물이 더 높이 자라고 수입이 늘어요.' },
+  { id: 'police', label: '경찰서', cost: 70, key: '9', color: '#3a6ac0', desc: '경찰서: 주변(반경 5칸) 건물이 더 높이 자라고 수입이 늘어요.' },
+  { id: 'fire', label: '소방서', cost: 70, key: '0', color: '#d04a3a', desc: '소방서: 주변(반경 5칸) 건물이 더 높이 자라고 수입이 늘어요.' },
 ]
+// 시설: 반경 안의 집·가게·공장에 서로 다른 시설이 겹칠수록 보너스 (성장 확률 · 수입 · Lv3 조건)
+const SERVICES = { park: { r: 3, name: '공원' }, school: { r: 5, name: '학교' }, hospital: { r: 6, name: '병원' }, police: { r: 5, name: '경찰서' }, fire: { r: 5, name: '소방서' } }
+const isZone = (t) => t.type === 'res' || t.type === 'com' || t.type === 'ind'
+// 칸 (r,c) 를 감싸는 서로 다른 시설 종류의 수
+function coverageAt(r, c) {
+  const seen = new Set()
+  for (const [id, s] of Object.entries(SERVICES)) {
+    if (seen.has(id)) continue
+    const R = s.r
+    for (let dr = -R; dr <= R && !seen.has(id); dr++) {
+      for (let dc = -R; dc <= R; dc++) {
+        if (dr * dr + dc * dc > R * R) continue
+        const rr = r + dr
+        const cc = c + dc
+        if (rr >= 0 && cc >= 0 && rr < ROWS && cc < COLS && tiles[rr][cc].type === id) { seen.add(id); break }
+      }
+    }
+  }
+  return seen.size
+}
 
 function makeTile() {
   return { type: 'empty', level: 0 }
@@ -148,18 +173,21 @@ function tick() {
   let resCap = 0
   let comCap = 0
   let indCap = 0
+  let incomeBonus = 0
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const t = tiles[r][c]
-      if (t.type === 'res') resCap += POP_BY_LEVEL[t.level]
-      else if (t.type === 'com') comCap += JOBS_BY_LEVEL[t.level]
-      else if (t.type === 'ind') indCap += JOBS_BY_LEVEL[t.level]
+      if (!isZone(t)) continue
+      const bonus = 1 + 0.08 * coverageAt(r, c)
+      if (t.type === 'res') { resCap += POP_BY_LEVEL[t.level]; incomeBonus += POP_BY_LEVEL[t.level] * 0.5 * (bonus - 1) }
+      else if (t.type === 'com') { comCap += JOBS_BY_LEVEL[t.level]; incomeBonus += JOBS_BY_LEVEL[t.level] * 0.4 * (bonus - 1) }
+      else { indCap += JOBS_BY_LEVEL[t.level]; incomeBonus += JOBS_BY_LEVEL[t.level] * 0.4 * (bonus - 1) }
     }
   }
   state.population = resCap
 
   // 수입: 사람이 많고 가게·공장이 있을수록 늘어난다 (지출은 없음)
-  const income = Math.round(resCap * 0.5 + (comCap + indCap) * 0.4)
+  const income = Math.round(resCap * 0.5 + (comCap + indCap) * 0.4 + incomeBonus)
   state.treasury += income
   state.lastIncome = income
   if (income > 0) ui.floaters.push({ x: 118, y: 50, text: `+${income}`, color: '#9fe8a0', t: 0 })
@@ -171,7 +199,9 @@ function tick() {
       if (t.type !== 'res' && t.type !== 'com' && t.type !== 'ind') continue
       if (t.level >= MAX_LEVEL) continue
       if (!hasRoadAdjacent(r, c)) continue
-      if (Math.random() < 0.45) {
+      const cov = coverageAt(r, c)
+      if (t.level >= 2 && cov < 1) continue // Lv.3 은 근처에 시설(공원·학교·병원 등)이 있어야 자란다
+      if (Math.random() < Math.min(0.9, 0.45 + 0.08 * cov)) {
         t.level += 1
         t.born = nowS()
         world.refreshTile(r, c)
@@ -183,12 +213,14 @@ function tick() {
   // 다음에 뭘 하면 좋을지 알려주는 한 줄 도우미
   let counts = { res: 0, com: 0, ind: 0 }
   let unroaded = 0
+  let stuck = 0
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const t = tiles[r][c]
       if (counts[t.type] !== undefined) {
         counts[t.type]++
         if (!hasRoadAdjacent(r, c)) unroaded++
+        else if (t.level === 2 && coverageAt(r, c) < 1) stuck++
       }
     }
   }
@@ -196,6 +228,7 @@ function tick() {
   else if (unroaded > 0) state.tip = '빨간 점은 도로가 안 닿았다는 뜻이에요. 옆에 도로를 이어 주세요.'
   else if (counts.com === 0) state.tip = '가게를 지으면 돈이 더 벌려요.'
   else if (counts.ind === 0) state.tip = '공장도 하나 지어 볼까요?'
+  else if (stuck > 0) state.tip = '건물이 Lv.2 에서 멈췄어요. 공원·학교·병원·경찰서·소방서를 가까이 지어 주세요.'
   else if (state.treasury < 100) state.tip = '돈이 부족하면 잠깐 기다려요. 달마다 수입이 들어와요.'
   else state.tip = '마음껏 도시를 키워 보세요!'
 
@@ -247,6 +280,7 @@ function place(row, col, toolId) {
   else if (toolId === 'res') tiles[row][col] = { type: 'res', level: 0 }
   else if (toolId === 'com') tiles[row][col] = { type: 'com', level: 0 }
   else if (toolId === 'ind') tiles[row][col] = { type: 'ind', level: 0 }
+  else if (SERVICES[toolId]) tiles[row][col] = { type: toolId, level: 1 }
   tiles[row][col].born = nowS()
   world.refreshTile(row, col)
 }
@@ -294,7 +328,7 @@ window.addEventListener('keydown', (e) => {
     if (ui.menuOpen) ui.menuOpen = false
     else if (state.tool) {
       state.tool = null
-      say('선택을 취소했어요 (숫자 1~5로 다시 고르기)')
+      say('선택을 취소했어요 (숫자 1~0으로 다시 고르기)')
     }
     sfx.click()
     return
@@ -436,7 +470,7 @@ function handlePointerUp(e) {
     // 우클릭을 끌지 않고 짧게 누르면 선택한 도구를 취소한다
     if (Math.hypot(p.x - ui.pan.x, p.y - ui.pan.y) < 5 && state.tool) {
       state.tool = null
-      say('선택을 취소했어요 (숫자 1~5로 다시 고르기)')
+      say('선택을 취소했어요 (숫자 1~0으로 다시 고르기)')
     }
   }
   state.painting = false
@@ -714,6 +748,32 @@ function drawToolIcon(id, cx, cy, s = 1) {
     ctx.fillStyle = '#ffe28a'
     ctx.fillRect(-9, 3, 5, 4)
     ctx.fillRect(-1, 3, 5, 4)
+  } else if (id === 'park') {
+    ctx.fillStyle = '#5fae52'
+    ctx.beginPath(); ctx.roundRect(-15, -4, 30, 18, 6); ctx.fill()
+    for (const [x, y, r] of [[-7, -2, 8], [6, -5, 9]]) { ctx.fillStyle = '#7a5a36'; ctx.fillRect(x - 1.5, y, 3, 10); ctx.fillStyle = '#2f8a3a'; ctx.beginPath(); ctx.arc(x, y - 2, r, 0, 6.3); ctx.fill() }
+    ctx.fillStyle = '#7ac8f0'; ctx.beginPath(); ctx.ellipse(0, 9, 7, 3, 0, 0, 6.3); ctx.fill()
+  } else if (id === 'school') {
+    ctx.fillStyle = '#f0c850'; ctx.fillRect(-14, -3, 28, 16)
+    ctx.fillStyle = '#b8503a'; ctx.beginPath(); ctx.moveTo(-16, -3); ctx.lineTo(0, -14); ctx.lineTo(16, -3); ctx.closePath(); ctx.fill()
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -6, 3.2, 0, 6.3); ctx.fill()
+    ctx.fillStyle = '#7a4a26'; ctx.fillRect(-3, 4, 6, 9)
+    ctx.fillStyle = '#a8dcff'; for (const x of [-11, 6]) ctx.fillRect(x, 1, 5, 5)
+  } else if (id === 'hospital') {
+    ctx.fillStyle = '#eef2f6'; ctx.fillRect(-13, -9, 26, 22)
+    ctx.fillStyle = '#9aa4b0'; ctx.fillRect(-13, -9, 26, 3)
+    ctx.fillStyle = '#e03a3a'; ctx.fillRect(-2.5, -5, 5, 15); ctx.fillRect(-7.5, 0, 15, 5)
+  } else if (id === 'police') {
+    ctx.fillStyle = '#4a74c8'; ctx.fillRect(-13, -6, 26, 19)
+    ctx.fillStyle = '#2a4a90'; ctx.fillRect(-13, -9, 26, 4)
+    ctx.fillStyle = '#e03a3a'; ctx.fillRect(-4, -15, 4, 6); ctx.fillStyle = '#3a8aff'; ctx.fillRect(0, -15, 4, 6)
+    ctx.fillStyle = '#ffe28a'; ctx.beginPath(); ctx.arc(0, 4, 4, 0, 6.3); ctx.fill()
+  } else if (id === 'fire') {
+    ctx.fillStyle = '#d65a46'; ctx.fillRect(-14, -5, 28, 18)
+    ctx.fillStyle = '#8a2a20'; ctx.fillRect(-9, 1, 18, 12)
+    ctx.fillStyle = '#e8e0d0'; for (let i = 0; i < 4; i++) ctx.fillRect(-9, 2 + i * 3, 18, 1.4)
+    ctx.fillStyle = '#d65a46'; ctx.fillRect(8, -15, 6, 10)
+    ctx.fillStyle = '#ffd23f'; ctx.beginPath(); ctx.arc(11, -17, 3, 0, 6.3); ctx.fill()
   } else {
     ctx.fillStyle = '#c24a4a'
     ctx.beginPath()
@@ -742,9 +802,10 @@ function drawHoverPreview() {
   if (!state.tool) {
     // 선택한 도구가 없으면 칸 정보만 보여 준다
     world.setHover(row, col, 0xffffff, 0)
-    const names = { empty: '빈 땅', road: '도로', cityhall: '시청', res: '집', com: '가게', ind: '공장' }
+    const names = { empty: '빈 땅', road: '도로', cityhall: '시청', res: '집', com: '가게', ind: '공장', park: '공원', school: '학교', hospital: '병원', police: '경찰서', fire: '소방서' }
     const zone = tile.type === 'res' || tile.type === 'com' || tile.type === 'ind'
-    const info = names[tile.type] + (zone ? ` Lv.${tile.level}${hasRoadAdjacent(row, col) ? '' : ' · 도로 필요'}` : '')
+    const cv = zone ? coverageAt(row, col) : 0
+    const info = names[tile.type] + (zone ? ` Lv.${tile.level}${hasRoadAdjacent(row, col) ? '' : ' · 도로 필요'} · 시설 ${cv}종` : '')
     const sp0 = world.project(col + 0.5, 0.9, row + 0.5)
     if (!sp0.visible) return
     ctx.font = 'bold 11px sans-serif'
@@ -911,7 +972,7 @@ function drawMinimap() {
   ctx.fill()
   ctx.fillStyle = '#3f5c38'
   ctx.fillRect(x0, y0, w, h)
-  const colors = { road: '#9a9aa6', cityhall: '#e8c878', res: '#5fc258', com: '#4f9ce8', ind: '#d9b03a' }
+  const colors = { road: '#9a9aa6', cityhall: '#e8c878', res: '#5fc258', com: '#4f9ce8', ind: '#d9b03a', park: '#2f8a3a', school: '#f0d040', hospital: '#ffffff', police: '#2a5ac0', fire: '#e04030' }
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const t = tiles[r][c]
@@ -1045,15 +1106,16 @@ function drawToolbar() {
     }
     const oy = selected ? -3 : 0
     ctx.globalAlpha = afford || t.cost === 0 ? 1 : 0.45
-    drawToolIcon(t.id, x + 34, y + h / 2 + oy, 1.15)
+    // 도구가 10개라 칸이 좁다: 아이콘 위, 이름과 가격 아래로 쌓는다
+    drawToolIcon(t.id, x + btnW / 2, y + 26 + oy, 1.0)
     ctx.globalAlpha = 1
-    ctx.textAlign = 'left'
+    ctx.textAlign = 'center'
     ctx.fillStyle = '#fff'
-    ctx.font = 'bold 16px sans-serif'
-    ctx.fillText(t.label, x + 62, y + 28 + oy)
-    ctx.font = '13px sans-serif'
+    ctx.font = 'bold 14px sans-serif'
+    ctx.fillText(t.label, x + btnW / 2, y + 52 + oy)
+    ctx.font = '12px sans-serif'
     ctx.fillStyle = afford || t.cost === 0 ? '#ffe9a8' : '#ff8a7a'
-    ctx.fillText(t.cost === 0 ? '무료' : `🪙 ${t.cost}`, x + 62, y + 48 + oy)
+    ctx.fillText(t.cost === 0 ? '무료' : `🪙 ${t.cost}`, x + btnW / 2, y + 67 + oy)
     // 단축키 배지
     ctx.fillStyle = 'rgba(0,0,0,0.4)'
     ctx.beginPath()
@@ -1066,7 +1128,7 @@ function drawToolbar() {
     ui.hits.push({ x, y, w: btnW, h, fn: () => { state.tool = t.id; sfx.click() } })
   })
   // 설명 말풍선 (마우스를 올렸거나 선택된 도구)
-  const tip = hoverTool || TOOLS.find((t) => t.id === state.tool) || { desc: '도구를 골라 보세요 (숫자 1~5) · Esc 또는 우클릭으로 선택 취소' }
+  const tip = hoverTool || TOOLS.find((t) => t.id === state.tool) || { desc: '도구를 골라 보세요 (숫자 1~0) · Esc 또는 우클릭으로 선택 취소' }
   ctx.font = '12px sans-serif'
   const w = ctx.measureText(tip.desc).width + 28
   const bx = VIEW_W / 2 - w / 2
@@ -1223,7 +1285,7 @@ function drawIntro() {
     '구역에 빨간 점이 뜨면 도로가 안 닿았다는 뜻이에요.',
     '화면 위쪽 💡 도우미가 다음에 할 일을 알려 줘요.',
     '',
-    '조작: 클릭/드래그로 짓기 · 숫자 1-5 또는 아래 버튼으로 도구 선택',
+    '조작: 클릭/드래그로 짓기 · 숫자 1~0 또는 아래 버튼으로 도구 선택',
     '화면: WASD/방향키 이동 · Q/E나 우클릭 드래그로 회전 · 휠 확대/축소 · 미니맵 클릭으로 이동',
     'Esc(또는 우클릭 짧게)로 선택한 도구 취소 · 스페이스 일시정지 · 💾 메뉴에서 저장/불러오기 (자동 저장도 돼요)',
   ]
@@ -1265,7 +1327,7 @@ setInterval(() => world.pruneSmokers(), 4000)
 
 // ---------- 저장 / 불러오기 ----------
 const SAVE_KEY = 'citybuilder-save-v1'
-const T2C = { empty: 'e', road: 'r', cityhall: 'h', res: 'R', com: 'C', ind: 'I' }
+const T2C = { empty: 'e', road: 'r', cityhall: 'h', res: 'R', com: 'C', ind: 'I', park: 'P', school: 'S', hospital: 'M', police: 'O', fire: 'F' }
 const C2T = Object.fromEntries(Object.entries(T2C).map(([k, v]) => [v, k]))
 function readSave() {
   try {

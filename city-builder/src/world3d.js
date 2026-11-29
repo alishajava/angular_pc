@@ -155,8 +155,14 @@ export function createWorld3D({ canvas, tiles, COLS, ROWS, TILE, VIEW_W, VIEW_H,
     res: [facade('#efe3c8', 3), facade('#e6d6b4', 7), facade('#d8e4ee', 11)],
     com: [facade('#8fb4e0', 5, 0.5), facade('#9fc0e6', 9, 0.5), facade('#7aa2d4', 13, 0.5)],
     ind: [facade('#c9b27a', 17, 0.2), facade('#b8a070', 21, 0.2)],
+    school: [facade('#f0d890', 23, 0.4)],
+    hospital: [facade('#eef2f6', 29, 0.5)],
+    police: [facade('#9ab0e0', 31, 0.4)],
+    fire: [facade('#e8a090', 37, 0.3)],
   }
-  const ROOF = { res: [0xd9604a, 0x4a7ac0, 0x6a9a50], com: [0x4a5a6a], ind: [0x6a6a74] }
+  const ROOF = { res: [0xd9604a, 0x4a7ac0, 0x6a9a50], com: [0x4a5a6a], ind: [0x6a6a74], school: [0xb8503a], hospital: [0xcfd6de], police: [0x3a4a7a], fire: [0x8a2a20], park: [0x2f8a3a] }
+  const SERVICE_TYPES = ['park', 'school', 'hospital', 'police', 'fire']
+  const isBuildable = (t) => ((t.type === 'res' || t.type === 'com' || t.type === 'ind') && t.level > 0) || SERVICE_TYPES.includes(t.type)
   const awningTex = (() => {
     const cv = document.createElement('canvas'); cv.width = 64; cv.height = 8
     const g = cv.getContext('2d')
@@ -184,6 +190,11 @@ export function createWorld3D({ canvas, tiles, COLS, ROWS, TILE, VIEW_W, VIEW_H,
     g.rotation.y = Math.floor(hash(r, c, 4) * 4) * (Math.PI / 2)
     const lv = t.level
     const roof = ROOF[t.type][Math.floor(hash(r, c, 1) * ROOF[t.type].length)]
+    if (SERVICE_TYPES.includes(t.type)) {
+      g.rotation.y = 0
+      buildService(g, t.type, r, c, roof)
+      return g
+    }
     if (t.type === 'res') {
       if (lv === 1) {
         addBox(g, 0.62, 0.38, 0.62, 0, 0, 0, sideMat('res', r, c, 0.62, 0.38))
@@ -232,6 +243,53 @@ export function createWorld3D({ canvas, tiles, COLS, ROWS, TILE, VIEW_W, VIEW_H,
     }
     return g
   }
+  // 시설 건물 5종 (공원·학교·병원·경찰서·소방서)
+  function buildService(g, type, r, c, roof) {
+    if (type === 'park') {
+      addBox(g, 0.94, 0.03, 0.94, 0, 0, 0, std(0x5fae52), false)
+      addBox(g, 0.5, 0.025, 0.12, 0, 0.03, 0.05, std(0xd8c8a0), false) // 산책로
+      const pond = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 16), new THREE.MeshStandardMaterial({ color: 0x6ab8e8, roughness: 0.2, metalness: 0.2 }))
+      pond.position.set(-0.18, 0.045, -0.15); g.add(pond)
+      for (const [x, z, h] of [[0.28, -0.25, 0.5], [0.3, 0.22, 0.42], [-0.3, 0.26, 0.46]]) {
+        const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.22, 6), std(0x7a5a36)); tr.position.set(x, 0.14, z); tr.castShadow = true; g.add(tr)
+        const lf = new THREE.Mesh(new THREE.ConeGeometry(0.16, h, 8), std(0x2f8a3a)); lf.position.set(x, 0.25 + h / 2, z); lf.castShadow = true; g.add(lf)
+      }
+      addBox(g, 0.18, 0.06, 0.07, 0.1, 0.03, 0.34, std(0x8a5a2a)) // 벤치
+      return
+    }
+    if (type === 'school') {
+      addBox(g, 0.9, 0.55, 0.62, 0, 0, 0, sideMat('school', r, c, 0.9, 0.55))
+      addBox(g, 0.94, 0.05, 0.66, 0, 0.55, 0, std(roof))
+      addBox(g, 0.24, 0.3, 0.3, 0, 0.55, 0, sideMat('school', r, c, 0.24, 0.3)) // 시계탑
+      const clock = new THREE.Mesh(new THREE.CircleGeometry(0.07, 14), new THREE.MeshBasicMaterial({ color: 0xffffff })); clock.position.set(0, 0.74, 0.153); g.add(clock)
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.4, 4), std(0x444444)); pole.position.set(0.38, 0.2, 0.4); g.add(pole)
+      const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.08), new THREE.MeshBasicMaterial({ color: 0xe04a4a, side: THREE.DoubleSide })); flag.position.set(0.45, 0.36, 0.4); g.add(flag)
+      return
+    }
+    if (type === 'hospital') {
+      addBox(g, 0.86, 0.95, 0.7, 0, 0, 0, sideMat('hospital', r, c, 0.86, 0.95))
+      addBox(g, 0.9, 0.05, 0.74, 0, 0.95, 0, std(roof))
+      const cross = std(0xe03a3a)
+      addBox(g, 0.07, 0.3, 0.02, 0, 0.55, 0.36, cross, false)
+      addBox(g, 0.3, 0.07, 0.02, 0, 0.66, 0.36, cross, false)
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.02, 20), std(0x3a4a5a)); pad.position.set(0, 1.01, 0); g.add(pad) // 헬기장
+      return
+    }
+    if (type === 'police') {
+      addBox(g, 0.84, 0.6, 0.66, 0, 0, 0, sideMat('police', r, c, 0.84, 0.6))
+      addBox(g, 0.88, 0.05, 0.7, 0, 0.6, 0, std(roof))
+      const red = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3a2a })); red.position.set(-0.08, 0.7, 0); g.add(red)
+      const blue = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: 0x3a7aff })); blue.position.set(0.08, 0.7, 0); g.add(blue)
+      addBox(g, 0.3, 0.08, 0.03, 0, 0.42, 0.34, std(0xf4f4f8), false) // 간판
+      return
+    }
+    // fire
+    addBox(g, 0.86, 0.5, 0.7, 0, 0, 0, sideMat('fire', r, c, 0.86, 0.5))
+    addBox(g, 0.9, 0.05, 0.74, 0, 0.5, 0, std(roof))
+    for (const x of [-0.22, 0.22]) addBox(g, 0.3, 0.34, 0.02, x, 0, 0.355, std(0xe8e0d0), false) // 차고 문
+    addBox(g, 0.2, 0.95, 0.2, 0.32, 0, -0.18, std(0xc84a3a)) // 망루
+    addBox(g, 0.24, 0.06, 0.24, 0.32, 0.95, -0.18, std(roof))
+  }
   function addChimney(g, x, y0, z, h, r) {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.2, h, 8), std(0x5a5a64))
     m.position.set(x, y0 + h / 2, z)
@@ -272,7 +330,7 @@ export function createWorld3D({ canvas, tiles, COLS, ROWS, TILE, VIEW_W, VIEW_H,
       trunkMesh.instanceMatrix.needsUpdate = true; leafMesh.instanceMatrix.needsUpdate = true
       if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true
     }
-    if ((t.type === 'res' || t.type === 'com' || t.type === 'ind') && t.level > 0) {
+    if (isBuildable(t)) {
       const group = buildBuilding(t, r, c)
       scene.add(group)
       meshes.set(k, { group, born: t.born || 0 })
@@ -591,7 +649,7 @@ export function createWorld3D({ canvas, tiles, COLS, ROWS, TILE, VIEW_W, VIEW_H,
       const k = key(r, c)
       const ti = treeAt[k]
       if (ti !== undefined && t.type !== 'empty') placeTree(ti, false)
-      if ((t.type === 'res' || t.type === 'com' || t.type === 'ind') && t.level > 0) {
+      if (isBuildable(t)) {
         const group = buildBuilding(t, r, c)
         scene.add(group)
         meshes.set(k, { group, born: 0 })
