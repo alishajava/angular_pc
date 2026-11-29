@@ -19,6 +19,9 @@ export const CAST = {
   minji: { name: '이민지', role: '편의점 점원', pitch: 1850, color: '#7fe0b0' },
   suhan: { name: '김수한', role: '목격자', pitch: 1180, color: '#ff9a9a' },
   oh: { name: '오만석', role: '야간 경비원', pitch: 700, color: '#9ac0d8' },
+  butler: { name: '문도식', role: '집사', pitch: 620, color: '#b8b8c8' },
+  son: { name: '강민호', role: '아들', pitch: 1050, color: '#d8a878' },
+  secretary: { name: '윤서하', role: '비서', pitch: 1500, color: '#c9a0e8' },
 }
 
 // ------------------------------------------------------------ helpers ----
@@ -965,7 +968,205 @@ function oh(ctx, t, o) {
   }
 }
 
-const DRAWERS = { seojin, hana, park, choi, minji, suhan, oh }
+// 집사 문도식: 검은 연미복, 흰 장갑, 은발 올백과 흰 콧수염
+function butler(ctx, t, o) {
+  const pose = o.pose || 'idle'
+  const mood = o.mood || 'worried'
+  legs(ctx, { pants: '#1c1a22', shoe: '#0c0b10', spread: 11, w: 15 })
+  poly(ctx, [[-30, -102], [30, -102], [36, -50], [-36, -50]])
+  ctx.fillStyle = lg(ctx, 0, -102, 0, -50, '#2c2b36', '#17161e')
+  ctx.fill()
+  outline(ctx)
+  poly(ctx, [[-10, -102], [10, -102], [0, -62]])
+  ctx.fillStyle = '#f4f2ea'
+  ctx.fill()
+  outline(ctx, 1.4)
+  // 조끼 + 나비넥타이 + 가슴 주머니 시계줄
+  ctx.fillStyle = '#6a2a34'
+  ctx.beginPath()
+  ctx.moveTo(-9, -84)
+  ctx.lineTo(9, -84)
+  ctx.lineTo(7, -64)
+  ctx.lineTo(-7, -64)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#b02a3a'
+  poly(ctx, [[-9, -98], [0, -94], [9, -98], [9, -90], [0, -94], [-9, -90]])
+  ctx.fill()
+  outline(ctx, 1.2)
+  ctx.strokeStyle = '#c9a85c'
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  ctx.moveTo(-18, -80)
+  ctx.quadraticCurveTo(-8, -70, 0, -76)
+  ctx.stroke()
+  neck(ctx, '#e0b890', '#c49c74')
+  arms(ctx, pose, { sx: 33, sleeve: '#1f1e28', hand: '#f6f6f6', w: 14, t })
+  head(ctx, '#e6bf98', '#c9a27a')
+  // 은발 올백
+  ctx.beginPath()
+  ctx.moveTo(-28, HEAD_Y - 4)
+  ctx.quadraticCurveTo(-30, HEAD_Y - 38, 0, HEAD_Y - 40)
+  ctx.quadraticCurveTo(30, HEAD_Y - 38, 28, HEAD_Y - 4)
+  ctx.quadraticCurveTo(20, HEAD_Y - 20, 0, HEAD_Y - 22)
+  ctx.quadraticCurveTo(-20, HEAD_Y - 20, -28, HEAD_Y - 4)
+  ctx.closePath()
+  ctx.fillStyle = lg(ctx, 0, HEAD_Y - 40, 0, HEAD_Y - 6, '#e4e6ee', '#aeb2c0')
+  ctx.fill()
+  outline(ctx, 2.2)
+  face(ctx, t, { mood, eye: '#2e2a2a', brow: '#c8cad4', tired: true, cheek: 0.1, phase: 1.3, lip: '#a0605a' })
+  ctx.fillStyle = '#e8eaf0'
+  ctx.beginPath()
+  ctx.ellipse(-8, HEAD_Y + 17, 9, 3.4, 0.2, 0, Math.PI * 2)
+  ctx.ellipse(8, HEAD_Y + 17, 9, 3.4, -0.2, 0, Math.PI * 2)
+  ctx.fill()
+  if (mood === 'nervous' || mood === 'shocked') {
+    const w = Math.sin(t * 5.5) * 1.5
+    ctx.beginPath()
+    ctx.moveTo(34, HEAD_Y - 6 + w)
+    ctx.quadraticCurveTo(41, HEAD_Y + 4 + w, 34, HEAD_Y + 12 + w)
+    ctx.quadraticCurveTo(27, HEAD_Y + 4 + w, 34, HEAD_Y - 6 + w)
+    ctx.fillStyle = '#8fd0ff'
+    ctx.fill()
+    outline(ctx, 1.4)
+  }
+}
+
+// 아들 강민호: 갈색 가죽 재킷, 흐트러진 짙은 갈색 머리
+function son(ctx, t, o) {
+  const pose = o.pose || 'idle'
+  const mood = o.mood || 'nervous'
+  legs(ctx, { pants: '#2a3a5a', shoe: '#e8e6e0', spread: 11, w: 15 })
+  poly(ctx, [[-30, -102], [30, -102], [36, -50], [-36, -50]])
+  ctx.fillStyle = lg(ctx, 0, -102, 0, -50, '#8a5a36', '#5e3a20')
+  ctx.fill()
+  outline(ctx)
+  poly(ctx, [[-10, -100], [10, -100], [0, -60]])
+  ctx.fillStyle = '#e8e6ee'
+  ctx.fill()
+  outline(ctx, 1.4)
+  for (const sg of [-1, 1]) {
+    poly(ctx, [[sg * 7, -102], [sg * 26, -102], [sg * 10, -66]])
+    ctx.fillStyle = '#7a4c2c'
+    ctx.fill()
+    outline(ctx, 1.8)
+  }
+  ctx.strokeStyle = '#c9a85c'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(0, -60)
+  ctx.lineTo(0, -50)
+  ctx.stroke()
+  neck(ctx, '#e8bc94', '#cc9c74')
+  arms(ctx, pose, { sx: 33, sleeve: '#7a4c2c', hand: '#e8bc94', w: 14, t })
+  head(ctx, '#ecc29a', '#cf9f78')
+  face(ctx, t, { mood, eye: '#2c2222', brow: '#3a2a22', tired: true, cheek: 0.2, phase: 5.2, lip: '#b06458' })
+  // 헝클어진 머리
+  ctx.beginPath()
+  ctx.moveTo(-31, HEAD_Y - 2)
+  ctx.quadraticCurveTo(-34, HEAD_Y - 36, -14, HEAD_Y - 40)
+  ctx.lineTo(-10, HEAD_Y - 48)
+  ctx.lineTo(-2, HEAD_Y - 40)
+  ctx.lineTo(8, HEAD_Y - 50)
+  ctx.lineTo(14, HEAD_Y - 40)
+  ctx.quadraticCurveTo(36, HEAD_Y - 36, 31, HEAD_Y - 2)
+  ctx.quadraticCurveTo(24, HEAD_Y - 18, 14, HEAD_Y - 16)
+  ctx.lineTo(8, HEAD_Y - 24)
+  ctx.lineTo(-2, HEAD_Y - 16)
+  ctx.lineTo(-12, HEAD_Y - 24)
+  ctx.quadraticCurveTo(-24, HEAD_Y - 18, -31, HEAD_Y - 2)
+  ctx.closePath()
+  ctx.fillStyle = lg(ctx, 0, HEAD_Y - 50, 0, HEAD_Y - 10, '#5a3a28', '#2e1c12')
+  ctx.fill()
+  outline(ctx, 2.2)
+  hairShine(ctx, -4, HEAD_Y - 30, 20, Math.PI * 1.2, Math.PI * 1.5)
+  if (mood === 'nervous' || mood === 'shocked') {
+    const w = Math.sin(t * 5.5) * 1.5
+    ctx.beginPath()
+    ctx.moveTo(34, HEAD_Y - 6 + w)
+    ctx.quadraticCurveTo(41, HEAD_Y + 4 + w, 34, HEAD_Y + 12 + w)
+    ctx.quadraticCurveTo(27, HEAD_Y + 4 + w, 34, HEAD_Y - 6 + w)
+    ctx.fillStyle = '#8fd0ff'
+    ctx.fill()
+    outline(ctx, 1.4)
+  }
+}
+
+// 비서 윤서하: 남색 블레이저, 보라색 스카프, 단발머리와 안경
+function secretary(ctx, t, o) {
+  const pose = o.pose || 'idle'
+  const mood = o.mood || 'worried'
+  legs(ctx, { pants: '#2a2a3c', shoe: '#1c1a22', spread: 9, w: 13 })
+  // 펜슬 스커트
+  poly(ctx, [[-26, -66], [26, -66], [30, -40], [-30, -40]])
+  ctx.fillStyle = '#2d3350'
+  ctx.fill()
+  outline(ctx, 2)
+  poly(ctx, [[-27, -102], [27, -102], [31, -56], [-31, -56]])
+  ctx.fillStyle = lg(ctx, 0, -102, 0, -56, '#3a4a78', '#27335a')
+  ctx.fill()
+  outline(ctx)
+  poly(ctx, [[-9, -102], [9, -102], [0, -72]])
+  ctx.fillStyle = '#f2efea'
+  ctx.fill()
+  outline(ctx, 1.4)
+  // 보라색 스카프
+  ctx.fillStyle = '#7a4aa8'
+  ctx.beginPath()
+  ctx.ellipse(0, -102, 17, 7, 0, 0, Math.PI * 2)
+  ctx.fill()
+  outline(ctx, 1.6)
+  poly(ctx, [[2, -98], [12, -96], [8, -78], [0, -84]])
+  ctx.fill()
+  outline(ctx, 1.4)
+  neck(ctx, '#f0d0b4', '#d6b290')
+  arms(ctx, pose, { sx: 30, sleeve: '#33426e', hand: '#f0d0b4', w: 12, t })
+  // 뒷머리(단발)
+  ctx.beginPath()
+  ctx.ellipse(0, HEAD_Y + 2, 36, 36, 0, 0, Math.PI * 2)
+  ctx.fillStyle = '#4a2e22'
+  ctx.fill()
+  outline(ctx, 2.2)
+  head(ctx, '#f4d6bc', '#dab494')
+  face(ctx, t, { mood, eye: '#3a2a26', brow: '#4a2e22', tired: false, cheek: 0.3, phase: 6.1, lip: '#b8384c' })
+  // 앞머리 + 옆머리
+  ctx.beginPath()
+  ctx.moveTo(-32, HEAD_Y + 12)
+  ctx.quadraticCurveTo(-36, HEAD_Y - 38, 0, HEAD_Y - 40)
+  ctx.quadraticCurveTo(36, HEAD_Y - 38, 32, HEAD_Y + 12)
+  ctx.lineTo(26, HEAD_Y + 4)
+  ctx.quadraticCurveTo(22, HEAD_Y - 16, 4, HEAD_Y - 18)
+  ctx.quadraticCurveTo(-22, HEAD_Y - 16, -26, HEAD_Y + 4)
+  ctx.closePath()
+  ctx.fillStyle = lg(ctx, 0, HEAD_Y - 40, 0, HEAD_Y + 12, '#6a4230', '#3a2418')
+  ctx.fill()
+  outline(ctx, 2.2)
+  hairShine(ctx, -2, HEAD_Y - 24, 22, Math.PI * 1.2, Math.PI * 1.5)
+  // 안경
+  ctx.strokeStyle = '#2a2230'
+  ctx.lineWidth = 2
+  for (const sg of [-1, 1]) {
+    ctx.beginPath()
+    ctx.roundRect(sg * 14 - 9, HEAD_Y - 2, 18, 14, 4)
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(-5, HEAD_Y + 4)
+  ctx.lineTo(5, HEAD_Y + 4)
+  ctx.stroke()
+  if (mood === 'nervous' || mood === 'shocked') {
+    const w = Math.sin(t * 5.5) * 1.5
+    ctx.beginPath()
+    ctx.moveTo(34, HEAD_Y - 6 + w)
+    ctx.quadraticCurveTo(41, HEAD_Y + 4 + w, 34, HEAD_Y + 12 + w)
+    ctx.quadraticCurveTo(27, HEAD_Y + 4 + w, 34, HEAD_Y - 6 + w)
+    ctx.fillStyle = '#8fd0ff'
+    ctx.fill()
+    outline(ctx, 1.4)
+  }
+}
+
+const DRAWERS = { seojin, hana, park, choi, minji, suhan, oh, butler, son, secretary }
 
 // ---------------------------------------------------------------- public ----
 

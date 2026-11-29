@@ -20,6 +20,7 @@ import {
   EXAM_OH,
   OH_CLEAR,
 } from './story.js'
+import * as C2 from './case2.js'
 
 const CANVAS_W = 900
 const CANVAS_H = 600
@@ -118,7 +119,11 @@ function playClickSound() {
 }
 
 // ---------- Case state ----------
-const EXAMS = { kim: EXAM_KIM, choi: EXAM_CHOI, oh: EXAM_OH }
+const EXAMS = { kim: EXAM_KIM, choi: EXAM_CHOI, oh: EXAM_OH, ...C2.FLOW.exams }
+
+// 어느 사건을 하고 있는가: 1 = 우산 아래의 모순, 2 = 서재의 마지막 찻잔(살인 사건)
+let caseId = 1
+let K = { INTRO, CLUES, EVIDENCE, CLUE_EVIDENCE, TALK }
 
 // Where the clickable clues sit in the office (the art is in drawHotspots).
 const HOTSPOTS = [
@@ -140,7 +145,34 @@ const PEOPLE = [
   { id: 'choi', x: 858, scale: 0.95, talked: false, next: 0, mood: 'worried' },
 ]
 const PEOPLE_BASE_Y = 448
-const IDLE_LINE = '현장을 둘러보자. 수상한 곳이나 사람을 클릭해보자.'
+let IDLE_LINE = '현장을 둘러보자. 수상한 곳이나 사람을 클릭해보자.'
+const CASE1_HOTSPOTS = HOTSPOTS.map((h) => ({ ...h, rect: { ...h.rect } }))
+const CASE1_PEOPLE = PEOPLE.map((p) => ({ ...p }))
+const CASE1_IDLE = IDLE_LINE
+function selectCase(id) {
+  caseId = id === 2 ? 2 : 1
+  HOTSPOTS.length = 0
+  PEOPLE.length = 0
+  if (caseId === 2) {
+    K = { INTRO: C2.INTRO, CLUES: C2.CLUES, EVIDENCE: C2.EVIDENCE, CLUE_EVIDENCE: C2.CLUE_EVIDENCE, TALK: C2.TALK }
+    HOTSPOTS.push(...C2.HOTSPOT_DEFS.map((h) => ({ ...h, rect: { ...h.rect }, examined: false })))
+    PEOPLE.push(...C2.PEOPLE_DEFS.map((p) => ({ ...p, talked: false, next: 0 })))
+    IDLE_LINE = C2.IDLE_LINE
+  } else {
+    K = { INTRO, CLUES, EVIDENCE, CLUE_EVIDENCE, TALK }
+    HOTSPOTS.push(...CASE1_HOTSPOTS.map((h) => ({ ...h, rect: { ...h.rect }, examined: false })))
+    PEOPLE.push(...CASE1_PEOPLE.map((p) => ({ ...p, talked: false, next: 0 })))
+    IDLE_LINE = CASE1_IDLE
+  }
+  state.invMode = caseId === 2 ? 'classic' : state.invMode
+}
+// 조사가 끝났을 때: 사건에 맞는 첫 심문으로 간다
+function beginExams() {
+  if (caseId === 2) {
+    const first = C2.FLOW.order[0]
+    startSequence(C2.FLOW.before[first], 'court2:' + first, () => startExam(first))
+  } else startSequence(BEFORE_KIM, 'courtKim', () => startExam('kim'))
+}
 
 const state = {
   phase: 'title', // title | seq | investigate | exam | objection | gameover | ending
@@ -199,6 +231,7 @@ function saveGame() {
     localStorage.setItem(
       SAVE_KEY,
       JSON.stringify({
+        case: caseId,
         stage: state.phase === 'exam' && state.exam ? `exam:${state.exam.id}` : 'investigate',
         invMode: state.invMode,
         evidence: state.evidence,
@@ -214,7 +247,8 @@ function clearSave() {
 function continueGame() {
   const d = readSave()
   if (!d) return false
-  state.invMode = d.invMode === 'top' ? 'top' : 'classic'
+  selectCase(d.case === 2 ? 2 : 1)
+  state.invMode = caseId === 2 ? 'classic' : d.invMode === 'top' ? 'top' : 'classic'
   state.evidence = [...d.evidence]
   for (const h of HOTSPOTS) h.examined = (d.examined || []).includes(h.id)
   for (const p of PEOPLE) {
@@ -370,7 +404,20 @@ function finishReaction() {
     playLoseSound()
   } else if (after === 'clear') {
     playCorrectSound()
-    if (ex.id === 'kim') startSequence(KIM_CLEAR, 'courtKim', () => startExam('choi'))
+    if (caseId === 2) {
+      const f = C2.FLOW
+      const i = f.order.indexOf(ex.id)
+      startSequence(f.clear[ex.id], 'court2:' + ex.id, () => {
+        if (i < f.order.length - 1) {
+          const nid = f.order[i + 1]
+          startSequence(f.before[nid], 'court2:' + nid, () => startExam(nid))
+        } else {
+          clearSave()
+          state.phase = 'ending'
+          state.starTimer = 0
+        }
+      })
+    } else if (ex.id === 'kim') startSequence(KIM_CLEAR, 'courtKim', () => startExam('choi'))
     else if (ex.id === 'choi') startSequence(CHOI_CLEAR, 'finale', () => startSequence(BEFORE_OH, 'courtOh', () => startExam('oh')))
     else
       startSequence(OH_CLEAR, 'courtOh', () => {
@@ -417,7 +464,7 @@ const TOP_IDLE_LINE = '비 오는 밤의 사건 현장이다. 직접 돌아다�
 
 function talkTo(p) {
   const hanaDone = p.id === 'hana' && allHotspotsExamined()
-  const entry = hanaDone ? TALK.hanaDone : TALK[p.id][p.next % TALK[p.id].length]
+  const entry = hanaDone ? K.TALK.hanaDone : K.TALK[p.id][p.next % K.TALK[p.id].length]
   if (!hanaDone) p.next += 1
   const first = !p.talked
   p.talked = true
@@ -431,9 +478,9 @@ function talkTo(p) {
 function examineHotspot(h) {
   const first = !h.examined
   h.examined = true
-  say('seojin', CLUES[h.id].text, 'determined')
+  say('seojin', K.CLUES[h.id].text, 'determined')
   playClueSound()
-  if (first) giveEvidence(CLUE_EVIDENCE[h.id])
+  if (first) giveEvidence(K.CLUE_EVIDENCE[h.id])
 }
 
 // ---------- Layout ----------
@@ -561,8 +608,14 @@ canvas.addEventListener('click', (e) => {
     const cb = titleButtons().cont
     if (cb && inRect(mx, my, cb) && continueGame()) return
     clearSave()
+    if (inRect(mx, my, titleButtons().case2)) {
+      selectCase(2)
+      startSequence(K.INTRO, 'intro', startInvestigation)
+      return
+    }
+    selectCase(1)
     state.invMode = inRect(mx, my, titleButtons().top) ? 'top' : 'classic'
-    startSequence(INTRO, 'intro', startInvestigation)
+    startSequence(K.INTRO, 'intro', startInvestigation)
     return
   }
   if (pickerOpen()) {
@@ -587,7 +640,7 @@ canvas.addEventListener('click', (e) => {
     }
     if (allHotspotsExamined() && inRect(mx, my, proceedButtonRect())) {
       playClickSound()
-      startSequence(BEFORE_KIM, 'courtKim', () => startExam('kim'))
+      beginExams()
     }
     return
   }
@@ -600,7 +653,7 @@ canvas.addEventListener('click', (e) => {
     if (!lineDone()) finishLine() // skip the typing, but still handle the click below
     if (allHotspotsExamined() && inRect(mx, my, proceedButtonRect())) {
       playClickSound()
-      startSequence(BEFORE_KIM, 'courtKim', () => startExam('kim'))
+      beginExams()
       return
     }
     const person = personAt(mx, my)
@@ -855,6 +908,87 @@ function drawRoomBackdrop(t) {
   lamp.addColorStop(1, 'rgba(255,230,160,0)')
   ctx.fillStyle = lamp
   ctx.fillRect(60, 0, 480, 400)
+}
+
+function drawMansionBackdrop(t) {
+  // 비 오는 밤의 저택
+  const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H)
+  sky.addColorStop(0, '#070a14')
+  sky.addColorStop(1, '#1a2036')
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
+  // 본관 + 지붕
+  ctx.fillStyle = '#1a2038'
+  ctx.fillRect(150, 150, 600, 300)
+  ctx.fillStyle = '#10152a'
+  ctx.beginPath()
+  ctx.moveTo(120, 150)
+  ctx.lineTo(450, 70)
+  ctx.lineTo(780, 150)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillRect(560, 40, 36, 90)
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 6; c++) {
+      const x = 182 + c * 96
+      const y = 184 + r * 112
+      const lit = (r === 0 && c === 2) || (r === 1 && c === 4)
+      ctx.fillStyle = lit ? '#f0cf7a' : '#202b4a'
+      ctx.fillRect(x, y, 56, 70)
+      ctx.fillStyle = '#0f1526'
+      ctx.fillRect(x + 26, y, 4, 70)
+      ctx.fillRect(x, y + 32, 56, 4)
+      if (lit) {
+        const g = ctx.createRadialGradient(x + 28, y + 35, 4, x + 28, y + 35, 90)
+        g.addColorStop(0, 'rgba(240,207,122,0.3)')
+        g.addColorStop(1, 'rgba(240,207,122,0)')
+        ctx.fillStyle = g
+        ctx.fillRect(x - 70, y - 60, 200, 200)
+      }
+    }
+  }
+  // 현관
+  ctx.fillStyle = '#0f1526'
+  ctx.fillRect(410, 340, 80, 110)
+  ctx.fillStyle = '#c9a85c'
+  ctx.fillRect(448, 392, 4, 8)
+  // 철문 + 앞마당
+  ctx.fillStyle = '#10141f'
+  ctx.fillRect(0, 450, CANVAS_W, 150)
+  ctx.strokeStyle = '#2a3042'
+  ctx.lineWidth = 3
+  for (let x = 20; x < CANVAS_W; x += 34) {
+    ctx.beginPath()
+    ctx.moveTo(x, 470)
+    ctx.lineTo(x, 540)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(x - 6, 470)
+    ctx.lineTo(x, 460)
+    ctx.lineTo(x + 6, 470)
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(0, 490)
+  ctx.lineTo(CANVAS_W, 490)
+  ctx.stroke()
+  // 경광등 + 빗줄기
+  const flash = Math.floor(t * 3) % 2
+  const g2 = ctx.createRadialGradient(flash ? 160 : 740, 470, 10, flash ? 160 : 740, 470, 320)
+  g2.addColorStop(0, flash ? 'rgba(255,60,60,0.3)' : 'rgba(70,120,255,0.3)')
+  g2.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = g2
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
+  ctx.strokeStyle = 'rgba(170,200,255,0.3)'
+  ctx.lineWidth = 1.2
+  for (let i = 0; i < 100; i++) {
+    const rx = ((i * 97.3 + t * 90) % (CANVAS_W + 60)) - 30
+    const ry = (i * 53.7 + t * (520 + (i % 5) * 60)) % CANVAS_H
+    ctx.beginPath()
+    ctx.moveTo(rx, ry)
+    ctx.lineTo(rx - 5, ry + 16)
+    ctx.stroke()
+  }
 }
 
 function drawIntroBackdrop(t) {
@@ -1236,6 +1370,7 @@ function drawButton(rect, label, fill, { enabled = true, font = 'bold 15px sans-
 // Little pictograms for each kind of evidence, centred on (cx, cy) in a
 // roughly 64px box. Used by the evidence file and the "acquired" banner.
 function drawEvidenceIcon(kind, cx, cy, s = 1) {
+  if (C2.drawIcon(ctx, kind, cx, cy, s)) return
   ctx.save()
   ctx.translate(cx, cy)
   ctx.scale(s, s)
@@ -1418,7 +1553,7 @@ function drawPopup() {
     return
   }
   const k = Math.min(1, (2800 - left) / 260, left / 260)
-  const ev = EVIDENCE[p.id]
+  const ev = K.EVIDENCE[p.id]
   const w = 380
   const h = 70
   const x = CANVAS_W / 2 - w / 2
@@ -1463,7 +1598,7 @@ function drawPicker(t) {
   const lay = pickerLayout()
   const sel = pickerSel()
   for (const c of lay.cards) {
-    const ev = EVIDENCE[c.id]
+    const ev = K.EVIDENCE[c.id]
     const on = c.id === sel
     ctx.fillStyle = on ? '#f4e9c4' : '#e0d3ad'
     ctx.beginPath()
@@ -1491,7 +1626,7 @@ function drawPicker(t) {
   ctx.lineWidth = 2
   ctx.stroke()
   if (sel) {
-    const ev = EVIDENCE[sel]
+    const ev = K.EVIDENCE[sel]
     ctx.textAlign = 'left'
     ctx.fillStyle = '#ffd36b'
     ctx.font = 'bold 15px sans-serif'
@@ -1620,21 +1755,23 @@ function drawTitle(t) {
   ctx.font = '15px sans-serif'
   ctx.fillText('현장을 조사하고, 증언 속 거짓을 찾아 범인을 밝혀내라', W / 2 - 40, 144)
   const tb = titleButtons()
-  drawButton(tb.classic, '클래식 조사 · 클릭으로 단서 찾기', '#2f5fa0', { font: 'bold 14px sans-serif' })
-  drawButton(tb.top, '탑뷰 조사 · 직접 돌아다니며 찾기', '#2e6b4a', { font: 'bold 14px sans-serif' })
+  drawButton(tb.classic, '사건 1 · 클래식 조사', '#2f5fa0', { font: 'bold 14px sans-serif' })
+  drawButton(tb.top, '사건 1 · 탑뷰 조사', '#2e6b4a', { font: 'bold 14px sans-serif' })
+  drawButton(tb.case2, '사건 2 · 서재의 살인', '#8a2f4a', { font: 'bold 14px sans-serif' })
   if (tb.cont) drawButton(tb.cont, `이어하기 · ${readSave().stage.startsWith('exam') ? '증언 심문 중' : '현장 조사 중'}`, '#a06a1f', { font: 'bold 15px sans-serif' })
   ctx.globalAlpha = 0.55 + Math.sin(t * 3) * 0.45
   ctx.fillStyle = '#cfd8ff'
   ctx.font = '13px sans-serif'
   ctx.textAlign = 'center'
-  ctx.fillText('조사 방식을 골라 시작하세요 (화면의 다른 곳을 눌러도 클래식으로 시작)', W / 2, 584)
+  ctx.fillText('사건을 골라 시작하세요 (사건 2는 살인 사건 · 클래식 조사로 진행)', W / 2, 584)
   ctx.globalAlpha = 1
 }
 function titleButtons() {
   const sv = readSave()
   return {
-    classic: { x: 90, y: 508, w: 340, h: 48 },
-    top: { x: 470, y: 508, w: 340, h: 48 },
+    classic: { x: 30, y: 508, w: 270, h: 48 },
+    top: { x: 315, y: 508, w: 270, h: 48 },
+    case2: { x: 600, y: 508, w: 270, h: 48 },
     cont: sv ? { x: 300, y: 446, w: 300, h: 46 } : null,
   }
 }
@@ -1661,6 +1798,7 @@ COURT_CASTS.oh = [
   { id: 'park', x: 740, s: 1.1, mood: 'neutral' },
   { id: 'choi', x: 850, s: 1.0, mood: 'defeated' },
 ]
+Object.assign(COURT_CASTS, C2.COURT_CASTS)
 const FINALE_CAST = [
   { id: 'minji', x: 70, s: 1.1, mood: 'cheer', pose: 'idle' },
   { id: 'seojin', x: 215, s: 1.28, mood: 'determined', pose: 'point' },
@@ -1689,7 +1827,8 @@ function drawSeqScene(t) {
   const s = state.seq
   const l = s.lines[s.index]
   if (s.scene === 'intro') {
-    drawIntroBackdrop(t)
+    if (caseId === 2) drawMansionBackdrop(t)
+    else drawIntroBackdrop(t)
     const cast = [
       { id: 'seojin', x: 300, pose: 'pockets' },
       { id: 'hana', x: 160, pose: 'idle' },
@@ -1735,6 +1874,14 @@ function drawSeqScene(t) {
   } else if (s.scene === 'finale') {
     drawCourtroomBackdrop(t)
     drawCast(FINALE_CAST, t, 392)
+  } else if (s.scene.startsWith('court2:')) {
+    const id = s.scene.slice(7)
+    const witness = { butler: 'butler', son: 'son', sec: 'secretary' }[id]
+    drawCourtroomBackdrop(t)
+    drawCast(COURT_CASTS[id], t, 395)
+    const speaking = l.who === witness
+    drawCharacter(ctx, witness, CANVAS_W / 2, 412, { scale: 1.5, mood: speaking ? l.mood : 'worried', t })
+    drawWitnessStand(CANVAS_W / 2, 412)
   }
   drawDialogueBox()
   ctx.textAlign = 'left'
@@ -1771,8 +1918,13 @@ function drawTopInvestigate(t) {
 
 function drawInvestigateScene(t) {
   if (state.invMode === 'top') return drawTopInvestigate(t)
-  drawRoomBackdrop(t)
-  drawHotspots(t)
+  if (caseId === 2) {
+    C2.drawBackdrop(ctx, t, CANVAS_W, CANVAS_H)
+    for (const h of HOTSPOTS) C2.drawHotspot(ctx, h, t)
+  } else {
+    drawRoomBackdrop(t)
+    drawHotspots(t)
+  }
   for (const p of PEOPLE) {
     const speaking = state.line.who === p.id && state.line.shown < 999
     drawCharacter(ctx, p.id, p.x, PEOPLE_BASE_Y, {
@@ -1819,7 +1971,7 @@ function drawInvestigateScene(t) {
     const btn = proceedButtonRect()
     const pulse = 0.85 + Math.sin(t * 5) * 0.15
     ctx.globalAlpha = pulse
-    drawButton(btn, '증인을 심문하러 가기', '#2e6b4a')
+    drawButton(btn, caseId === 2 ? C2.FLOW.proceedLabel : '증인을 심문하러 가기', '#2e6b4a')
     ctx.globalAlpha = 1
   }
 }
@@ -1933,7 +2085,7 @@ function starTotal() {
 
 function drawEnding(t) {
   drawCourtroomBackdrop(t)
-  drawCast(FINALE_CAST, t, 392)
+  drawCast(caseId === 2 ? C2.FINALE_CAST : FINALE_CAST, t, 392)
 
   const total = starTotal()
   const panelW = 380
@@ -1979,7 +2131,7 @@ function drawEnding(t) {
   const grade = total === 3 ? '완벽한 추리!' : total === 2 ? '훌륭한 추리' : '해결은 했지만... 조금 아슬아슬했어요'
   ctx.fillText(grade, CANVAS_W / 2, py + 120)
   ctx.fillStyle = 'rgba(255,255,255,0.7)'
-  ctx.fillText(`남은 신뢰도 ${Math.max(0, state.hearts)}/${MAX_HEARTS}  ·  나눈 대화 ${talkedCount()}/${talkTargets()}  ·  증거 ${state.evidence.length}/${Object.keys(EVIDENCE).length}`, CANVAS_W / 2, py + 142)
+  ctx.fillText(`남은 신뢰도 ${Math.max(0, state.hearts)}/${MAX_HEARTS}  ·  나눈 대화 ${talkedCount()}/${talkTargets()}  ·  증거 ${state.evidence.length}/${Object.keys(K.EVIDENCE).length}`, CANVAS_W / 2, py + 142)
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   ctx.font = '12px sans-serif'
   ctx.fillText('R 키: 처음부터 다시', CANVAS_W / 2, py + 160)
@@ -2057,4 +2209,4 @@ function loop() {
 }
 requestAnimationFrame(loop)
 
-window.__detective = { state, startExam, startSequence, giveEvidence, BEFORE_OH, OH_CLEAR, EVIDENCE }
+window.__detective = { state, startExam, startSequence, giveEvidence, BEFORE_OH, OH_CLEAR, EVIDENCE, selectCase, beginExams, presentEvidence, pressStatement, gotoStatement, finishReaction, afterObjection, advanceSequence, HOTSPOTS, PEOPLE, get caseId() { return caseId } }
