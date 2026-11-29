@@ -22,8 +22,8 @@ export function buildArena(scene) {
   const r = rng(7)
   // 바닥: 콘크리트 타일
   const floorTex = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#6b707a'; g.fillRect(0, 0, w, h)
-    for (let i = 0; i < 1400; i++) { const v = 90 + Math.floor(r() * 40); g.fillStyle = `rgb(${v},${v + 2},${v + 8})`; g.fillRect(r() * w, r() * h, 2, 2) }
+    g.fillStyle = '#979dab'; g.fillRect(0, 0, w, h)
+    for (let i = 0; i < 1400; i++) { const v = 130 + Math.floor(r() * 40); g.fillStyle = `rgb(${v},${v + 2},${v + 8})`; g.fillRect(r() * w, r() * h, 2, 2) }
     g.strokeStyle = 'rgba(30,34,42,0.7)'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, w - 3, h - 3)
     g.strokeStyle = 'rgba(255,210,70,0.55)'; g.lineWidth = 6; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(26, h / 2); g.moveTo(w - 26, h / 2); g.lineTo(w, h / 2); g.stroke()
   }, [HALF * 2 / 4, HALF * 2 / 4])
@@ -32,8 +32,8 @@ export function buildArena(scene) {
   scene.add(floor)
   // 벽 텍스처
   const wallTex = canvasTex(256, 128, (g, w, h) => {
-    g.fillStyle = '#3d4350'; g.fillRect(0, 0, w, h)
-    g.fillStyle = '#4a5160'; for (let i = 0; i < 4; i++) g.fillRect(i * 64 + 3, 3, 58, h - 6)
+    g.fillStyle = '#566178'; g.fillRect(0, 0, w, h)
+    g.fillStyle = '#6a7690'; for (let i = 0; i < 4; i++) g.fillRect(i * 64 + 3, 3, 58, h - 6)
     g.fillStyle = '#e8b030'; g.fillRect(0, h - 14, w, 8)
     g.fillStyle = '#20242c'; for (let i = 0; i < 16; i++) g.fillRect(i * 16 + 8, h - 14, 8, 8)
   }, [HALF * 2 / 8, 1])
@@ -44,7 +44,7 @@ export function buildArena(scene) {
     g.beginPath(); g.moveTo(4, 4); g.lineTo(w - 4, h - 4); g.moveTo(w - 4, 4); g.lineTo(4, h - 4); g.stroke()
   })
   const pillarTex = canvasTex(64, 64, (g, w, h) => {
-    g.fillStyle = '#58606e'; g.fillRect(0, 0, w, h)
+    g.fillStyle = '#7d8799'; g.fillRect(0, 0, w, h)
     g.fillStyle = '#c93c3c'; g.fillRect(0, 24, w, 10)
     g.fillStyle = '#f2f2f2'; g.fillRect(0, 34, w, 4)
   })
@@ -74,7 +74,7 @@ export function buildArena(scene) {
   // 기둥 · 낮은 벽
   const pil = new THREE.MeshLambertMaterial({ map: pillarTex })
   for (const [x, z] of [[-6, 0], [6, 0], [0, 6], [0, -6]]) addBox(x, z, 1.6, 5, 1.6, pil)
-  const low = new THREE.MeshLambertMaterial({ color: 0x59616f })
+  const low = new THREE.MeshLambertMaterial({ color: 0x8590a4 })
   addBox(-20, 4, 8, 1.3, 0.8, low)
   addBox(20, -4, 8, 1.3, 0.8, low)
   addBox(6, 20, 0.8, 1.3, 8, low)

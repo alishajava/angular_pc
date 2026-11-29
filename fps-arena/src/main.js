@@ -16,11 +16,26 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x8fa8c4)
-scene.fog = new THREE.Fog(0x8fa8c4, 35, 130)
-scene.add(new THREE.HemisphereLight(0xdfeaff, 0x5a5448, 1.25))
-const sun = new THREE.DirectionalLight(0xfff0d8, 1.0)
+scene.fog = new THREE.Fog(0x9db6d2, 55, 180)
+const hemi = new THREE.HemisphereLight(0xeaf2ff, 0x8a8478, 2.1)
+scene.add(hemi)
+const ambient = new THREE.AmbientLight(0xffffff, 0.45)
+scene.add(ambient)
+const sun = new THREE.DirectionalLight(0xfff4e0, 1.6)
 sun.position.set(30, 60, 20)
 scene.add(sun)
+// 밝기: B 키로 한 단계씩 (보통 / 더 밝게 / 어둡게)
+const BRIGHT_KEY = 'fps-arena-bright-v1'
+const BRIGHTS = [1, 1.35, 0.75]
+let brightIdx = 0
+try { brightIdx = clamp(+localStorage.getItem(BRIGHT_KEY) || 0, 0, 2) } catch { /* noop */ }
+function applyBright() {
+  const k = BRIGHTS[brightIdx]
+  hemi.intensity = 2.1 * k
+  ambient.intensity = 0.45 * k
+  sun.intensity = 1.6 * k
+}
+applyBright()
 const camera = new THREE.PerspectiveCamera(78, 1, 0.05, 300)
 camera.rotation.order = 'YXZ'
 scene.add(camera)
@@ -61,11 +76,13 @@ $('best').textContent = best.score ? `최고 기록: ${best.score}점 (웨이브
 
 const P = {
   x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true,
-  health: 100, maxHealth: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
+  health: 100, maxHealth: 100, crouch: 0, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
   ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
 }
 const RADIUS = 0.38
 const EYE = 1.65
+const CROUCH_DROP = 0.68 // 숙이면 눈높이가 이만큼 내려간다
+const eyeH = () => EYE - CROUCH_DROP * P.crouch
 
 // 1인칭 무기 모델
 const vmHolder = new THREE.Group()
@@ -102,6 +119,7 @@ window.addEventListener('keydown', (e) => {
   keys[e.code] = true
   if (e.repeat) return
   if (e.code === 'KeyM') { toggleMute(); toastMsg(isMuted() ? '소리 끔' : '소리 켬', '', 0.8) }
+  if (e.code === 'KeyB') { brightIdx = (brightIdx + 1) % 3; applyBright(); try { localStorage.setItem(BRIGHT_KEY, String(brightIdx)) } catch { /* noop */ } toastMsg(['밝기: 보통', '밝기: 더 밝게', '밝기: 어둡게'][brightIdx], '', 0.8) }
   if (e.code === 'BracketLeft') setSens(sens / 1.2)
   if (e.code === 'BracketRight') setSens(sens * 1.2)
   if (state === 'dead' && (e.code === 'KeyR' || e.code === 'Enter')) { startGame(); requestLock() }
@@ -205,13 +223,13 @@ function fire() {
   P.shots++
   sfx[w.id]()
   // 조준 방향은 카메라가 아니라 현재 시점(yaw/pitch)에서 바로 계산한다 (프레임 지연 없이 정확하게)
-  const ox = P.x, oy = P.y + EYE, oz = P.z
+  const ox = P.x, oy = P.y + eyeH(), oz = P.z
   const cp = Math.cos(P.pitch), sp0 = Math.sin(P.pitch)
   fwd.set(-Math.sin(P.yaw) * cp, sp0, -Math.cos(P.yaw) * cp)
   rgt.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw))
   upv.crossVectors(rgt, fwd).normalize()
   const moving = Math.hypot(P.vx, P.vz) > 1
-  const sp = w.spread + P.bloom + (moving ? 0.008 : 0) + (P.onGround ? 0 : 0.02)
+  const sp = (w.spread + P.bloom + (moving ? 0.008 : 0) + (P.onGround ? 0 : 0.02)) * (1 - 0.35 * P.crouch)
   // 총구 위치 (트레이서 시작점)
   const vm = vms[P.weapon]
   const mz = vm.userData.muzzleZ
@@ -314,15 +332,24 @@ const enemyEnv = {
     const ey = 1.45 * def.scale
     const ez = e.z
     const dx = P.x - ex
-    const dy = P.y + 1.2 - ey
+    const chestY = P.y + 1.2 - 0.62 * P.crouch // 숙이면 맞출 부위가 낮아진다
+    const dy = chestY - ey
     const dz = P.z - ez
     const L = Math.hypot(dx, dy, dz)
     const moving = Math.hypot(P.vx, P.vz) > 2.5
-    const pHit = clamp(def.acc * (1.05 - L / 55) * (moving ? 0.8 : 1), 0.1, 0.85)
-    const hit = Math.random() < pHit
-    const off = hit ? 0 : 1.4
-    const end = new THREE.Vector3(P.x + (Math.random() - 0.5) * off * 2, P.y + 1.1 + (Math.random() - 0.5) * off, P.z + (Math.random() - 0.5) * off * 2)
-    tracer(new THREE.Vector3(ex + Math.sin(e.yaw) * 0.5, ey, ez + Math.cos(e.yaw) * 0.5), end, 0xff7a4a, 0.09)
+    // 엄폐물이 가로막고 있으면 총알은 엄폐물에 맞는다
+    const blockT = rayWorld(colliders, ex, ey, ez, dx / L, dy / L, dz / L, L)
+    const blocked = blockT < L - 0.35
+    const pHit = clamp(def.acc * (1.05 - L / 55) * (moving ? 0.8 : 1) * (1 - 0.2 * P.crouch), 0.1, 0.85)
+    const hit = !blocked && Math.random() < pHit
+    const off = hit ? 0 : 1.2
+    const origin = new THREE.Vector3(ex + Math.sin(e.yaw) * 0.5, ey, ez + Math.cos(e.yaw) * 0.5)
+    let end
+    if (blocked) {
+      end = new THREE.Vector3(ex + (dx / L) * blockT, ey + (dy / L) * blockT, ez + (dz / L) * blockT)
+      for (let i = 0; i < 3; i++) fx.chip(end.x, end.y, end.z, (Math.random() - 0.5) * 4, 1 + Math.random() * 3, (Math.random() - 0.5) * 4, 0xffd27a, 0.07, 0.07, 0.07, 0.35)
+    } else end = new THREE.Vector3(P.x + (Math.random() - 0.5) * off * 2, chestY + (Math.random() - 0.5) * off, P.z + (Math.random() - 0.5) * off * 2)
+    tracer(origin, end, 0xff7a4a, 0.09)
     sfx.enemyShot(clamp(1 - L / 60, 0.2, 1))
     if (hit) damagePlayer(def.dmg, e.x, e.z)
   },
@@ -428,7 +455,7 @@ function startGame() {
   enemies.length = 0
   pickups = []
   enemyEnv.others = enemies
-  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0 })
+  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0 })
   P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
   score = 0
@@ -464,7 +491,7 @@ function updateHUD(dt) {
   $('hpn').textContent = Math.max(0, Math.ceil(P.health))
   const hp = clamp(P.health / P.maxHealth, 0, 1)
   $('hpbar').style.width = `${hp * 100}%`
-  $('weapon').textContent = P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name
+  $('weapon').textContent = (P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name) + (P.crouch > 0.5 ? '  · 숙임' : '')
   $('mag').textContent = a.mag
   $('res').textContent = a.reserve
   // 조준선: 퍼짐에 따라 벌어진다
@@ -529,8 +556,12 @@ function update(dt) {
   // 이동
   const fw = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0)
   const st = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0)
-  const sprint = (keys.ShiftLeft || keys.ShiftRight) && fw > 0 && P.reloadT <= 0.01 && !mouseDown
-  const speed = sprint ? 9.2 : 6.0
+  // 숙이기 (C 또는 Ctrl 누르고 있는 동안): 눈높이가 낮아지고 느려지지만, 낮은 엄폐물 뒤에서는 적에게 안 보인다
+  const wantCrouch = keys.KeyC || keys.ControlLeft || keys.ControlRight ? 1 : 0
+  P.crouch += (wantCrouch - P.crouch) * Math.min(1, dt * 12)
+  if (Math.abs(P.crouch - wantCrouch) < 0.02) P.crouch = wantCrouch
+  const sprint = (keys.ShiftLeft || keys.ShiftRight) && fw > 0 && P.reloadT <= 0.01 && !mouseDown && P.crouch < 0.2
+  const speed = (sprint ? 9.2 : 6.0) * (1 - 0.5 * P.crouch)
   const sy = Math.sin(P.yaw)
   const cy = Math.cos(P.yaw)
   let wx = -sy * fw + cy * st
@@ -543,7 +574,7 @@ function update(dt) {
   P.x += P.vx * dt
   P.z += P.vz * dt
   const pos = { x: P.x, z: P.z }
-  resolveXZ(colliders, pos, RADIUS, P.y, 1.8, 0.45)
+  resolveXZ(colliders, pos, RADIUS, P.y, 1.8 - 0.7 * P.crouch, 0.45)
   P.x = pos.x
   P.z = pos.z
   // 점프 / 중력 / 상자 위
@@ -552,7 +583,7 @@ function update(dt) {
   if (P.onGround) {
     P.y = g
     P.vy = 0
-    if (keys.Space) { P.vy = 6.6; P.onGround = false; sfx.jump() }
+    if (keys.Space && P.crouch < 0.3) { P.vy = 6.6; P.onGround = false; sfx.jump() }
   } else {
     P.vy -= 19 * dt
     P.y += P.vy * dt
@@ -591,7 +622,7 @@ function update(dt) {
   // 적
   enemyEnv.px = P.x
   enemyEnv.pz = P.z
-  enemyEnv.py = P.y + EYE
+  enemyEnv.py = P.y + eyeH()
   for (const e of enemies) updateEnemy(e, dt, enemyEnv)
   enemies = enemies.filter((e) => { if (e.dead && e.deadT > 5) { scene.remove(e.group); return false } return true })
   enemyEnv.others = enemies
@@ -602,7 +633,7 @@ function update(dt) {
 function updateCameraAndViewmodel(dt) {
   const bobY = Math.sin(P.bob * 2) * 0.035 * clamp(Math.hypot(P.vx, P.vz) / 6, 0, 1.2)
   const bobX = Math.cos(P.bob) * 0.025 * clamp(Math.hypot(P.vx, P.vz) / 6, 0, 1.2)
-  camera.position.set(P.x + Math.cos(P.yaw) * bobX, P.y + EYE + bobY, P.z - Math.sin(P.yaw) * bobX)
+  camera.position.set(P.x + Math.cos(P.yaw) * bobX, P.y + eyeH() + bobY, P.z - Math.sin(P.yaw) * bobX)
   if (state === 'dead') {
     camera.position.y = Math.max(0.4, camera.position.y - (t % 1) * 0)
     camera.rotation.z = Math.min(0.9, camera.rotation.z + dt * 1.2)
@@ -641,4 +672,4 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-window.__fps = { P, get state() { return state }, get enemies() { return enemies }, get wave() { return wave }, get score() { return score }, get kills() { return kills }, startGame, spawnEnemy, fire, scene, camera, keys, clearQueue: () => { queue.length = 0 }, setMouse: (v) => { mouseDown = v } }
+window.__fps = { P, rayWorld, colliders, enemyEnv, get state() { return state }, get enemies() { return enemies }, get wave() { return wave }, get score() { return score }, get kills() { return kills }, startGame, spawnEnemy, fire, scene, camera, keys, clearQueue: () => { queue.length = 0 }, setMouse: (v) => { mouseDown = v } }
