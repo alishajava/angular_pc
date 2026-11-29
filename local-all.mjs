@@ -34,6 +34,7 @@ const TARGETS = [
   ['topview', 'topview-adventure', 'vite'],
   ['tunguska', 'tunguska', 'vite'],
   ['robotbuilder', 'robot-builder', 'vite'],
+  ['f1', 'f1-racing', 'vite'],
   ['todo', 'app-todo', 'html'],
   ['budget', 'app-budget', 'html'],
   ['timer', 'app-timer', 'html'],
