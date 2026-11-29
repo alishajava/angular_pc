@@ -66,6 +66,21 @@
       .endstats { display: grid; grid-template-columns: auto auto; gap: 4px 20px; text-align: left; margin: 12px auto; width: fit-content; }
       .endstats span:nth-child(odd) { color: var(--sub); }
       .note { color: var(--sub); font-size: 0.8rem; margin-top: 18px; line-height: 1.6; }
+      /* 비주얼 노벨 장면 */
+      .vn { position: fixed; inset: 0; z-index: 30; background: radial-gradient(ellipse at 50% 30%, #3a2218 0%, #120c0a 70%); display: flex; flex-direction: column; justify-content: flex-end; padding: 14px; }
+      .vn-bg { position: absolute; left: 0; right: 0; top: 8%; text-align: center; font-size: 9rem; opacity: 0.18; pointer-events: none; }
+      .vn-title { position: absolute; left: 18px; top: 14px; color: var(--gold); font-weight: 800; letter-spacing: 0.04em; font-size: 1.05rem; text-shadow: 0 2px 6px #000; }
+      .vn-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 200px; }
+      .vn-portrait { font-size: clamp(6rem, 16vw, 9rem); filter: drop-shadow(0 10px 18px #000a); animation: pop 0.25s; }
+      @keyframes pop { from { transform: translateY(10px) scale(0.96); opacity: 0; } }
+      .vn-box { max-width: 900px; width: 100%; margin: 0 auto; background: rgba(20,14,12,0.96); border: 2px solid var(--gold); border-radius: 16px; padding: 14px 18px 16px; min-height: 150px; cursor: pointer; position: relative; }
+      .vn-name { position: absolute; top: -16px; left: 18px; background: var(--gold); color: #2a1a08; font-weight: 800; padding: 2px 14px; border-radius: 99px; }
+      .vn-text { margin-top: 8px; font-size: 1.12rem; line-height: 1.75; min-height: 4.2em; white-space: pre-wrap; }
+      .vn-hint { color: var(--sub); text-align: right; font-size: 0.85rem; }
+      .vn-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+      .vn-choices button { text-align: left; background: #3a2d28; border: 1px solid var(--line); padding: 11px 14px; font-size: 1rem; line-height: 1.4; }
+      .vn-choices button:hover { background: #5a3a2a; border-color: var(--gold); }
+      .epi { text-align: left; font-size: 0.9rem; line-height: 1.7; margin: 10px 0; color: #e0d2c4; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; }
     </style>
   </head>
   <body>

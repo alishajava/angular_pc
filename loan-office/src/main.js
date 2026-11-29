@@ -1,12 +1,13 @@
-// 나니와 대부 사무소 — 오사카 뒷골목 대부업 경영 시뮬레이션 (오리지널 게임)
-// 고객을 심사해 돈을 빌려주고, 이자를 받고, 연체를 처리해 순자산 목표를 달성하세요.
-// 높은 이자는 큰 수익이지만 위법이고, 연체·평판·단속이라는 대가가 따릅니다.
+// 나니와 대부 사무소 — 오사카 뒷골목 대부업 이야기 + 경영 (오리지널 게임)
+// 매 턴 만화 같은 사건(에피소드)이 벌어지고, 선택이 다음 화에 영향을 줍니다.
+// 사이사이 창구에서 손님을 심사해 돈을 빌려주고 연체를 처리하는 경영 요소가 있습니다.
+import { CAST, EPISODES, MINI } from './episodes.js'
 
-const SAVE_KEY = 'naniwa-loan-save-v1'
+const SAVE_KEY = 'naniwa-loan-save-v2'
 const LEGAL_RATE = 5 // 합법 최고 이율 (10일 1턴 당 %)
-const MAX_TURNS = 60
+const MAX_TURNS = 40
 const TARGET = 12_000_000
-const START_CASH = 3_000_000
+const START_CASH = 5_000_000
 const BANK_LIMIT = 6_000_000
 const BANK_RATE = 1.5 // 은행 차입 이율 (턴 당 %)
 const INSPECT_COST = 5_000
@@ -60,9 +61,11 @@ function newState() {
     turn: 1, cash: START_CASH, bank: 0, rep: 40, heat: 0, econ: 1, econLeft: 0, seq: 0, hired: { appraiser: false, collector: false, lawyer: false },
     queue: [], loans: [], log: [], stats: { interest: 0, losses: 0, ruined: 0, kind: 0, illegalLoans: 0, totalLoans: 0, raids: 0 },
     tab: 'ledger', over: null, rateSel: 4, amtSel: 0, termSel: 4,
+    cons: 50, flags: {}, seen: [], scene: null,
   }
   dealQueue(s)
-  addLog(s, '📣 나니와 대부 사무소 개업! 오늘부터 고객이 찾아옵니다.', 'y')
+  addLog(s, '📣 나니와 대부 사무소 개업!', 'y')
+  startScene(EPISODES[0], s)
   return s
 }
 let S = null
@@ -71,7 +74,7 @@ function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)) } catc
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); if (d && d.loans) return d } catch { /* noop */ } return null }
 function addLog(s, text, cls = '') { s.log.unshift({ t: s.turn, text, cls }); if (s.log.length > 80) s.log.pop() }
 function dealQueue(s) {
-  const n = 3 + Math.floor(s.rep / 35) + (Math.random() < 0.4 ? 1 : 0)
+  const n = 2 + (s.rep >= 60 ? 1 : 0) + (Math.random() < 0.3 ? 1 : 0)
   s.queue = Array.from({ length: n }, () => makeCustomer(s))
   s.amtSel = 0
 }
@@ -230,11 +233,12 @@ function nextTurn() {
   // 종료 판정
   const nw = netWorth(S)
   S.turn++
-  if (nw >= TARGET) return finish('win')
   if (nw <= 0 || (S.cash < -500_000)) return finish('bankrupt')
-  if (S.turn > MAX_TURNS) return finish('time')
+  if (S.stats.raids >= 3) return finish('arrest')
+  if (S.turn > MAX_TURNS) return finish('story')
   dealQueue(S)
-  save(); render()
+  startNextScene()
+  save(); render(); showScene()
 }
 function raid() {
   const fine = Math.round(Math.max(0, S.cash) * (S.hired.lawyer ? 0.15 : 0.3))
@@ -257,7 +261,100 @@ function finish(kind) {
   S.over = kind
   save(); render()
 }
-function toast(msg) { const t = document.getElementById('toast'); if (t) { t.textContent = msg; t.style.opacity = 1; clearTimeout(toast.tm); toast.tm = setTimeout(() => (t.style.opacity = 0), 1800) } }
+function toast(msg) {
+  let t = document.getElementById('toastG')
+  if (!t) { t = document.createElement('div'); t.id = 'toastG'; t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000d;color:#fff;padding:9px 18px;border-radius:99px;z-index:50;transition:opacity .25s;pointer-events:none;font-size:0.95rem;max-width:92vw;text-align:center'; document.body.appendChild(t) }
+  t.textContent = msg; t.style.opacity = 1; clearTimeout(toast.tm); toast.tm = setTimeout(() => (t.style.opacity = 0), 2600)
+}
+
+// ---------- 이야기 엔진 ----------
+function applyFx(fx) {
+  if (!fx) return []
+  const out = []
+  const sgn = (n) => (n > 0 ? '+' : '')
+  if (fx.cash) { S.cash += fx.cash; out.push(`💴 ${fx.cash > 0 ? '+' : '-'}${yen(Math.abs(fx.cash))}`) }
+  if (fx.debt) S.bank += fx.debt
+  if (fx.rep) { S.rep = clamp(S.rep + fx.rep, 0, 100); out.push(`평판 ${sgn(fx.rep)}${fx.rep}`) }
+  if (fx.heat) { S.heat = clamp(S.heat + fx.heat, 0, 120); out.push(`단속 ${sgn(fx.heat)}${fx.heat}`) }
+  if (fx.cons) { S.cons = clamp(S.cons + fx.cons, 0, 100); out.push(`양심 ${sgn(fx.cons)}${fx.cons}`) }
+  if (fx.flags) for (const [k, v] of Object.entries(fx.flags)) S.flags[k] = typeof v === 'number' && typeof S.flags[k] === 'number' ? S.flags[k] + v : v
+  if (fx.log) addLog(S, fx.log, fx.cons < 0 ? 'y' : fx.cons > 0 ? 'g' : '')
+  return out
+}
+function findScene(id) { return EPISODES.find((e) => e.id === id) || MINI.find((e) => e.id === id) }
+function startScene(ep, st = S) {
+  st.scene = { ep: ep.id, node: ep.start }
+  if (!st.seen.includes(ep.id)) st.seen.push(ep.id)
+  addLog(st, `🎬 ${ep.title}`, 'y')
+}
+function startNextScene() {
+  const ep = EPISODES.find((e) => e.at === S.turn && !S.seen.includes(e.id))
+  if (ep) return startScene(ep)
+  if (S.turn < MAX_TURNS - 1 && Math.random() < 0.35) {
+    const left = MINI.filter((e) => !S.seen.includes(e.id))
+    if (left.length) startScene(pick(left))
+  }
+}
+function curNode() {
+  if (!S || !S.scene) return null
+  const ep = findScene(S.scene.ep)
+  return { ep, node: ep.nodes[S.scene.node] }
+}
+let typing = null
+const whoOf = (w) => (typeof w === 'string' ? CAST[w] : w)
+function showScene() {
+  let host = document.getElementById('vn')
+  const cn = started && !(S && S.over) ? curNode() : null
+  if (!cn) { if (host) host.remove(); clearInterval(typing); typing = null; return }
+  const { ep, node } = cn
+  const who = whoOf(node.who)
+  if (!host) { host = document.createElement('div'); host.id = 'vn'; document.body.appendChild(host) }
+  host.innerHTML = `<div class="vn"><div class="vn-bg">${ep.bg}</div><div class="vn-title">${ep.title}</div>
+    <div class="vn-stage">${who.emoji ? `<div class="vn-portrait">${who.emoji}</div>` : ''}</div>
+    <div class="vn-box" data-act="vn-next"><div class="vn-name">${who.name || '　'}</div><div class="vn-text" id="vnText"></div><div class="vn-hint" id="vnHint"></div><div class="vn-choices" id="vnChoices"></div></div></div>`
+  const text = typeof node.text === 'function' ? node.text(S) : node.text
+  const el = document.getElementById('vnText')
+  let i = 0
+  clearInterval(typing)
+  const done = () => {
+    clearInterval(typing)
+    typing = null
+    el.textContent = text
+    if (node.choices) document.getElementById('vnChoices').innerHTML = node.choices.map((c, k) => `<button data-act="vn-choice" data-k="${k}">${c.t}</button>`).join('')
+    else document.getElementById('vnHint').textContent = node.end ? '▶ 클릭 — 이 화를 마무리' : '▶ 클릭'
+  }
+  host.finishText = done
+  typing = setInterval(() => { i += 2; if (i >= text.length) done(); else el.textContent = text.slice(0, i) }, 24)
+}
+function sceneNext() {
+  const cn = curNode()
+  if (!cn) return
+  if (typing) return document.getElementById('vn').finishText()
+  if (cn.node.choices) return
+  advanceTo(cn.node, null)
+}
+function advanceTo(node, choice) {
+  const effects = []
+  if (choice && choice.fx) effects.push(...applyFx(choice.fx))
+  if (!choice && node.fx) effects.push(...applyFx(node.fx))
+  let nxt = choice ? choice.next : node.next
+  if (typeof nxt === 'function') nxt = nxt(S)
+  if (effects.length) toast(effects.join('  ·  '))
+  if (!nxt) {
+    S.scene = null
+    save(); render(); showScene()
+    if (netWorth(S) <= 0 || S.cash < -500_000) finish('bankrupt')
+    return
+  }
+  S.scene.node = nxt
+  save(); showScene()
+}
+function sceneChoice(k) {
+  const cn = curNode()
+  if (!cn || typing) return
+  const c = cn.node.choices[k]
+  if (c) advanceTo(cn.node, c)
+}
 
 // ---------- 화면 ----------
 const app = document.getElementById('app')
@@ -269,9 +366,10 @@ function statusHTML() {
   return `<div class="status">
     <div class="stat"><span>턴 (1턴 = 10일)</span><b>${Math.min(S.turn, MAX_TURNS)} / ${MAX_TURNS}</b>${bar((S.turn / MAX_TURNS) * 100, '#5aa0e0')}</div>
     <div class="stat"><span>보유 현금</span><b style="color:${S.cash < 0 ? '#ff7a6a' : '#f3ece4'}">${yen(S.cash)}</b>${S.bank ? `<span>은행 빚 ${yen(S.bank)}</span>` : ''}</div>
-    <div class="stat"><span>순자산 → 목표 ${yen(TARGET)}</span><b>${yen(nw)}</b>${bar((nw / TARGET) * 100, '#e8b84a')}</div>
+    <div class="stat"><span>순자산</span><b>${yen(nw)}</b>${bar((nw / 12_000_000) * 100, '#e8b84a')}</div>
     <div class="stat"><span>평판 (고객 수 · 호감)</span><b>${Math.round(S.rep)}</b>${bar(S.rep, '#5fbf72')}</div>
     <div class="stat"><span>단속 위험 ${S.heat >= 70 ? '⚠' : ''}</span><b>${Math.round(S.heat)}</b>${bar(S.heat, S.heat >= 70 ? '#d4483a' : '#e8943a')}</div>
+    <div class="stat"><span>양심 (이야기에 영향)</span><b>${Math.round(S.cons)}</b>${bar(S.cons, '#9a7ae8')}</div>
     <div class="stat"><span>경기</span><b>${S.econ > 1 ? '📉 불황' : S.econ < 1 ? '📈 호황' : '보통'}</b></div>
   </div>`
 }
@@ -351,22 +449,37 @@ function logHTML() {
 function endHTML() {
   const k = S.over
   const nw = netWorth(S)
+  const F = S.flags
   const ill = S.stats.totalLoans ? Math.round((S.stats.illegalLoans / S.stats.totalLoans) * 100) : 0
   let title, emoji, text
-  if (k === 'bankrupt') { title = '파산'; emoji = '💸'; text = '자금이 바닥나 사무소 문을 닫았습니다. 돈을 빌려주는 일은 받는 일만큼 위험합니다.' }
-  else if (k === 'win') {
-    if (ill >= 40 || S.stats.ruined >= 8) { title = '악덕 사채왕'; emoji = '🦈'; text = `목표 순자산을 달성했습니다. 하지만 위법 이율 ${ill}% · 삶이 무너진 고객 ${S.stats.ruined}명… 당신의 부는 누군가의 눈물 위에 서 있습니다.` }
-    else if (S.stats.kind >= 4 && ill < 15) { title = '서민의 금융 파트너'; emoji = '🕊️'; text = '높은 이자 없이도 목표를 이뤘습니다. 어려운 이웃에게는 탕감으로 손을 내밀었죠. 오사카 뒷골목에서 가장 존경받는 금융업자입니다.' }
-    else { title = '수완 좋은 금융업자'; emoji = '🏆'; text = '목표 순자산을 달성했습니다! 아슬아슬한 줄타기를 잘 해냈네요.' }
-  } else { title = '기한 종료'; emoji = '⏳'; text = `60턴이 지났지만 목표(${yen(TARGET)})에는 닿지 못했습니다. 그래도 사무소는 살아남았어요.` }
-  return `<div class="overlay"><div class="box"><div class="big">${emoji}</div><h2>${title}</h2><p>${text}</p>
-    <div class="endstats"><span>최종 순자산</span><span>${yen(nw)}</span><span>받은 이자 총액</span><span>${yen(S.stats.interest)}</span><span>손실액</span><span>${yen(S.stats.losses)}</span><span>총 대출 건수</span><span>${S.stats.totalLoans}건</span><span>위법 이율 비율</span><span>${ill}%</span><span>탕감</span><span>${S.stats.kind}건</span><span>삶이 무너진 고객</span><span>${S.stats.ruined}명</span><span>단속 적발</span><span>${S.stats.raids}회</span></div>
-    <button class="pri" data-act="restart">처음부터 다시</button></div></div>`
+  if (k === 'bankrupt') { title = '폐업'; emoji = '💸'; text = '자금이 바닥나 사무소 셔터가 내려갔습니다. 간판은 곧 다른 가게로 바뀌었고, 골목은 아무 일 없다는 듯 흘러갑니다.' }
+  else if (k === 'arrest') { title = '구속'; emoji = '🚔'; text = '세 번째 단속에서 마쓰나가 형사가 영장을 들고 왔습니다. 사무소 문에는 노란 테이프가 붙었습니다. 뒷골목의 끝은 대개 이렇습니다.' }
+  else if (F.finale === 'evil' || S.cons < 25) { title = nw > 5_000_000 ? '악덕 사채왕' : '몰락한 고리대금업자'; emoji = '🦈'; text = `재개발 부지엔 높은 건물이 올라갔지만, 사무소는 텅 비었습니다. 하나도, 구로다도 떠났습니다. 통장엔 돈이 있어도 이 골목 누구도 사장님과 눈을 마주치지 않습니다. (양심 ${Math.round(S.cons)})` }
+  else if (S.cons >= 65 && S.rep >= 55) { title = '골목의 신뢰 금융'; emoji = '🕊️'; text = `간판 위에 새 글씨가 올라갔습니다. "나니와 신용 상담소". 하나는 정식 직원이 되었고, 구로다는 투덜대면서도 매일 출근합니다. 이 골목에서 가장 오래, 가장 많이 사랑받는 금융업자가 되었습니다. (양심 ${Math.round(S.cons)})` }
+  else { title = '살아남은 사장'; emoji = '🏮'; text = '좋은 일도, 후회할 일도 있었던 마흔 번의 열흘. 사무소는 오늘도 불을 켜고 있습니다. 내일의 손님을 기다리면서.' }
+  const epi = []
+  const E = {
+    ramen_end: { good: '🍜 고토 라멘은 지금도 줄이 늘어서요. 부부는 사장님 자리를 늘 비워 둡니다.', seized: '🍜 고토 라멘 자리에는 편의점이 들어섰습니다.', restructured: '🍜 고토 부부는 다시 국물 맛을 찾았습니다.', forgiven: '🍜 가게 앞에는 사장님 이름이 적힌 작은 의자가 있습니다.', closed: '🍜 고토 라멘의 셔터는 끝내 올라가지 않았습니다.' },
+    miyu: { free: '🎓 미유는 졸업 후 첫 월급봉투를 들고 가장 먼저 사무소를 찾아왔습니다.', fair: '🎓 미유는 매달 꼬박꼬박 갚고 무사히 졸업했습니다.', refused: '🎓 미유는 휴학했다는 소문입니다. 하나는 가끔 그 이름을 입에 올립니다.' },
+    yamada_end: { reform: '🐎 야마다는 상담소 자원봉사자가 되었습니다.', paid: '🐎 야마다는 빚을 갚고 사라졌습니다. 어딘가에서 또 경마장을 찾고 있겠죠.', ruined: '🐎 야마다의 이름은 장부에 붉은 글씨로 남아 있습니다.', gone: '🐎 야마다의 소식은 끊겼습니다.' },
+    kuroda: { loyal: '🕶️ 구로다는 끝까지 곁을 지켰습니다.', left: '🕶️ 구로다는 이와사키 밑에서 잘 풀리지 못했다고 합니다.', bitter: '🕶️ 구로다는 계약 기간이 끝나자마자 말없이 떠났습니다.' },
+    iw_end: { betrayed: '🦊 이와사키는 위조 채권으로 사장님 금고를 비우고 종적을 감췄습니다.', dodged: '🦊 이와사키는 다른 도시에서 같은 수법으로 또 누군가를 노린다는 소문입니다.', caught: '🦊 이와사키는 재판을 받고 있습니다.', fought: '🦊 이와사키는 어느 순간 골목에서 사라졌습니다.' },
+    sato: { helped: '📜 사토 부부는 아이를 낳았고, 아이 이름에 사장님 글자를 한 자 넣었습니다.', hunt: '📜 사토는 직장에서 계속 일하고 있습니다.', refused: '📜 사토의 소식은 듣지 못했습니다.' },
+    kaneda: { saved: '🏭 가네다의 공장은 직원 열두 명과 함께 다시 가동 중입니다.', policy: '📄 보험 증서 건은 끝내 사무소의 가장 어두운 기록으로 남았습니다.', refused: '🏭 가네다의 공장 셔터는 다시 올라가지 않았습니다.' },
+    bill: { checked: '🧾 위조 어음을 간파한 일은 골목의 전설이 되었습니다.', bought: '🧾 호리의 위조 어음 사건은 두고두고 사무소의 쓴 교훈입니다.', declined: '🧾 호리는 다른 사무소에 어음을 팔았다고 합니다.' },
+    matsu: { lawyer: '🕵️ 마쓰나가 형사는 이후에도 가끔 사무소 앞을 지나갑니다.', bribe: '🕵️ 마쓰나가 형사는 그날의 봉투를 끝내 잊지 않았습니다.', honest: '🕵️ 마쓰나가 형사는 사무소의 가장 든든한 우군이 되었습니다.', friend: '🕵️ 마쓰나가 형사는 정직한 업자로 사무소를 기억합니다.' },
+  }
+  for (const [key, map] of Object.entries(E)) if (F[key] && map[F[key]]) epi.push(map[F[key]])
+  if (F.ramen_end && E.ramen_end[F.ramen_end]) { /* 중복 방지 */ }
+  return `<div class="overlay"><div class="box" style="max-height:92vh;overflow:auto"><div class="big">${emoji}</div><h2>${title}</h2><p>${text}</p>
+    <div class="epi">${epi.map((e) => `<div>${e}</div>`).join('')}</div>
+    <div class="endstats"><span>최종 순자산</span><span>${yen(nw)}</span><span>받은 이자 총액</span><span>${yen(S.stats.interest)}</span><span>양심 / 평판</span><span>${Math.round(S.cons)} / ${Math.round(S.rep)}</span><span>위법 이율 비율</span><span>${ill}%</span><span>탕감</span><span>${S.stats.kind}건</span><span>단속 적발</span><span>${S.stats.raids}회</span></div>
+    <button class="pri" data-act="restart">처음부터 다시 (다른 선택으로)</button></div></div>`
 }
 function titleHTML() {
   return `<div class="overlay"><div class="box"><div class="big">🏯💴</div><h2>나니와 대부 사무소</h2>
-    <p>오사카 뒷골목, 작은 대부업 사무소를 이어받았습니다.<br>손님을 심사해 돈을 빌려주고, 이자를 받아 <b>순자산 ${yen(TARGET)}</b>을 만들어 보세요.<br>
-    높은 이자는 달콤하지만 위법이고, 연체와 평판, 단속이 당신을 기다립니다.</p>
+    <p>오사카 뒷골목, 작은 대부업 사무소를 이어받았습니다.<br>찾아오는 사람마다 사연이 있고, 선택마다 <b>다음 화</b>가 달라집니다.<br>
+    라멘집 부부, 연대보증의 덫, 위조 어음, 여우 같은 경쟁업자, 그리고 마지막 거래까지 — 열세 개의 사건이 기다립니다.</p>
     <div class="actions" style="justify-content:center"><button class="pri" data-act="new">새로 시작</button>${hasSave() ? '<button data-act="cont">이어하기</button>' : ''}</div>
     <p class="note">이 게임은 오리지널 경영 시뮬레이션입니다. 실제 고금리 대부는 법으로 금지·제한되어 있고, 현실에서는 큰 피해를 낳습니다.<br>법정 이율은 이 게임에서 턴(10일)당 ${LEGAL_RATE}% 입니다.</p></div></div>`
 }
@@ -390,15 +503,17 @@ app.addEventListener('input', (e) => {
   if (id === 'term') { S.termSel = +e.target.value; document.getElementById('termO').textContent = `${S.termSel}턴` }
   updateCalc()
 })
-app.addEventListener('click', (e) => {
+document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]')
   if (!b) return
   const a = b.dataset.act
-  if (a === 'new') { S = newState(); started = true; save(); render() }
-  else if (a === 'cont') { S = load() || newState(); started = true; render() }
-  else if (a === 'restart') { S = newState(); save(); render() }
-  else if (a === 'title') { started = false; render() }
+  if (a === 'new') { S = newState(); started = true; save(); render(); showScene() }
+  else if (a === 'cont') { S = load() || newState(); started = true; render(); showScene() }
+  else if (a === 'restart') { S = newState(); save(); render(); showScene() }
+  else if (a === 'title') { started = false; render(); showScene() }
   else if (!S || !started) return
+  else if (a === 'vn-next') sceneNext()
+  else if (a === 'vn-choice') sceneChoice(+b.dataset.k)
   else if (a === 'approve') approve()
   else if (a === 'reject') reject()
   else if (a === 'inspect') inspect()
