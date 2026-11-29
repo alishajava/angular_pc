@@ -267,6 +267,10 @@ const WALL_HEIGHT = 3.2
 const DOOR_WIDTH = 1.4
 const HOUSE_CENTER = { x: -16, z: 2 }
 const HOUSE_HALF = 3
+// 상점: 남쪽 길 끝(x=6 길)의 건물. 북쪽 벽 가운데가 출입문
+const SHOP_CENTER = { x: 6, z: 19 }
+const SHOP_HALF_X = 4
+const SHOP_HALF_Z = 3
 const wallMat = new THREE.MeshLambertMaterial({ color: 0xe8d9b5 })
 const roofMat = new THREE.MeshLambertMaterial({ color: 0x8b4a3a })
 const floorMat = new THREE.MeshLambertMaterial({ color: 0x9c6b43 })
@@ -762,6 +766,318 @@ new GLTFLoader().load(`${import.meta.env.BASE_URL}models/character.glb`, (gltf) 
   })
 })
 
+// ───────────────────────── 상점 ─────────────────────────
+// 코인은 배달 퀘스트 보상과 맵에 떨어진 금화로 번다. 상점에서 능력 업그레이드·꾸미기·소모품을 산다.
+const SHOP_SAVE_KEY = 'proto3d-save-v1'
+const SHOP_ITEMS = [
+  { id: 'shoes', icon: '👟', name: '러닝화', desc: '걷는 속도 +25%', price: 60 },
+  { id: 'boots', icon: '🦘', name: '점프 부츠', desc: '점프 높이 증가 (+30%)', price: 80 },
+  { id: 'turbo', icon: '🚗', name: '터보 엔진', desc: '자동차 최고 속도 +40%', price: 120 },
+  { id: 'lantern', icon: '🔦', name: '랜턴', desc: '밤에 주변을 밝혀 줘요', price: 70 },
+  { id: 'hat', icon: '🎩', name: '멋진 모자', desc: '머리에 모자를 써요', price: 40 },
+  { id: 'scarf', icon: '🧣', name: '빨간 스카프', desc: '목에 스카프를 둘러요 (펄럭!)', price: 50 },
+  { id: 'paint', icon: '🎨', name: '자동차 페인트', desc: '자동차 색을 바꿔요 (여러 번 구매 가능)', price: 30, repeat: true },
+  { id: 'drink', icon: '🥤', name: '에너지 음료', desc: '20초 동안 이동 속도 +40% (소모품)', price: 15, repeat: true },
+]
+const owned = new Set()
+let coins = 0
+let carPaintIndex = 0
+let drinkUntil = 0
+try {
+  const d = JSON.parse(localStorage.getItem(SHOP_SAVE_KEY) || 'null')
+  if (d) {
+    coins = Number(d.coins) || 0
+    for (const id of d.owned || []) owned.add(id)
+    carPaintIndex = Number(d.paint) || 0
+  }
+} catch { /* 저장 없음 */ }
+function saveShop() {
+  try { localStorage.setItem(SHOP_SAVE_KEY, JSON.stringify({ coins, owned: [...owned], paint: carPaintIndex })) } catch { /* 저장 공간 없음 */ }
+}
+const playerSpeed = () => PLAYER_SPEED * (owned.has('shoes') ? 1.25 : 1) * (performance.now() < drinkUntil ? 1.4 : 1)
+const jumpSpeed = () => JUMP_SPEED * (owned.has('boots') ? 1.3 : 1)
+const carMaxSpeed = () => CAR_MAX_SPEED * (owned.has('turbo') ? 1.4 : 1)
+
+const coinHud = document.getElementById('coin-hud')
+function updateCoinHud() {
+  if (coinHud) coinHud.textContent = `🪙 ${coins}`
+}
+const toastEl = document.getElementById('toast')
+let toastTimer = 0
+function toast(msg) {
+  if (!toastEl) return
+  toastEl.textContent = msg
+  toastEl.style.opacity = '1'
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { toastEl.style.opacity = '0' }, 2200)
+}
+function addCoins(n, why) {
+  coins += n
+  updateCoinHud()
+  saveShop()
+  toast(`🪙 +${n}${why ? ' · ' + why : ''}`)
+}
+
+// -- 건물 --
+const shopWallMat = new THREE.MeshLambertMaterial({ color: 0xf4e6c4 })
+const shopRoofMat = new THREE.MeshLambertMaterial({ color: 0x2f7a46 })
+const shopFloorMat = new THREE.MeshLambertMaterial({ color: 0xd8c08a })
+function shopWall(cx, cz, halfX, halfZ) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(halfX * 2, WALL_HEIGHT, halfZ * 2), shopWallMat)
+  mesh.position.set(cx, WALL_HEIGHT / 2, cz)
+  enableShadows(mesh)
+  scene.add(mesh)
+  walls.push({ x: cx, z: cz, halfX, halfZ })
+  cameraBlockers.push(mesh)
+}
+const shopLight = new THREE.PointLight(0xffe2b0, 7, 11, 1.5)
+{
+  const { x: sx, z: sz } = SHOP_CENTER
+  const HX = SHOP_HALF_X
+  const HZ = SHOP_HALF_Z
+  const T = WALL_THICK
+  const doorHalf = 0.95
+  const segLen = HX - doorHalf
+  shopWall(sx - (doorHalf + segLen / 2), sz - HZ, segLen / 2 + T / 2, T / 2) // 북쪽(출입문 양옆)
+  shopWall(sx + (doorHalf + segLen / 2), sz - HZ, segLen / 2 + T / 2, T / 2)
+  shopWall(sx, sz + HZ, HX + T / 2, T / 2) // 남쪽
+  shopWall(sx - HX, sz, T / 2, HZ + T / 2) // 서쪽
+  shopWall(sx + HX, sz, T / 2, HZ + T / 2) // 동쪽
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorHalf * 2, WALL_HEIGHT - 2.3, T), shopWallMat)
+  lintel.position.set(sx, (WALL_HEIGHT + 2.3) / 2, sz - HZ)
+  enableShadows(lintel)
+  scene.add(lintel)
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HX * 2, HZ * 2), shopFloorMat)
+  floor.rotation.x = -Math.PI / 2
+  floor.position.set(sx, 0.025, sz)
+  floor.receiveShadow = true
+  scene.add(floor)
+  // 지붕 + 처마
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(HX * 2 + 1.0, 0.35, HZ * 2 + 1.0), shopRoofMat)
+  roof.position.set(sx, WALL_HEIGHT + 0.17, sz)
+  enableShadows(roof)
+  scene.add(roof)
+  cameraBlockers.push(roof)
+  // 줄무늬 차양
+  for (let i = 0; i < 8; i++) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(HX * 2 / 8 + 0.01, 0.08, 1.3), new THREE.MeshLambertMaterial({ color: i % 2 ? 0xffffff : 0xd8452e }))
+    stripe.position.set(sx - HX + (i + 0.5) * (HX * 2 / 8), 2.75, sz - HZ - 0.65)
+    stripe.rotation.x = 0.35
+    scene.add(stripe)
+  }
+  // 간판
+  const sign = makeTextSprite('🛒 상점', { fontSize: 56, worldHeight: 0.8, color: '#fff2c0', background: 'rgba(40,24,10,0.82)' })
+  sign.position.set(sx, WALL_HEIGHT + 1.0, sz - HZ - 0.3)
+  scene.add(sign)
+  // 창문(밤엔 노랗게)
+  for (const wx of [sx - HX, sx + HX]) {
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(T + 0.06, 1.0, 1.5), windowMat)
+    pane.position.set(wx, 1.9, sz)
+    scene.add(pane)
+  }
+  shopLight.position.set(sx, 2.7, sz + 0.5)
+  scene.add(shopLight)
+
+  // 내부: 카운터, 진열 선반, 상자
+  const woodMat = new THREE.MeshLambertMaterial({ color: 0x8a5a2e })
+  const counter = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.0, 0.9), woodMat)
+  counter.position.set(sx, 0.5, sz + 0.2)
+  enableShadows(counter)
+  scene.add(counter)
+  walls.push({ x: sx, z: sz + 0.2, halfX: 1.8, halfZ: 0.45 })
+  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.08, 1.05), new THREE.MeshLambertMaterial({ color: 0xc89a5a }))
+  counterTop.position.set(sx, 1.04, sz + 0.2)
+  scene.add(counterTop)
+  const register = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.35, 0.45), new THREE.MeshLambertMaterial({ color: 0x4a5560 }))
+  register.position.set(sx - 1.0, 1.26, sz + 0.2)
+  scene.add(register)
+  const goodsCols = [0xe05a4a, 0x4a8ad8, 0xe8c040, 0x5ab870, 0xb070d0]
+  for (const rowZ of [sz + HZ - 0.4]) {
+    // 뒤쪽 벽 선반 (상품 상자들)
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(HX * 2 - 1.2, 0.12, 0.5), woodMat)
+    for (const y of [0.9, 1.6, 2.3]) {
+      const sh = shelf.clone()
+      sh.position.set(sx, y, rowZ)
+      scene.add(sh)
+      for (let i = 0; i < 7; i++) {
+        const goods = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42 + (i % 3) * 0.06, 0.36), new THREE.MeshLambertMaterial({ color: goodsCols[(i + Math.round(y * 3)) % goodsCols.length] }))
+        goods.position.set(sx - 2.4 + i * 0.8, y + 0.3, rowZ)
+        scene.add(goods)
+      }
+    }
+  }
+  for (const [cx2, cz2] of [[sx - 3.1, sz - 1.8], [sx + 3.1, sz - 1.8], [sx + 3.1, sz - 0.8]]) {
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), landmarkMat)
+    crate.position.set(cx2, 0.4, cz2)
+    enableShadows(crate)
+    scene.add(crate)
+    walls.push({ x: cx2, z: cz2, halfX: 0.4, halfZ: 0.4 })
+  }
+}
+// 점원: 카운터 뒤에 서서 문 쪽을 본다
+const shopkeeper = createCharacter(0x3f8a52, 0x2a1f1a)
+shopkeeper.group.position.set(SHOP_CENTER.x + 0.6, 0, SHOP_CENTER.z + 1.25)
+shopkeeper.group.rotation.y = Math.PI
+{
+  const tag = makeTextSprite('점원 모카')
+  tag.position.y = 2.25
+  shopkeeper.group.add(tag)
+}
+const shopMark = makeTextSprite('🛒', { background: null, fontSize: 90, worldHeight: 0.8 })
+shopMark.position.set(SHOP_CENTER.x + 0.6, 3.0, SHOP_CENTER.z + 1.25)
+scene.add(shopMark)
+const shopNear = () =>
+  !driving && Math.hypot(player.position.x - shopkeeper.group.position.x, player.position.z - shopkeeper.group.position.z) < 3.4 && Math.abs(player.position.x - SHOP_CENTER.x) < SHOP_HALF_X + 0.5
+
+// -- 맵에 떨어진 금화 --
+const COIN_SPOTS = [[2, -6], [12, 6], [-4, 5], [20, 2], [6, 12], [-12, -2], [3, 24], [14, 18], [-9, 18], [24, -8]]
+const coinMat = new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x6a4a00 })
+const mapCoins = COIN_SPOTS.map(([x, z]) => {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.07, 18), coinMat)
+  mesh.rotation.x = Math.PI / 2
+  const holder = new THREE.Group()
+  holder.add(mesh)
+  holder.position.set(x, 0.7, z)
+  scene.add(holder)
+  return { holder, mesh, x, z, backAt: 0 }
+})
+function updateMapCoins(dt) {
+  const now = performance.now()
+  for (const c of mapCoins) {
+    if (c.backAt) {
+      if (now < c.backAt) continue
+      c.backAt = 0
+      c.holder.visible = true
+    }
+    c.holder.rotation.y += dt * 2.4
+    c.holder.position.y = 0.7 + Math.sin(now / 400 + c.x) * 0.08
+    const near = Math.hypot(player.position.x - c.x, player.position.z - c.z) < 1.0 && player.position.y < 2
+    if (near && !driving) {
+      c.holder.visible = false
+      c.backAt = now + 150000
+      playBlip()
+      addCoins(5)
+    }
+  }
+}
+
+// -- 꾸미기 (모자·스카프·랜턴) --
+const hatMesh = new THREE.Group()
+{
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.04, 20), new THREE.MeshLambertMaterial({ color: 0x1f1f28 }))
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.27, 0.34, 18), new THREE.MeshLambertMaterial({ color: 0x1f1f28 }))
+  top.position.y = 0.19
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.07, 18), new THREE.MeshLambertMaterial({ color: 0xd8452e }))
+  band.position.y = 0.06
+  hatMesh.add(brim, top, band)
+  hatMesh.position.set(0, 1.78, 0)
+  hatMesh.rotation.x = -0.08
+  player.add(hatMesh)
+  hatMesh.visible = false
+}
+const scarfMesh = new THREE.Group()
+let scarfTail = null
+{
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.07, 8, 18), new THREE.MeshLambertMaterial({ color: 0xd8352a }))
+  ring.rotation.x = Math.PI / 2
+  ring.position.y = 1.3
+  scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.05), new THREE.MeshLambertMaterial({ color: 0xd8352a }))
+  scarfTail.geometry.translate(0, -0.25, 0)
+  scarfTail.position.set(0.1, 1.3, -0.3)
+  scarfMesh.add(ring, scarfTail)
+  player.add(scarfMesh)
+  scarfMesh.visible = false
+}
+const lanternLight = new THREE.PointLight(0xffd9a0, 0, 12, 1.5)
+lanternLight.position.set(0.5, 1.3, 0.4)
+{
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe9b0 }))
+  lamp.position.copy(lanternLight.position)
+  lamp.visible = true
+  player.add(lamp, lanternLight)
+  lanternLight.userData.lamp = lamp
+  lamp.visible = false
+}
+function applyCosmetics() {
+  hatMesh.visible = owned.has('hat')
+  scarfMesh.visible = owned.has('scarf')
+  lanternLight.userData.lamp.visible = owned.has('lantern')
+  const CAR_COLORS = [0xe0433f, 0x3f7fe0, 0xf0c030, 0x3fb86a, 0x9a5ac4, 0x2a2f3a]
+  car.bodyMat.color.setHex(CAR_COLORS[carPaintIndex % CAR_COLORS.length])
+}
+function updateCosmetics(dt) {
+  if (scarfMesh.visible && scarfTail) scarfTail.rotation.x = 0.5 + Math.sin(performance.now() / 160) * 0.25
+  void dt
+}
+
+// -- 상점 UI --
+let shopOpen = false
+const shopEl = document.getElementById('shop-ui')
+function renderShop() {
+  if (!shopEl) return
+  shopEl.innerHTML = `<div class="shop-box">
+    <div class="shop-head"><b>🛒 상점</b><span class="shop-coins">🪙 ${coins}</span><button class="shop-x" data-act="close">닫기 (Esc)</button></div>
+    <div class="shop-msg">점원 모카: 어서 오세요! 코인은 배달 퀘스트와 맵의 금화로 모을 수 있어요.</div>
+    <div class="shop-grid">${SHOP_ITEMS.map((it) => {
+      const have = owned.has(it.id) && !it.repeat
+      const can = coins >= it.price
+      return `<button class="shop-item ${have ? 'have' : ''}" data-buy="${it.id}" ${have ? 'disabled' : ''}>
+        <span class="si-icon">${it.icon}</span>
+        <span class="si-body"><b>${it.name}</b><small>${it.desc}</small></span>
+        <span class="si-price ${can || have ? '' : 'poor'}">${have ? '보유 중' : '🪙 ' + it.price}</span>
+      </button>`
+    }).join('')}</div></div>`
+}
+function openShop() {
+  if (shopOpen) return
+  shopOpen = true
+  if (document.pointerLockElement) document.exitPointerLock()
+  renderShop()
+  if (shopEl) shopEl.style.display = 'flex'
+  speak('모카: 어서 오세요! 필요한 걸 골라 보세요.')
+}
+function closeShop() {
+  if (!shopOpen) return
+  shopOpen = false
+  if (shopEl) shopEl.style.display = 'none'
+}
+function buy(id) {
+  const it = SHOP_ITEMS.find((x) => x.id === id)
+  if (!it) return
+  if (owned.has(id) && !it.repeat) return
+  if (coins < it.price) {
+    toast('코인이 부족해요!')
+    playBlip()
+    return
+  }
+  coins -= it.price
+  if (id === 'drink') drinkUntil = performance.now() + 20000
+  else if (id === 'paint') carPaintIndex = (carPaintIndex + 1) % 6
+  else owned.add(id)
+  applyCosmetics()
+  updateCoinHud()
+  saveShop()
+  renderShop()
+  toast(`${it.icon} ${it.name} 구매!`)
+  speak(`모카: ${it.name}, 좋은 선택이에요!`)
+}
+if (shopEl) {
+  shopEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-buy]')
+    if (b) return buy(b.dataset.buy)
+    if (e.target.closest('[data-act=close]') || e.target === shopEl) closeShop()
+  })
+}
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase()
+  if (k === 'escape' && shopOpen) closeShop()
+  else if (k === 'e' && !e.repeat) {
+    if (shopOpen) closeShop()
+    else if (shopNear()) openShop()
+  }
+})
+updateCoinHud()
+
 // A drivable car: a body + cabin + 4 wheels. Each wheel is a tilted pivot
 // group (rotation.z = 90deg, so the cylinder's axis points sideways like
 // a real axle) with the wheel mesh spinning around its own untilted local
@@ -783,10 +1099,8 @@ function makeWheel(group, x, y, z) {
 function createCar() {
   const group = new THREE.Group()
 
-  const body = new THREE.Mesh(
-    new THREE.BoxGeometry(1.6, 0.6, 3.2),
-    new THREE.MeshLambertMaterial({ color: 0xe0433f }),
-  )
+  const bodyMat = new THREE.MeshLambertMaterial({ color: 0xe0433f })
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 3.2), bodyMat)
   body.position.y = 0.55
   group.add(body)
 
@@ -821,13 +1135,14 @@ function createCar() {
 
   enableShadows(group)
   scene.add(group)
-  return { group, wheels, headlightMat, headlightBeam }
+  return { group, wheels, headlightMat, headlightBeam, bodyMat }
 }
 
 const CAR_RADIUS = 1.2
 const CAR_ENTER_RADIUS = 2.5
 const car = createCar()
 car.group.position.set(6, 0, -8)
+applyCosmetics()
 let carSpeed = 0
 let driving = false
 
@@ -906,6 +1221,7 @@ function sceneryBlocked(x, z) {
   if (Math.hypot(x, z) < 5) return true
   if (Math.hypot(x - car.group.position.x, z - car.group.position.z) < 4.5) return true
   if (Math.abs(x - HOUSE_CENTER.x) < HOUSE_HALF + 4 && Math.abs(z - HOUSE_CENTER.z) < HOUSE_HALF + 4) return true
+  if (Math.abs(x - SHOP_CENTER.x) < SHOP_HALF_X + 3.5 && Math.abs(z - SHOP_CENTER.z) < SHOP_HALF_Z + 3.5) return true
   for (const [cx, cz, sizeX, sizeZ] of PATH_STRIPS) {
     if (Math.abs(x - cx) < sizeX / 2 + 2.2 && Math.abs(z - cz) < sizeZ / 2 + 2.2) return true
   }
@@ -1162,6 +1478,7 @@ const DEFAULT_HINT = hintEl ? hintEl.textContent : ''
 function updateHint() {
   if (!hintEl) return
   if (driving) hintEl.textContent = 'W/S 가속·후진 · A/D 조향 · H 키로 경적 · E 키로 하차 · V 키로 시점 전환'
+  else if (shopNear()) hintEl.textContent = 'E 키를 눌러 상점 이용'
   else if (nearCar()) hintEl.textContent = 'E 키를 눌러 차에 탑승'
   else hintEl.textContent = DEFAULT_HINT
 }
@@ -1182,6 +1499,7 @@ window.addEventListener('keydown', (e) => {
     honk()
   }
   heldKeys.add(key)
+  if (shopOpen) return
   if (JUMP_KEYS.includes(key) && !driving && grounded && jumpState === 'none') {
     jumpState = 'windup'
     jumpStateT = 0
@@ -1204,6 +1522,7 @@ const MOVE_KEYS = {
   right: ['d', 'arrowright'],
 }
 function held(names) {
+  if (typeof shopOpen !== 'undefined' && shopOpen) return false
   return names.some((k) => heldKeys.has(k))
 }
 
@@ -1748,7 +2067,8 @@ function updateNpcGreetings() {
         // the next offer's candidate filter excludes it so two deliveries
         // in a row never send the player back to the same NPC.
         speak(`${npc.name}: ${pick(QUEST_DONE_LINES)}`)
-        setQuestBanner('퀘스트 완료! 다시 아린에게 가보세요.', 5000)
+        setQuestBanner('퀘스트 완료! 다시 아린에게 가보세요. (+30 코인)', 5000)
+        addCoins(30, '배달 완료')
       } else {
         speak(`${npc.name}: 안녕?`)
       }
@@ -1809,7 +2129,7 @@ function updateJumpAnim(dt) {
     const t = Math.min(1, jumpStateT / JUMP_WINDUP)
     applyLegPose(t * KNEE_BEND_MAX, t * HIP_TILT_MAX, 1 - t * (1 - SQUASH_MIN))
     if (t >= 1) {
-      velocityY = JUMP_SPEED
+      velocityY = jumpSpeed()
       grounded = false
       jumpState = 'extend'
       jumpStateT = 0
@@ -1864,9 +2184,9 @@ function updatePlayer(dt) {
   const worldX = moveX * right.x + forwardAmount * fwd.x
   const worldZ = moveX * right.z + forwardAmount * fwd.z
 
-  const nextX = player.position.x + worldX * PLAYER_SPEED * dt
+  const nextX = player.position.x + worldX * playerSpeed() * dt
   player.position.x = Math.max(-GROUND_HALF, Math.min(GROUND_HALF, nextX))
-  const nextZ = player.position.z + worldZ * PLAYER_SPEED * dt
+  const nextZ = player.position.z + worldZ * playerSpeed() * dt
   player.position.z = Math.max(-GROUND_HALF, Math.min(GROUND_HALF, nextZ))
 
   const targetAngle = Math.atan2(worldX, worldZ)
@@ -1897,7 +2217,7 @@ function updateCar(dt) {
     const drop = CAR_FRICTION * dt
     carSpeed = Math.abs(carSpeed) <= drop ? 0 : carSpeed - Math.sign(carSpeed) * drop
   }
-  carSpeed = Math.max(CAR_MAX_REVERSE, Math.min(CAR_MAX_SPEED, carSpeed))
+  carSpeed = Math.max(CAR_MAX_REVERSE, Math.min(carMaxSpeed(), carSpeed))
 
   let steerInput = 0
   if (held(MOVE_KEYS.left)) steerInput -= 1
@@ -2008,7 +2328,7 @@ window.addEventListener('beforeunload', saveGame)
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame() })
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') {
-    try { localStorage.removeItem(SAVE_KEY) } catch { /* noop */ }
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SHOP_SAVE_KEY) } catch { /* noop */ }
     window.removeEventListener('beforeunload', saveGame)
     location.reload()
   }
@@ -2079,6 +2399,9 @@ function loop(time) {
     updateVertical(dt)
     updateNpcGreetings()
   }
+  updateMapCoins(dt)
+  updateCosmetics(dt)
+  lanternLight.intensity = owned.has('lantern') ? Math.max(0, nightFactor * 9) : 0
   updateNpcHitAnimation(dt)
   updateNpcPatrol(dt)
   updateNpcs(dt)
@@ -2127,3 +2450,4 @@ if (debugBox) {
   document.body.appendChild(debugBox)
 }
 requestAnimationFrame(loop)
+window.__shop = { get coins() { return coins }, set coins(v) { coins = v; updateCoinHud() }, owned, player, shopNear, openShop, closeShop, buy, SHOP_CENTER }
