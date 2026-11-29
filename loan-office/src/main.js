@@ -320,8 +320,8 @@ function showScene() {
     clearInterval(typing)
     typing = null
     el.textContent = text
-    if (node.choices) document.getElementById('vnChoices').innerHTML = node.choices.map((c, k) => `<button data-act="vn-choice" data-k="${k}">${c.t}</button>`).join('')
-    else document.getElementById('vnHint').textContent = node.end ? '▶ 클릭 — 이 화를 마무리' : '▶ 클릭'
+    if (node.choices) document.getElementById('vnChoices').innerHTML = node.choices.map((c, k) => `<button data-act="vn-choice" data-k="${k}">${k + 1}. ${c.t}</button>`).join('')
+    else document.getElementById('vnHint').textContent = node.end ? '▶ 클릭 / Enter — 이 화를 마무리' : '▶ 클릭 / Enter'
   }
   host.finishText = done
   typing = setInterval(() => { i += 2; if (i >= text.length) done(); else el.textContent = text.slice(0, i) }, 24)
@@ -355,6 +355,17 @@ function sceneChoice(k) {
   const c = cn.node.choices[k]
   if (c) advanceTo(cn.node, c)
 }
+
+// 키보드: Enter/Space로 대사 넘기기, 선택지는 숫자 키(1~9)
+document.addEventListener('keydown', (e) => {
+  if (!document.getElementById('vn') || e.repeat) return
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    sceneNext()
+  } else if (/^[1-9]$/.test(e.key)) {
+    sceneChoice(Number(e.key) - 1)
+  }
+})
 
 // ---------- 화면 ----------
 const app = document.getElementById('app')
