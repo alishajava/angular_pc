@@ -36,6 +36,7 @@ const TARGETS = [
   ['robotbuilder', 'robot-builder', 'vite'],
   ['f1', 'f1-racing', 'vite'],
   ['f1-3d', 'f1-racing-3d', 'vite'],
+  ['fps', 'fps-arena', 'vite'],
   ['todo', 'app-todo', 'html'],
   ['budget', 'app-budget', 'html'],
   ['timer', 'app-timer', 'html'],
