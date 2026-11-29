@@ -122,6 +122,11 @@ jobs:
       - run: npm run build -- --base=/angular_pc/fps/
         working-directory: fps-arena
       - run: mkdir -p dist/fps && cp -r fps-arena/dist/. dist/fps/
+      - run: npm ci
+        working-directory: loan-office
+      - run: npm run build -- --base=/angular_pc/loan/
+        working-directory: loan-office
+      - run: mkdir -p dist/loan && cp -r loan-office/dist/. dist/loan/
       - run: mkdir -p dist/todo && cp app-todo/index.html dist/todo/
       - run: mkdir -p dist/budget && cp app-budget/index.html dist/budget/
       - run: mkdir -p dist/timer && cp app-timer/index.html dist/timer/
