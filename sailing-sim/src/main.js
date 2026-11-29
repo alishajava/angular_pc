@@ -1309,59 +1309,298 @@ function drawToast() {
   ctx.globalAlpha = 1
 }
 
+// ---- 항구: 모래 둑·창고·부두·배·등대까지 위에서 내려다본 모습 ----
+const PORT_STYLE = {
+  home: { roof: '#c4553f', wall: '#f2dcb0', lighthouse: false },
+  north: { roof: '#4a6fa8', wall: '#dfe8f0', lighthouse: true },
+  west: { roof: '#7a8a3a', wall: '#ecdcb8', lighthouse: false },
+}
+
+function shadeRect(x, y, w, h, color, r = 3) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+  ctx.fill()
+}
+
+function drawHouse(x, y, w, h, wall, roof) {
+  // 지붕을 위에서 본 모습: 능선 + 양쪽 면 명암 + 벽 그림자
+  shadeRect(x + 3, y + 4, w, h, 'rgba(0,0,0,0.25)', 3)
+  shadeRect(x, y, w, h, wall, 3)
+  shadeRect(x + 2, y + 2, w - 4, h - 4, roof, 2)
+  ctx.fillStyle = 'rgba(255,255,255,0.18)'
+  ctx.fillRect(x + 2, y + 2, w - 4, (h - 4) / 2)
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'
+  ctx.fillRect(x + 2, y + h / 2, w - 4, (h - 4) / 2)
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'
+  ctx.fillRect(x + 2, y + h / 2 - 0.8, w - 4, 1.6)
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)'
+  ctx.lineWidth = 1
+  for (let i = 1; i < 5; i++) {
+    const yy = y + 2 + ((h - 4) / 5) * i
+    ctx.beginPath()
+    ctx.moveTo(x + 2, yy)
+    ctx.lineTo(x + w - 2, yy)
+    ctx.stroke()
+  }
+}
+
+function drawLighthouse(x, y, t) {
+  const r = 9
+  // 회전하는 불빛
+  const ang = t * 1.2
+  const beam = ctx.createRadialGradient(x, y, 2, x, y, 120)
+  beam.addColorStop(0, 'rgba(255,240,170,0.55)')
+  beam.addColorStop(1, 'rgba(255,240,170,0)')
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(ang)
+  ctx.fillStyle = beam
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.arc(0, 0, 120, -0.16, 0.16)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'
+  ctx.beginPath()
+  ctx.ellipse(x + 3, y + 5, r + 2, r, 0, 0, TAU)
+  ctx.fill()
+  ctx.fillStyle = '#f4f0e8'
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, TAU)
+  ctx.fill()
+  ctx.strokeStyle = '#c4453a'
+  ctx.lineWidth = 3
+  for (const rr of [r - 1.5, r * 0.55]) {
+    ctx.beginPath()
+    ctx.arc(x, y, rr, 0, TAU)
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#ffd23f'
+  ctx.beginPath()
+  ctx.arc(x, y, 3.2, 0, TAU)
+  ctx.fill()
+}
+
+function drawBarrel(x, y) {
+  ctx.fillStyle = '#7a4a22'
+  ctx.beginPath()
+  ctx.arc(x, y, 4.6, 0, TAU)
+  ctx.fill()
+  ctx.strokeStyle = '#3a2410'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(x, y, 2.4, 0, TAU)
+  ctx.stroke()
+}
+
+function drawCrate(x, y, c = '#b98a4a') {
+  ctx.fillStyle = 'rgba(0,0,0,0.25)'
+  ctx.fillRect(x + 1.5, y + 1.5, 9, 9)
+  ctx.fillStyle = c
+  ctx.fillRect(x, y, 9, 9)
+  ctx.strokeStyle = '#6a4818'
+  ctx.lineWidth = 1
+  ctx.strokeRect(x + 0.5, y + 0.5, 8, 8)
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(x + 9, y + 9)
+  ctx.moveTo(x + 9, y)
+  ctx.lineTo(x, y + 9)
+  ctx.stroke()
+}
+
+function drawDinghy(x, y, rot, color) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'
+  ctx.beginPath()
+  ctx.ellipse(1.5, 2, 5.5, 10, 0, 0, TAU)
+  ctx.fill()
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.moveTo(0, -10)
+  ctx.quadraticCurveTo(6, -2, 4.5, 8)
+  ctx.lineTo(-4.5, 8)
+  ctx.quadraticCurveTo(-6, -2, 0, -10)
+  ctx.fill()
+  ctx.fillStyle = '#e8d2a0'
+  ctx.beginPath()
+  ctx.ellipse(0, 1, 2.8, 6, 0, 0, TAU)
+  ctx.fill()
+  ctx.restore()
+}
+
 function drawPorts() {
+  const t = nowSec()
   for (const port of PORTS) {
     const p = worldToScreen(port.x, port.y)
-    if (p.x < -60 || p.x > canvas.width + 60 || p.y < -60 || p.y > canvas.height + 60) continue
+    if (p.x < -140 || p.x > canvas.width + 140 || p.y < -140 || p.y > canvas.height + 140) continue
     const isDocked = state.dockedPortId === port.id
     const isCargoDest = state.contract && state.contract.toId === port.id
+    const st = PORT_STYLE[port.id] || PORT_STYLE.home
+    const x = p.x
+    const y = p.y
 
-    // Pier: a short wooden deck jutting from the dock point toward the boat.
-    ctx.strokeStyle = '#a9733f'
-    ctx.lineWidth = 10
-    ctx.beginPath()
-    ctx.moveTo(p.x, p.y)
-    ctx.lineTo(p.x, p.y + 26)
-    ctx.stroke()
-    ctx.strokeStyle = '#7a4e26'
+    // 물결 고리
+    ctx.strokeStyle = `rgba(255,255,255,${0.10 + Math.sin(t * 2) * 0.03})`
     ctx.lineWidth = 2
-    for (let i = -4; i <= 4; i += 4) {
+    for (const rr of [58, 70]) {
       ctx.beginPath()
-      ctx.moveTo(p.x + i, p.y)
-      ctx.lineTo(p.x + i, p.y + 26)
+      ctx.ellipse(x, y - 12, rr * 1.3, rr * 0.85, 0, 0, TAU)
       ctx.stroke()
     }
 
-    ctx.fillStyle = isDocked ? '#ffd23f' : isCargoDest ? '#5cc9ff' : '#e8c27a'
+    // 모래 둑(육지): 부두 북쪽에 놓인 작은 땅
+    const lx = x - 66
+    const ly = y - 74
+    const lw = 132
+    const lh = 62
+    ctx.fillStyle = 'rgba(255,255,255,0.28)' // 얕은 물 거품 테두리
     ctx.beginPath()
-    ctx.arc(p.x, p.y, 11, 0, TAU)
+    ctx.roundRect(lx - 6, ly - 6, lw + 12, lh + 12, 22)
     ctx.fill()
-    ctx.strokeStyle = '#5a3a18'
-    ctx.lineWidth = 2
-    ctx.stroke()
-    ctx.fillStyle = '#3a2410'
-    ctx.font = '13px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('⚓', p.x, p.y + 4)
+    ctx.fillStyle = '#e6cf94' // 모래
+    ctx.beginPath()
+    ctx.roundRect(lx, ly, lw, lh, 18)
+    ctx.fill()
+    ctx.fillStyle = '#6aa65a' // 풀밭
+    ctx.beginPath()
+    ctx.roundRect(lx + 8, ly + 6, lw - 16, lh - 20, 12)
+    ctx.fill()
+    ctx.fillStyle = 'rgba(0,0,0,0.08)'
+    for (let i = 0; i < 9; i++) ctx.fillRect(lx + 14 + ((i * 37) % (lw - 34)), ly + 10 + ((i * 17) % (lh - 28)), 3, 2)
+    // 돌 부두 길
+    ctx.fillStyle = '#b9ad98'
+    ctx.fillRect(x - 12, ly + lh - 18, 24, 18)
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)'
+    ctx.lineWidth = 1
+    for (let i = 0; i < 3; i++) ctx.strokeRect(x - 12, ly + lh - 18 + i * 6, 24, 6)
 
-    ctx.fillStyle = '#fff'
+    // 건물들
+    drawHouse(lx + 14, ly + 10, 38, 24, st.wall, st.roof)
+    drawHouse(lx + lw - 54, ly + 14, 30, 22, st.wall, st.roof)
+    if (st.lighthouse) drawLighthouse(lx + lw - 16, ly + 12, t)
+    else {
+      // 작은 깃발 기둥
+      ctx.strokeStyle = '#5a3a18'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(lx + 62, ly + 30)
+      ctx.lineTo(lx + 62, ly + 12)
+      ctx.stroke()
+      ctx.fillStyle = st.roof
+      ctx.beginPath()
+      ctx.moveTo(lx + 62, ly + 12)
+      ctx.lineTo(lx + 74 + Math.sin(t * 5) * 1.5, ly + 15)
+      ctx.lineTo(lx + 62, ly + 19)
+      ctx.fill()
+    }
+    drawBarrel(lx + 20, ly + 42)
+    drawBarrel(lx + 28, ly + 45)
+    drawCrate(lx + 38, ly + 38, '#c79a58')
+    drawCrate(lx + lw - 46, ly + 40, '#b98a4a')
+    drawCrate(lx + lw - 36, ly + 44, '#d3a868')
+
+    // 나무 부두: 널빤지 + 가장자리 말뚝 + 끝 등불
+    const px = x - 8
+    const py0 = y - 14
+    const pl = 52
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'
+    ctx.fillRect(px + 3, py0 + 3, 16, pl)
+    ctx.fillStyle = '#a9733f'
+    ctx.fillRect(px, py0, 16, pl)
+    ctx.strokeStyle = '#6a4220'
+    ctx.lineWidth = 1.2
+    for (let yy = py0 + 5; yy < py0 + pl; yy += 5) {
+      ctx.beginPath()
+      ctx.moveTo(px, yy)
+      ctx.lineTo(px + 16, yy)
+      ctx.stroke()
+    }
+    ctx.strokeStyle = '#5a3818'
+    ctx.lineWidth = 2
+    ctx.strokeRect(px, py0, 16, pl)
+    for (let yy = py0 + 4; yy < py0 + pl; yy += 14) {
+      for (const sx of [px - 2, px + 18]) {
+        ctx.fillStyle = '#4a2f14'
+        ctx.beginPath()
+        ctx.arc(sx, yy, 3, 0, TAU)
+        ctx.fill()
+        ctx.fillStyle = '#8a6a3a'
+        ctx.beginPath()
+        ctx.arc(sx, yy - 0.5, 1.6, 0, TAU)
+        ctx.fill()
+      }
+    }
+    // 부두 끝 등불 (밤바다 느낌의 빛 번짐)
+    const glow = ctx.createRadialGradient(x, py0 + pl, 1, x, py0 + pl, 26)
+    glow.addColorStop(0, 'rgba(255,220,130,0.55)')
+    glow.addColorStop(1, 'rgba(255,220,130,0)')
+    ctx.fillStyle = glow
+    ctx.fillRect(x - 26, py0 + pl - 26, 52, 52)
+    ctx.fillStyle = '#ffd96a'
+    ctx.beginPath()
+    ctx.arc(x, py0 + pl, 3, 0, TAU)
+    ctx.fill()
+
+    // 묶여 있는 작은 배 (물결에 흔들림)
+    drawDinghy(x - 32, y + 4 + Math.sin(t * 1.6 + port.x) * 1.5, 0.1 + Math.sin(t * 1.3) * 0.05, '#c4553f')
+    drawDinghy(x + 34, y + 12 + Math.sin(t * 1.4 + 2) * 1.5, -0.08, '#3a78b8')
+
+    // 도착지/정박 표시
+    if (isDocked || isCargoDest) {
+      ctx.strokeStyle = isDocked ? '#ffd23f' : '#5cc9ff'
+      ctx.lineWidth = 3
+      ctx.setLineDash([8, 6])
+      ctx.lineDashOffset = -t * 20
+      ctx.beginPath()
+      ctx.arc(x, y, DOCK_RADIUS, 0, TAU)
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+    if (isCargoDest && !isDocked) {
+      ctx.fillStyle = '#5cc9ff'
+      const bob = Math.sin(t * 4) * 3
+      ctx.beginPath()
+      ctx.moveTo(x, ly - 14 + bob)
+      ctx.lineTo(x - 7, ly - 26 + bob)
+      ctx.lineTo(x + 7, ly - 26 + bob)
+      ctx.closePath()
+      ctx.fill()
+    }
+
+    // 이름표
     ctx.font = 'bold 12px sans-serif'
+    const nw = ctx.measureText(`⚓ ${port.name}`).width + 18
+    ctx.fillStyle = 'rgba(12,28,44,0.78)'
+    ctx.beginPath()
+    ctx.roundRect(x - nw / 2, ly - 12 - (isCargoDest && !isDocked ? 0 : 0), nw, 20, 10)
+    ctx.fill()
+    ctx.strokeStyle = isDocked ? '#ffd23f' : 'rgba(255,255,255,0.35)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.fillStyle = '#fff'
     ctx.textAlign = 'center'
-    ctx.fillText(port.name, p.x, p.y - 18)
+    ctx.fillText(`⚓ ${port.name}`, x, ly + 2)
+
     if (isDocked && !state.ui) {
       const pulse = 0.8 + Math.sin(nowSec() * 5) * 0.2
       ctx.globalAlpha = pulse
       ctx.fillStyle = '#ffd23f'
       ctx.beginPath()
-      ctx.roundRect(p.x - 58, p.y + 36, 116, 26, 13)
+      ctx.roundRect(x - 58, y + 40, 116, 26, 13)
       ctx.fill()
       ctx.globalAlpha = 1
       ctx.fillStyle = '#3a2410'
       ctx.font = 'bold 13px sans-serif'
       ctx.textBaseline = 'middle'
-      ctx.fillText('E · 항구 메뉴', p.x, p.y + 50)
+      ctx.fillText('E · 항구 메뉴', x, y + 54)
       ctx.textBaseline = 'alphabetic'
-      hits.push({ x: p.x - 58, y: p.y + 36, w: 116, h: 26, fn: () => openPort(port.id) })
+      hits.push({ x: x - 58, y: y + 40, w: 116, h: 26, fn: () => openPort(port.id) })
     }
   }
 }
@@ -1443,25 +1682,184 @@ function drawWake() {
   ctx.globalAlpha = 1
 }
 
+// 위에서 본 범선: 선체(널빤지·난간)·갑판·돛대·돛(바람 방향에 따라 흔들림)·선수 파도·항적
 function drawBoat() {
   const p = worldToScreen(state.boat.x, state.boat.y)
+  const t = state.elapsed
+  const h = state.boat.heading
+  const spd = Math.min(1, Math.abs(state.boat.speed) / 90)
+  const windFrom = currentWindFrom()
+  // 바람이 우현(+x)에서 오면 돛은 좌현으로 펴진다
+  const side = Math.sin(windFrom - h)
+  const rel = Math.abs(angleDelta(h, windFrom))
+  const luffing = rel < 0.6 // 바람 쪽으로 너무 붙으면 돛이 펄럭인다
+  const boomAng = Math.min(1.25, Math.max(0.14, rel * 0.55)) * (side > 0 ? -1 : 1)
+  const flutter = luffing ? Math.sin(t * 22) * 0.12 : Math.sin(t * 3) * 0.02
+  const heel = Math.max(-1, Math.min(1, side)) * spd * 1.4 // 기울어짐 정도(px)
+
   ctx.save()
   ctx.translate(p.x, p.y)
-  ctx.rotate(state.boat.heading)
-  ctx.fillStyle = '#8b5a2b'
+
+  // 선수 파도 + 물보라 (회전 전, 월드 방향 고정이 아니라 배 기준)
+  ctx.rotate(h)
+  const foam = 0.25 + spd * 0.5
+  ctx.strokeStyle = `rgba(255,255,255,${foam})`
+  ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.moveTo(0, -16)
-  ctx.lineTo(8, 10)
-  ctx.lineTo(-8, 10)
+  ctx.moveTo(-3, -28)
+  ctx.quadraticCurveTo(-12 - spd * 6, -14, -16 - spd * 8, 4)
+  ctx.moveTo(3, -28)
+  ctx.quadraticCurveTo(12 + spd * 6, -14, 16 + spd * 8, 4)
+  ctx.stroke()
+  // 배 그림자
+  ctx.fillStyle = 'rgba(0,20,40,0.28)'
+  ctx.beginPath()
+  ctx.ellipse(3 + heel, 5, 12, 29, 0, 0, TAU)
+  ctx.fill()
+
+  // 선체 (위에서 본 모양: 뾰족한 선수, 둥근 선미)
+  const hull = new Path2D()
+  hull.moveTo(0, -31)
+  hull.bezierCurveTo(10, -22, 13, -4, 11, 12)
+  hull.bezierCurveTo(10, 24, 5, 28, 0, 28)
+  hull.bezierCurveTo(-5, 28, -10, 24, -11, 12)
+  hull.bezierCurveTo(-13, -4, -10, -22, 0, -31)
+  ctx.fillStyle = '#6b3f1c' // 난간 + 외판
+  ctx.fill(hull)
+  ctx.strokeStyle = '#3a210d'
+  ctx.lineWidth = 1.5
+  ctx.stroke(hull)
+  if (state.upgrades.hull > 0) {
+    ctx.strokeStyle = '#c9ced6' // 선체 보강: 금속 띠
+    ctx.lineWidth = 1.2
+    ctx.stroke(hull)
+  }
+  // 갑판
+  const deck = new Path2D()
+  deck.moveTo(0, -26)
+  deck.bezierCurveTo(7, -18, 9, -4, 8, 12)
+  deck.bezierCurveTo(7, 21, 4, 24, 0, 24)
+  deck.bezierCurveTo(-4, 24, -7, 21, -8, 12)
+  deck.bezierCurveTo(-9, -4, -7, -18, 0, -26)
+  ctx.fillStyle = '#c99a5a'
+  ctx.fill(deck)
+  ctx.save()
+  ctx.clip(deck)
+  ctx.strokeStyle = 'rgba(90,55,20,0.45)'
+  ctx.lineWidth = 0.9
+  for (let x = -8; x <= 8; x += 3.2) {
+    ctx.beginPath()
+    ctx.moveTo(x, -30)
+    ctx.lineTo(x, 30)
+    ctx.stroke()
+  }
+  ctx.restore()
+  // 선미 조타실 + 키
+  ctx.fillStyle = '#8a5a2b'
+  ctx.fillRect(-5, 14, 10, 8)
+  ctx.fillStyle = '#d9b27a'
+  ctx.fillRect(-4, 15, 8, 3)
+  ctx.strokeStyle = '#3a210d'
+  ctx.lineWidth = 1
+  ctx.strokeRect(-5, 14, 10, 8)
+  // 화물 상자 (보유한 칸 수만큼)
+  const goodsCount = Object.values(state.hold || {}).reduce((x, y) => x + y, 0)
+  const cargo = Math.min(4, Math.ceil(goodsCount / 4) + (state.contract ? 1 : 0))
+  for (let i = 0; i < cargo; i++) {
+    ctx.fillStyle = ['#b98a4a', '#9a6a3a', '#c79a58', '#a87a42'][i]
+    ctx.fillRect(-6 + (i % 2) * 7, 4 - Math.floor(i / 2) * 7, 5.5, 5.5)
+    ctx.strokeStyle = '#4a2f14'
+    ctx.lineWidth = 0.8
+    ctx.strokeRect(-6 + (i % 2) * 7, 4 - Math.floor(i / 2) * 7, 5.5, 5.5)
+  }
+
+  // 앞돛(보조 돛): 돛 강화 업그레이드가 있으면 달린다
+  const mastY = -8
+  if (state.upgrades.sail > 0) {
+    ctx.save()
+    ctx.translate(0, -22)
+    ctx.rotate(boomAng * 0.8 + flutter)
+    ctx.fillStyle = 'rgba(255,248,230,0.96)'
+    ctx.beginPath()
+    ctx.moveTo(0, 0)
+    ctx.quadraticCurveTo(-3 * Math.sign(boomAng || 1), 8, 0, 15)
+    ctx.lineTo(0, 15)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = '#8a7a5a'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+    ctx.restore()
+  }
+  // 주돛 + 붐: 돛대에서 선미 쪽으로 뻗는다
+  ctx.save()
+  ctx.translate(0, mastY)
+  ctx.rotate(boomAng + flutter)
+  const belly = (luffing ? 6 : 19) * (boomAng >= 0 ? 1 : -1) * -1
+  ctx.fillStyle = 'rgba(255,250,236,0.97)'
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.quadraticCurveTo(belly, 14, 0, 30)
   ctx.closePath()
   ctx.fill()
-  ctx.fillStyle = '#f2f2f2'
+  ctx.strokeStyle = '#a89a78'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+  // 돛 줄무늬(꿰맨 선)
+  ctx.strokeStyle = 'rgba(160,140,100,0.5)'
+  ctx.lineWidth = 0.6
+  for (const f of [0.35, 0.65]) {
+    ctx.beginPath()
+    ctx.moveTo(0, 30 * f)
+    ctx.quadraticCurveTo(belly * (1 - Math.abs(f - 0.5) * 1.4) * 0.7, 30 * f, 0, 30 * f)
+    ctx.stroke()
+  }
+  // 붐(돛 아래 막대)
+  ctx.strokeStyle = '#5a3a18'
+  ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.moveTo(0, -12)
-  ctx.lineTo(10, 4)
-  ctx.lineTo(0, 4)
-  ctx.closePath()
+  ctx.moveTo(0, 0)
+  ctx.lineTo(0, 31)
+  ctx.stroke()
+  // 돛 끝 리본
+  ctx.strokeStyle = '#d4483a'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(0, 31)
+  ctx.lineTo(Math.sin(t * 9) * 3, 35)
+  ctx.stroke()
+  ctx.restore()
+  // 돛대 + 꼭대기 깃발
+  ctx.fillStyle = '#3a210d'
+  ctx.beginPath()
+  ctx.arc(0, mastY, 2.6, 0, TAU)
   ctx.fill()
+  ctx.fillStyle = '#e8c27a'
+  ctx.beginPath()
+  ctx.arc(0, mastY, 1.1, 0, TAU)
+  ctx.fill()
+  // 뱃머리 장식
+  ctx.fillStyle = '#d4483a'
+  ctx.beginPath()
+  ctx.arc(0, -27, 1.6, 0, TAU)
+  ctx.fill()
+
+  // 선체 손상: 어두운 얼룩과 물이 샌다
+  if (state.hull < maxHull() * 0.5) {
+    ctx.fillStyle = 'rgba(20,10,5,0.35)'
+    ctx.beginPath()
+    ctx.ellipse(-4, 2, 4, 6, 0.3, 0, TAU)
+    ctx.fill()
+    if (state.hull < maxHull() * 0.3) {
+      ctx.strokeStyle = 'rgba(40,40,40,0.8)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(-6, 0)
+      ctx.lineTo(-3, 4)
+      ctx.lineTo(-5, 8)
+      ctx.stroke()
+    }
+  }
   ctx.restore()
 }
 
