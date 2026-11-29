@@ -48,7 +48,7 @@ const SCENES = {
   },
   lobby: {
     title: '낡은 로비',
-    draw: () => { drawLobbyBg(); EXTRA().drawLobbyDoor() },
+    draw: () => { drawLobbyBg(); EXTRA().detailLobby(state); EXTRA().drawLobbyDoor() },
     hotspots: [
       { id: 'dormdoor', x: 560, y: 300, w: 92, h: 172 },
       { id: 'desk', x: 330, y: 380, w: 200, h: 110 },
@@ -93,7 +93,7 @@ const SCENES = {
   },
   lab: {
     title: '지하 실험실',
-    draw: drawLabBg,
+    draw: () => { drawLabBg(); EXTRA().detailLab() },
     hotspots: [{ id: 'device', x: 370, y: 190, w: 220, h: 240 }],
   },
 }
@@ -1423,3 +1423,4 @@ window.addEventListener('keydown', (e) => {
     syncUI()
   }
 })
+window.__tg = { state, SCENES, fade }
