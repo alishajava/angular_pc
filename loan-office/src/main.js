@@ -2,6 +2,7 @@
 // 매 턴 만화 같은 사건(에피소드)이 벌어지고, 선택이 다음 화에 영향을 줍니다.
 // 사이사이 창구에서 손님을 심사해 돈을 빌려주고 연체를 처리하는 경영 요소가 있습니다.
 import { CAST, EPISODES, MINI } from './episodes.js'
+import { initAudio, setMood, sfx, _debug } from './audio.js'
 
 const SAVE_KEY = 'naniwa-loan-save-v2'
 const LEGAL_RATE = 5 // 합법 최고 이율 (10일 1턴 당 %)
@@ -99,6 +100,7 @@ function inspect() {
   const free = S.hired.appraiser
   if (!free) { if (S.cash < INSPECT_COST) return toast('조사비가 부족해요'); S.cash -= INSPECT_COST }
   const est = clamp(c.trueRisk + rand(-0.025, 0.025), 0.01, 0.97)
+  sfx.inspect()
   c.inspected = { pct: Math.round(est * 100), fraudFlag: c.fraud ? Math.random() < 0.7 : Math.random() < 0.04 }
   save(); render()
 }
@@ -109,14 +111,17 @@ function approve() {
   const rate = S.rateSel
   const term = S.termSel
   if (rate > c.maxRate) {
+    sfx.reject()
     addLog(S, `❌ ${c.name}: "이자가 너무 비싸요… 다른 데 가볼게요." (제시 ${rate}% > 감당 가능 ${c.maxRate}%)`, 'r')
     S.queue.shift(); save(); return render()
   }
   if (S.cash < amount) return toast('현금이 부족해요. 은행 탭에서 차입하세요')
   S.cash -= amount
+  sfx.stamp(); setTimeout(() => sfx.coins(5), 160)
   const illegal = rate > LEGAL_RATE
   S.loans.push({ id: c.id, name: c.name, emoji: c.emoji, job: c.job, principal: amount, rate, term, left: term, status: 'active', missed: 0, trueRisk: c.trueRisk, fraud: c.fraud, des: c.des, collateral: c.collateral, illegal, paid: 0 })
   S.stats.totalLoans++
+  if (illegal) { sfx.warn() }
   if (illegal) { S.stats.illegalLoans++; S.heat = clamp(S.heat + 3 + Math.round((rate - LEGAL_RATE) * 0.7), 0, 120) }
   addLog(S, `💴 ${c.name}에게 ${yen(amount)} 대출 (턴당 ${rate}% · ${term}턴${illegal ? ' · ⚠ 위법 이율' : ''})`, illegal ? 'y' : 'g')
   S.queue.shift(); S.amtSel = 0
@@ -125,6 +130,7 @@ function approve() {
 function reject() {
   const c = cur()
   if (!c) return
+  sfx.reject()
   addLog(S, `🚪 ${c.name}의 대출을 거절했습니다.`, '')
   if (c.des > 0.75 && Math.random() < 0.5) { S.rep = clamp(S.rep - 1, 0, 100) }
   S.queue.shift(); save(); render()
@@ -140,19 +146,23 @@ function loanAct(id, act) {
     const hard = act === 'hard'
     if (hard) { if (S.cash < 5000) return toast('비용이 부족해요'); S.cash -= 5000 }
     const base = (hard ? 0.6 : 0.35) * (l.status === 'default' ? 0.5 : 1) + coll
+    sfx.ring()
     if (Math.random() < base) {
+      sfx.coins(3)
       const back = Math.round(l.principal * l.rate / 100) * Math.max(1, l.missed)
       S.cash += back; l.paid += back; S.stats.interest += back
       l.status = 'active'; l.missed = 0
       addLog(S, `📞 ${l.name}: ${hard ? '강하게 독촉해' : '정중히 연락해'} 밀린 이자 ${yen(back)} 회수`, 'g')
       if (hard) { S.rep = clamp(S.rep - 2, 0, 100); S.heat = clamp(S.heat + 3, 0, 120); if (l.des > 0.6 && Math.random() < 0.5) { S.stats.ruined++; addLog(S, `   └ ${l.name}은(는) 생활이 무너졌다고 합니다…`, 'r') } }
     } else {
+      sfx.bad()
       l.missed++
       if (hard) { S.rep = clamp(S.rep - 3, 0, 100); S.heat = clamp(S.heat + 5, 0, 120) }
       if (hard && Math.random() < 0.15) { addLog(S, `💨 ${l.name}이(가) 잠적했습니다. ${yen(l.principal)} 손실`, 'r'); S.stats.losses += l.principal; closing() } else addLog(S, `📞 ${l.name}: 연락이 닿지 않거나 "조금만 더 시간을…" 이라고 합니다.`, 'y')
     }
   } else if (act === 'seize') {
     if (!l.collateral) return
+    sfx.thud()
     const v = Math.round(l.collateral.value * 0.8)
     S.cash += v
     const loss = Math.max(0, l.principal - v)
@@ -162,17 +172,20 @@ function loanAct(id, act) {
     addLog(S, `📦 ${l.name}의 ${l.collateral.name}을(를) 압류해 ${yen(v)} 회수${loss ? ` (손실 ${yen(loss)})` : ''}`, 'y')
     closing()
   } else if (act === 'sell') {
+    sfx.paper(); sfx.coin()
     const v = Math.round(l.principal * rand(0.3, 0.5))
     S.cash += v; S.stats.losses += l.principal - v
     S.rep = clamp(S.rep - 1, 0, 100)
     addLog(S, `📄 ${l.name}의 채권을 ${yen(v)}에 매각 (손실 ${yen(l.principal - v)})`, 'y')
     closing()
   } else if (act === 'forgive') {
+    sfx.chime()
     S.stats.losses += l.principal; S.stats.kind++
     S.rep = clamp(S.rep + 4, 0, 100)
     addLog(S, `🕊️ ${l.name}의 빚 ${yen(l.principal)}을(를) 탕감했습니다. 소문이 좋게 납니다.`, 'g')
     closing()
   } else if (act === 'restructure') {
+    sfx.shake()
     l.rate = Math.max(1, Math.round(l.rate / 2 * 2) / 2)
     l.illegal = l.rate > LEGAL_RATE
     l.left += 3; l.status = 'active'; l.missed = 0; l.trueRisk *= 0.75
@@ -184,13 +197,15 @@ function loanAct(id, act) {
 
 // ---------- 행동: 직원 · 은행 ----------
 const STAFF = { appraiser: { name: '심사원', cost: 30000, desc: '모든 고객의 신용 조사가 무료가 됩니다.' }, collector: { name: '수금 담당', cost: 40000, desc: '독촉 성공률 +20%p.' }, lawyer: { name: '고문 변호사', cost: 50000, desc: '위법 이율의 단속 위험이 크게 줄고 벌금이 절반이 됩니다.' } }
-function toggleStaff(k) { S.hired[k] = !S.hired[k]; addLog(S, `${S.hired[k] ? '🧑‍💼 채용' : '👋 해고'}: ${STAFF[k].name}`, ''); save(); render() }
-function borrow(n) { if (S.bank + n > BANK_LIMIT) return toast('은행 한도를 넘어요'); S.bank += n; S.cash += n; addLog(S, `🏦 은행에서 ${yen(n)} 차입`, ''); save(); render() }
-function repay(n) { n = Math.min(n, S.bank, S.cash); if (n <= 0) return toast('갚을 돈이 없어요'); S.bank -= n; S.cash -= n; addLog(S, `🏦 은행 대출 ${yen(n)} 상환`, ''); save(); render() }
+function toggleStaff(k) { S.hired[k] = !S.hired[k]; S.hired[k] ? sfx.hire() : sfx.fire(); addLog(S, `${S.hired[k] ? '🧑‍💼 채용' : '👋 해고'}: ${STAFF[k].name}`, ''); save(); render() }
+function borrow(n) { if (S.bank + n > BANK_LIMIT) return toast('은행 한도를 넘어요'); S.bank += n; S.cash += n; sfx.coins(4); addLog(S, `🏦 은행에서 ${yen(n)} 차입`, ''); save(); render() }
+function repay(n) { n = Math.min(n, S.bank, S.cash); if (n <= 0) return toast('갚을 돈이 없어요'); S.bank -= n; S.cash -= n; sfx.coin(); addLog(S, `🏦 은행 대출 ${yen(n)} 상환`, ''); save(); render() }
 
 // ---------- 턴 진행 ----------
 function nextTurn() {
   if (S.over) return
+  sfx.turn()
+  const cash0 = S.cash
   addLog(S, `── ${S.turn}턴 마감 ──`, '')
   // 대출 처리
   for (const l of [...S.loans]) {
@@ -230,6 +245,7 @@ function nextTurn() {
     if (Math.random() < 0.5) { S.econ = 1.35; S.econLeft = 5; addLog(S, '📰 불황! 연체 위험이 커집니다 (5턴).', 'r') } else { S.econ = 0.75; S.econLeft = 5; addLog(S, '📰 호황! 연체가 줄어듭니다 (5턴).', 'g') }
   } else randomEvent()
   S.rep = clamp(S.rep + (S.stats.illegalLoans > S.stats.totalLoans * 0.5 ? -0.5 : 0.3), 0, 100)
+  if (S.cash > cash0 + 5000) setTimeout(() => sfx.coins(5), 450)
   // 종료 판정
   const nw = netWorth(S)
   S.turn++
@@ -241,6 +257,7 @@ function nextTurn() {
   save(); render(); showScene()
 }
 function raid() {
+  sfx.siren()
   const fine = Math.round(Math.max(0, S.cash) * (S.hired.lawyer ? 0.15 : 0.3))
   S.cash -= fine; S.heat = 40; S.rep = clamp(S.rep - 15, 0, 100); S.stats.raids++
   for (const l of S.loans) if (l.illegal) { l.rate = LEGAL_RATE; l.illegal = false }
@@ -259,11 +276,13 @@ function randomEvent() {
 }
 function finish(kind) {
   S.over = kind
+  if (kind === 'story' && netWorth(S) >= TARGET) sfx.win(); else if (kind === 'story') sfx.shake(); else sfx.lose()
   save(); render()
 }
 function toast(msg) {
   let t = document.getElementById('toastG')
   if (!t) { t = document.createElement('div'); t.id = 'toastG'; t.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000d;color:#fff;padding:9px 18px;border-radius:99px;z-index:50;transition:opacity .25s;pointer-events:none;font-size:0.95rem;max-width:92vw;text-align:center'; document.body.appendChild(t) }
+  if (/부족|넘어요|갚을/.test(msg)) sfx.warn()
   t.textContent = msg; t.style.opacity = 1; clearTimeout(toast.tm); toast.tm = setTimeout(() => (t.style.opacity = 0), 2600)
 }
 
@@ -285,6 +304,7 @@ function findScene(id) { return EPISODES.find((e) => e.id === id) || MINI.find((
 function startScene(ep, st = S) {
   st.scene = { ep: ep.id, node: ep.start }
   if (!st.seen.includes(ep.id)) st.seen.push(ep.id)
+  sfx.scene()
   addLog(st, `🎬 ${ep.title}`, 'y')
 }
 function startNextScene() {
@@ -324,13 +344,14 @@ function showScene() {
     else document.getElementById('vnHint').textContent = node.end ? '▶ 클릭 / Enter — 이 화를 마무리' : '▶ 클릭 / Enter'
   }
   host.finishText = done
-  typing = setInterval(() => { i += 2; if (i >= text.length) done(); else el.textContent = text.slice(0, i) }, 24)
+  typing = setInterval(() => { i += 2; if (i >= text.length) done(); else { el.textContent = text.slice(0, i); if ((i / 2) % 2 === 0 && text[i] !== ' ') sfx.type() } }, 24)
 }
 function sceneNext() {
   const cn = curNode()
   if (!cn) return
   if (typing) return document.getElementById('vn').finishText()
   if (cn.node.choices) return
+  sfx.page()
   advanceTo(cn.node, null)
 }
 function advanceTo(node, choice) {
@@ -353,7 +374,7 @@ function sceneChoice(k) {
   const cn = curNode()
   if (!cn || typing) return
   const c = cn.node.choices[k]
-  if (c) advanceTo(cn.node, c)
+  if (c) { sfx.choose(); advanceTo(cn.node, c) }
 }
 
 // 키보드: Enter/Space로 대사 넘기기, 선택지는 숫자 키(1~9)
@@ -518,6 +539,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]')
   if (!b) return
   const a = b.dataset.act
+  if (['new', 'cont', 'restart', 'title', 'tab'].includes(a)) sfx.click()
   if (a === 'new') { S = newState(); started = true; save(); render(); showScene() }
   else if (a === 'cont') { S = load() || newState(); started = true; render(); showScene() }
   else if (a === 'restart') { S = newState(); save(); render(); showScene() }
@@ -535,5 +557,18 @@ document.addEventListener('click', (e) => {
   else if (a === 'borrow') borrow(+b.dataset.n)
   else if (a === 'repay') repay(+b.dataset.n)
 })
+// ---------- 배경음악 분위기 ----------
+function updateMusic() {
+  let mood = 'story'
+  if (started && S && !S.over) mood = document.getElementById('vn') ? 'story' : S.heat >= 70 ? 'tense' : 'office'
+  else if (started && S && S.over) mood = S.over === 'story' && netWorth(S) >= TARGET ? 'office' : 'story'
+  setMood(mood)
+}
+const _render = render
+render = function () { _render(); updateMusic() }
+const _showScene = showScene
+showScene = function () { _showScene(); updateMusic() }
+initAudio()
 render()
+window.__loan_audio = _debug
 window.__loan = { get S() { return S }, newState, nextTurn, approve, start: () => { S = newState(); started = true; render() } }
