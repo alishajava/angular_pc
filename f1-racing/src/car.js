@@ -164,7 +164,7 @@ export function aiDrive(c, tr, cars, dt, race) {
   const diff = wrapA(want - c.a)
   c.steerTarget = clamp(diff * 2.6, -1, 1)
   // 속도표 (브레이킹 구간이 미리 반영돼 있다)
-  const sk = c.skill
+  const sk = c.skillEff ?? c.skill
   const vi = Math.floor(c.fidx + 3 + speed / 260) % N
   let vt = Math.min(tr.vprof[vi] * sk, 1100 * sk)
   vt = Math.min(vt, blockSpeed)

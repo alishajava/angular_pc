@@ -12,12 +12,12 @@ const AUTO = params.has('auto') // 테스트용: 플레이어 차도 AI 가 운�
 const TS = Math.max(1, +params.get('ts') || 1) // 테스트용: 시간 배속
 
 // ---------- 설정 / 저장 ----------
-const SETTINGS_KEY = 'f1-racing-settings-v1'
+const SETTINGS_KEY = 'f1-racing-settings-v2' // v2: 기본 난이도를 '쉬움' 으로
 const BEST_KEY = 'f1-racing-best-v1'
 const LAP_CHOICES = [2, 3, 5, 8]
 const DIFF_NAMES = ['쉬움', '보통', '어려움']
-const DIFF_SKILL = [0.86, 0.93, 0.985]
-const settings = { track: 0, laps: 1, diff: 1, team: 0 }
+const DIFF_SKILL = [0.5, 0.7, 0.88] // AI 실력 (1.0 = 사람이 낼 수 있는 한계에 가까움)
+const settings = { track: 0, laps: 1, diff: 0, team: 0 }
 try { Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')) } catch { /* noop */ }
 if (params.has('laps')) settings.laps = clamp(LAP_CHOICES.indexOf(+params.get('laps')), 0, 3)
 function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) } catch { /* noop */ } }
@@ -109,6 +109,8 @@ let touchMode = false
 const keys = {}
 const touch = { left: false, right: false, gas: false, brake: false, boost: false }
 const touchIds = new Map()
+// 마우스/터치로 도로를 눌러 그 방향으로 달리기: 누르고 있는 동안 커서를, 놓으면 마지막 지점을 향해 간다
+const mouse = { held: false, sx: 0, sy: 0, world: null, expire: 0, cur: null }
 
 const GRID_BACK = 64
 const GRID_ROW = 92
@@ -270,17 +272,34 @@ canvas.addEventListener('pointerdown', (e) => {
     if (p.y > 520) startFromSettings()
   } else if (mode === 'race') {
     if (paused) { paused = false; return }
-    if (p.x > W - 70 && p.y < 60) { paused = true; return }
+    if (p.x > W - 62 && p.y > H - 56) { paused = true; return }
     const b = hitBtn(p)
-    if (b && touchMode) { touchIds.set(e.pointerId, b); touch[b] = true; canvas.setPointerCapture(e.pointerId) }
+    if (b && touchMode) { touchIds.set(e.pointerId, b); touch[b] = true; canvas.setPointerCapture(e.pointerId) } else if (race.player && race.go) {
+      mouse.held = true
+      mouse.sx = p.x
+      mouse.sy = p.y
+      mouse.pid = e.pointerId
+      canvas.setPointerCapture(e.pointerId)
+    }
   }
 })
 function releasePointer(e) {
   const b = touchIds.get(e.pointerId)
   if (b) { touch[b] = false; touchIds.delete(e.pointerId) }
 }
-canvas.addEventListener('pointermove', (e) => { if (mode === 'draw') editorMove(toCanvas(e)) })
-canvas.addEventListener('pointerup', (e) => { if (mode === 'draw') editorUp(toCanvas(e)); releasePointer(e) })
+canvas.addEventListener('pointermove', (e) => {
+  if (mode === 'draw') editorMove(toCanvas(e))
+  else if (mouse.held && e.pointerId === mouse.pid) { const p = toCanvas(e); mouse.sx = p.x; mouse.sy = p.y }
+})
+canvas.addEventListener('pointerup', (e) => {
+  if (mode === 'draw') editorUp(toCanvas(e))
+  if (mouse.held && e.pointerId === mouse.pid) {
+    mouse.held = false
+    mouse.world = mouse.cur // 놓은 자리를 잠깐 더 향해 달린다
+    mouse.expire = race ? race.t + 4 : 0
+  }
+  releasePointer(e)
+})
 canvas.addEventListener('pointercancel', releasePointer)
 
 // ---------- 코스 그리기 ----------
@@ -361,14 +380,41 @@ function recover(c) {
 }
 
 // ---------- 시뮬레이션 ----------
-function playerControl(c, dt) {
+// 화면 좌표 → 월드 좌표 (그릴 때의 변환의 역)
+function screenToWorld(sx, sy) {
+  const x = (sx - W / 2) / cam.z
+  const y = (sy - H * 0.62) / cam.z
+  const a = Math.PI / 2 + cam.a
+  return { x: cam.x + x * Math.cos(a) - y * Math.sin(a), y: cam.y + x * Math.sin(a) + y * Math.cos(a) }
+}
+
+function playerControl(c) {
   const L = keys.ArrowLeft || keys.KeyA || touch.left
   const R = keys.ArrowRight || keys.KeyD || touch.right
-  c.thr = keys.ArrowUp || keys.KeyW || touch.gas ? 1 : 0
-  c.brk = keys.ArrowDown || keys.KeyS || touch.brake ? 1 : 0
+  let thr = keys.ArrowUp || keys.KeyW || touch.gas ? 1 : 0
+  let brk = keys.ArrowDown || keys.KeyS || touch.brake ? 1 : 0
+  let steer = (R ? 1 : 0) - (L ? 1 : 0)
   c.boosting = !!(keys.Space || keys.ShiftLeft || keys.ShiftRight || touch.boost)
-  c.steerTarget = (R ? 1 : 0) - (L ? 1 : 0)
-  void dt
+  // 마우스/터치로 도로를 누르면 그 방향으로: 방향키로 조향하면 마우스는 잠시 쉰다
+  let target = null
+  if (steer !== 0) mouse.world = null
+  else if (mouse.held) target = screenToWorld(mouse.sx, mouse.sy)
+  else if (mouse.world && race.t < mouse.expire && Math.hypot(mouse.world.x - c.x, mouse.world.y - c.y) > 170) target = mouse.world
+  else mouse.world = null
+  mouse.cur = target
+  if (target) {
+    const diff = wrapA(Math.atan2(target.y - c.y, target.x - c.x) - c.a)
+    steer = clamp(diff * 2.4, -1, 1)
+    if (!brk) {
+      thr = 1
+      // 급하게 꺾어야 하면 알아서 속도를 줄여 준다
+      const sp = Math.hypot(c.vx, c.vy)
+      if (Math.abs(diff) > 0.8 && sp > 380) { thr = 0; brk = 0.55 }
+    }
+  }
+  c.thr = thr
+  c.brk = brk
+  c.steerTarget = steer
 }
 
 function simulate(dt) {
@@ -386,9 +432,18 @@ function simulate(dt) {
     c.bump = 0
     const ai = !c.isPlayer || AUTO || c.finished
     if (ai) {
-      if (race.go && race.t >= t0 + c.react) aiDrive(c, tr, cars, dt, race)
+      if (race.go && race.t >= t0 + c.react) {
+        // 초보자 배려: 쉬움/보통에서는 멀리 앞서가는 AI 가 조금 느려져 따라잡을 수 있다
+        const pl = race.player
+        c.skillEff = c.skill
+        if (pl && !AUTO && settings.diff < 2) {
+          const gap = (c.prog - pl.prog) * tr.spacing
+          if (gap > 0) c.skillEff = c.skill * (1 - clamp(gap / (settings.diff === 0 ? 5000 : 9000), 0, settings.diff === 0 ? 0.28 : 0.15))
+        }
+        aiDrive(c, tr, cars, dt, race)
+      }
       else { c.thr = 0; c.brk = 0; c.steerTarget = 0 }
-    } else if (race.go) playerControl(c, dt)
+    } else if (race.go) playerControl(c)
     else { c.thr = 0; c.brk = 0; c.steerTarget = 0 }
     // 조향은 부드럽게 따라가게
     c.steer += (c.steerTarget - c.steer) * Math.min(1, dt * (ai ? 14 : 9))
@@ -578,6 +633,19 @@ function drawWorld() {
     ctx.setLineDash([])
   }
   drawPads(tr)
+  if (mouse.cur && race.player) {
+    const q = mouse.cur
+    const pulse = 0.5 + 0.5 * Math.sin(race.t * 9)
+    ctx.strokeStyle = `rgba(255,225,74,${0.55 + 0.4 * pulse})`
+    ctx.lineWidth = 7
+    ctx.beginPath(); ctx.arc(q.x, q.y, 34 + pulse * 10, 0, 6.3); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(q.x - 52, q.y); ctx.lineTo(q.x + 52, q.y); ctx.moveTo(q.x, q.y - 52); ctx.lineTo(q.x, q.y + 52); ctx.stroke()
+    ctx.setLineDash([22, 22])
+    ctx.strokeStyle = 'rgba(255,225,74,0.35)'
+    ctx.lineWidth = 5
+    ctx.beginPath(); ctx.moveTo(race.player.x, race.player.y); ctx.lineTo(q.x, q.y); ctx.stroke()
+    ctx.setLineDash([])
+  }
   drawStartArea(tr)
   // 입자
   for (const q of particles) {
