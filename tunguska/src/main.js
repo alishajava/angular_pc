@@ -1,4 +1,5 @@
 import { sfx, unlockSfx, toggleMute } from './sfx.js'
+import { makeExtraScenes } from './extra.js'
 
 const canvas = document.getElementById('scene')
 const ctx = canvas.getContext('2d')
@@ -14,10 +15,26 @@ const ITEMS = {
     examine: '"...충돌 당일 기록된 마지막 두 자리 숫자는 08." 나머지는 번져서 읽을 수 없다.',
   },
   card: { name: '전자 출입카드', color: '#4da6ff', examine: '엘리베이터용 출입카드로 보인다.' },
+  battery: { name: '배터리 팩', color: '#7ac86a', examine: '낡았지만 아직 전기가 남아 있는 배터리 팩. 무전기에 쓸 수 있을 것 같다.' },
+  tape: { name: '녹음 테이프', color: '#d8a850', examine: '손글씨 라벨: "마지막 녹음 — 볼코프". 재생할 수 있는 기기가 필요하다.' },
+  slide: { name: '유리 슬라이드', color: '#a8d8e8', examine: '1908.06.30 — 발신 기록. 영사기에 넣어 볼 수 있을 것 같다.' },
+  fuse: { name: '대형 퓨즈', color: '#e8c050', examine: '배전반에서 꺼낸 퓨즈. 엘리베이터 전원용인 듯하다.' },
 }
 
+// 읽을 수 있는 기록들 (모두 읽어야 진짜 결말에 닿는다)
+const LOGS = {
+  diary: { title: '볼코프의 일기', text: '"1962. 11. 3. 기지 건설 3개월째. 모스크바는 이곳을 \'기상 관측소\'라고만 부른다. 하지만 우리가 땅 밑에서 만든 건 관측기가 아니다. 시베리아의 숲에서 우리는 이상한 금속 조각을 찾았다. 그 조각은 매일 밤 같은 신호를 보낸다 — 아직 일어나지 않은 시간에서, 우리 쪽을 향해."' },
+  calendar: { title: '달력', text: '6월 30일에 빨간 동그라미. 아래에 작은 글씨 메모: "이날만 신호가 끊긴다. 신호가 끊기는 날 = 신호를 받은 날?" 볼코프의 필체다. (6월 30일 → 0630)' },
+  tape: { title: '볼코프의 마지막 녹음', text: '"내가 이걸 녹음하는 이유는 하나다. 장치를 켜는 순간, 1908년의 하늘이 열렸다. 그 불덩이는 운석이 아니라 신호를 받기 위해 열린 문이었다. 누군가 이 기지를 찾아온다면… 장치를 켜기 전에 반드시 모든 기록을 읽어라. 모든 선택은 이미 한 번 이루어졌다."' },
+  radio: { title: '무전기 수신 기록', text: '잡음 사이로 목소리가 들린다. "…여기는 퉁구스카 지하 기지. 신호를 해독했다. 발신지는… 우리 자신이다. 반복한다. 신호는 아직 오지 않은 미래의 누군가가 보낸 것이다. 발신자는 서명을 남겼다. 단 한 글자 — \'A\'."' },
+  map: { title: '1908년 지도', text: '붉은 원: 1908년 6월 30일 오전 7시 14분, 퉁구스카 상공 폭발. 볼코프의 메모: "2,000㎢의 숲이 쓰러졌지만 사망자 기록은 없다. 이건 사고가 아니라 신호를 받을 때 생긴 충격이다."' },
+  slides: { title: '발신 기록 슬라이드', text: '스크린에 선 하나가 미래에서 과거로 향한다. 하단 서명: "A." — 영사기 렌즈 사이로 그 서명 아래의 글씨가 보인다. "다음에 이걸 보는 건 너야."' },
+  order: { title: '기지 폐쇄 명령서', text: '"1963. 2. 11. 모든 연구 기록을 소각하고 기지를 폐쇄할 것." 하단에 볼코프의 손글씨: "명령을 어기고 기록을 숨긴다. 언젠가 누군가는 알아야 하니까."' },
+}
+const LOG_KEYS = Object.keys(LOGS)
+
 const ENDING_TEXT =
-  '장치가 가늘게 진동하며 빛을 뿜어낸다.\n\n중앙 모니터에 글자가 떠오른다 — 1908년의 "사고"는 사고가 아니라, 처음부터 계획된 통신 시도였다는 기록.\n\n그리고 마지막 줄: "만약 이 메시지를 읽고 있다면, 당신은 이미 한 번 이걸 발견했었다. - 미래의 당신으로부터."\n\n알렉스는 한참을 그 자리에 서 있었다.\n\n— 퉁구스카의 비밀, 끝 —'
+  '장치가 가늘게 진동하며 빛을 뿜어낸다.\n\n중앙 모니터에 글자가 떠오른다 — 1908년의 "사고"는 사고가 아니라, 처음부터 계획된 통신 시도였다는 기록.\n\n그리고 마지막 줄: "만약 이 메시지를 읽고 있다면, 당신은 이미 한 번 이걸 발견했었다. - 미래의 당신으로부터."\n\n슬라이드의 서명 "A." — 알렉스는 그것이 자기 이름의 첫 글자임을 깨닫는다.\n\n화면 구석에서 타이머가 줄어든다. 신호 송신까지 00:00:10.\n알렉스는 한참을 서 있다가, 조용히 전송 버튼을 눌렀다.\n시간의 반대편에서 누군가가 이 신호를 받으리란 걸 알기에.\n\n— 퉁구스카의 비밀: 순환 —'
 
 const SCENES = {
   entrance: {
@@ -31,12 +48,47 @@ const SCENES = {
   },
   lobby: {
     title: '낡은 로비',
-    draw: drawLobbyBg,
+    draw: () => { drawLobbyBg(); EXTRA().drawLobbyDoor() },
     hotspots: [
+      { id: 'dormdoor', x: 560, y: 300, w: 92, h: 172 },
       { id: 'desk', x: 330, y: 380, w: 200, h: 110 },
       { id: 'photo', x: 616, y: 136, w: 118, h: 92 },
       { id: 'safe', x: 100, y: 230, w: 120, h: 160 },
       { id: 'elevator', x: 760, y: 150, w: 160, h: 360 },
+    ],
+  },
+  dorm: {
+    title: '연구원 숙소',
+    draw: () => EXTRA().drawDorm(state),
+    hotspots: [
+      { id: 'bed', x: 60, y: 270, w: 240, h: 200 },
+      { id: 'calendar', x: 360, y: 110, w: 120, h: 140 },
+      { id: 'locker', x: 700, y: 200, w: 130, h: 270 },
+      { id: 'toLobby', x: 330, y: 300, w: 92, h: 170 },
+      { id: 'toRadio', x: 560, y: 300, w: 92, h: 170 },
+    ],
+  },
+  radio: {
+    title: '무전실',
+    draw: () => EXTRA().drawRadio(state),
+    hotspots: [
+      { id: 'panel', x: 140, y: 230, w: 130, h: 150 },
+      { id: 'radio', x: 330, y: 220, w: 300, h: 200 },
+      { id: 'recorder', x: 660, y: 330, w: 130, h: 90 },
+      { id: 'map', x: 660, y: 100, w: 190, h: 170 },
+      { id: 'toDorm', x: 850, y: 290, w: 88, h: 180 },
+      { id: 'toArchive', x: 14, y: 290, w: 88, h: 180 },
+    ],
+  },
+  archive: {
+    title: '기록 보관실',
+    draw: () => EXTRA().drawArchive(state),
+    hotspots: [
+      { id: 'shelf', x: 40, y: 120, w: 270, h: 350 },
+      { id: 'screen', x: 340, y: 80, w: 270, h: 170 },
+      { id: 'projector', x: 390, y: 262, w: 120, h: 40 },
+      { id: 'cabinet', x: 700, y: 150, w: 190, h: 320 },
+      { id: 'toRadio', x: 590, y: 330, w: 80, h: 140 },
     ],
   },
   lab: {
@@ -45,6 +97,9 @@ const SCENES = {
     hotspots: [{ id: 'device', x: 370, y: 190, w: 220, h: 240 }],
   },
 }
+
+let _extra = null
+const EXTRA = () => (_extra ||= makeExtraScenes({ ctx, W, H, T, hash, rr, skyGradient }))
 
 function makeInitialState() {
   return {
@@ -60,7 +115,16 @@ function makeInitialState() {
       clue2Found: false,
       safeOpened: false,
       elevatorPowered: false,
+      lockerOpened: false,
+      radioOn: false,
+      tapePlayed: false,
+      panelOpened: false,
+      slideShown: false,
+      shelfTaken: false,
+      fuseUsed: false,
     },
+    logs: [],
+    endingText: '',
     message: '눈보라 속, 버려진 소련 연구 기지의 입구에 도착했다.',
     started: false,
     completed: false,
@@ -86,7 +150,7 @@ function saveGame() {
   try {
     if (state.completed) return localStorage.removeItem(SAVE_KEY)
     const scene = fade.target || state.scene
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ scene, inventory: state.inventory, flags: state.flags, message: state.message }))
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ scene, inventory: state.inventory, flags: state.flags, logs: state.logs, message: state.message }))
   } catch { /* 저장 공간 없음 */ }
 }
 function clearSave() {
@@ -95,7 +159,7 @@ function clearSave() {
 function continueGame() {
   const d = readSave()
   if (!d) return false
-  state = { ...makeInitialState(), scene: d.scene, inventory: d.inventory, flags: { ...makeInitialState().flags, ...d.flags }, message: d.message || '', started: true }
+  state = { ...makeInitialState(), scene: d.scene, inventory: d.inventory, flags: { ...makeInitialState().flags, ...d.flags }, logs: d.logs || [], message: d.message || '', started: true }
   fade.t = 1
   fade.target = null
   syncUI()
@@ -194,19 +258,178 @@ const HOTSPOT_HANDLERS = {
       return
     }
     if (state.activeItem === 'card') {
+      if (!state.flags.fuseUsed) {
+        setMessage('카드를 인식기에 대자 패널에 빨간 불이 깜빡인다. "전원 이상: 퓨즈 없음". 어딘가에서 대형 퓨즈를 구해야 한다.')
+        state.flags.cardReady = true
+        return
+      }
       state.flags.elevatorPowered = true
       clearActiveItem()
       setMessage('카드를 인식기에 대자 엘리베이터에 불이 들어온다. 아래로 내려간다.')
       goToScene('lab')
+    } else if (state.activeItem === 'fuse') {
+      state.flags.fuseUsed = true
+      clearActiveItem()
+      setMessage(state.flags.cardReady ? '퓨즈를 끼우자 패널의 빨간 불이 초록으로 바뀐다. 이제 카드를 인식시키면 될 것 같다.' : '엘리베이터 배전함에 퓨즈를 끼웠다. 이제 카드만 있으면 될 것 같다.')
     } else {
-      setMessage('고장 난 엘리베이터. 카드 인식기가 달려 있다.')
+      setMessage('고장 난 엘리베이터. 카드 인식기가 달려 있고, 옆 배전함에는 퓨즈가 빠져 있다.')
     }
   },
-  'lab:device': () => {
-    state.completed = true
-    setMessage(ENDING_TEXT)
+  'lab:device': () => openEndingChoice(),
+
+  // ---- 새 구역: 숙소 ----
+  'lobby:dormdoor': () => {
+    setMessage('로비 옆 문을 열자 낡은 연구원 숙소가 나타난다. 이불 속에 먼지와 냉기가 가득하다.')
+    goToScene('dorm')
   },
+  'dorm:toLobby': () => goToScene('lobby'),
+  'dorm:toRadio': () => {
+    setMessage('복도 끝 문을 열자 무전실이다. 낡은 장비들이 어둠 속에서 웅크리고 있다.')
+    goToScene('radio')
+  },
+  'dorm:bed': () => readLog('diary'),
+  'dorm:calendar': () => readLog('calendar'),
+  'dorm:locker': () => {
+    if (state.flags.lockerOpened) {
+      setMessage('이미 열어 본 사물함이다. 더 남은 건 없다.')
+      return
+    }
+    if (!state.logs.includes('calendar')) {
+      setMessage('숫자 자물쇠가 걸린 사물함이다. 4자리 번호가 필요하다. 이 방 어딘가에 단서가 있을지도 모른다.')
+      return
+    }
+    openCodeModal('0630', () => {
+      state.flags.lockerOpened = true
+      addItem('battery')
+      addItem('tape')
+      setMessage('사물함이 열렸다! 낡은 배터리 팩과 "마지막 녹음"이라고 적힌 녹음 테이프를 찾았다.')
+    })
+  },
+
+  // ---- 새 구역: 무전실 ----
+  'radio:toDorm': () => goToScene('dorm'),
+  'radio:toArchive': () => {
+    setMessage('좁은 통로를 지나 기록 보관실로 들어선다. 서류 냄새와 곰팡이 냄새가 코를 찌른다.')
+    goToScene('archive')
+  },
+  'radio:radio': () => {
+    if (state.flags.radioOn) {
+      readLog('radio')
+      return
+    }
+    if (state.activeItem === 'battery') {
+      state.flags.radioOn = true
+      clearActiveItem()
+      setMessage('배터리를 연결하자 무전기가 응응 소리를 내며 살아난다. 초록 파형 사이로 목소리가 들린다…')
+      readLog('radio')
+    } else {
+      setMessage('먼지 쌓인 대형 무전기. 전원이 들어오지 않는다. 배터리가 필요해 보인다.')
+    }
+  },
+  'radio:recorder': () => {
+    if (state.flags.tapePlayed) {
+      readLog('tape')
+      return
+    }
+    if (state.activeItem === 'tape') {
+      state.flags.tapePlayed = true
+      clearActiveItem()
+      readLog('tape')
+    } else {
+      setMessage('릴 방식 녹음기. 테이프가 없다.')
+    }
+  },
+  'radio:map': () => readLog('map'),
+  'radio:panel': () => {
+    if (state.flags.panelOpened) {
+      setMessage('덮개가 열린 배전반. 더 가져갈 건 없다.')
+      return
+    }
+    if (state.activeItem === 'pipe') {
+      state.flags.panelOpened = true
+      clearActiveItem()
+      addItem('fuse')
+      setMessage('파이프를 지렛대 삼아 배전반 덮개를 비틀어 열었다. 먼지 쌓인 대형 퓨즈를 발견했다.')
+    } else {
+      setMessage('나사가 녹슨 배전반 덮개. 맨손으로는 열 수 없다. 뭔가로 비집어야 할 것 같다.')
+    }
+  },
+
+  // ---- 새 구역: 기록 보관실 ----
+  'archive:toRadio': () => goToScene('radio'),
+  'archive:shelf': () => {
+    if (state.flags.shelfTaken) {
+      setMessage('먼지 쌓인 책장. 이미 살펴본 곳이다.')
+      return
+    }
+    state.flags.shelfTaken = true
+    addItem('slide')
+    setMessage('빼곡한 파일 사이에서 유리 슬라이드 한 장을 발견했다. 라벨: "1908.06.30 — 발신 기록".')
+  },
+  'archive:projector': () => {
+    if (state.flags.slideShown) {
+      readLog('slides')
+      return
+    }
+    if (state.activeItem === 'slide') {
+      state.flags.slideShown = true
+      clearActiveItem()
+      readLog('slides')
+    } else {
+      setMessage('낡은 환등기. 슬라이드를 끼우면 작동할 것 같다.')
+    }
+  },
+  'archive:screen': () => {
+    if (state.flags.slideShown) readLog('slides')
+    else setMessage('하얀 스크린. 영사기를 켜면 뭔가 비칠 것 같다.')
+  },
+  'archive:cabinet': () => readLog('order'),
 }
+
+function readLog(id) {
+  const l = LOGS[id]
+  const isNew = !state.logs.includes(id)
+  if (isNew) state.logs.push(id)
+  setMessage(`📖 ${l.title} — ${l.text}${isNew ? `\n(기록 ${state.logs.length}/${LOG_KEYS.length})` : ''}`)
+  if (isNew) sfx.good()
+  syncUI()
+}
+
+// ---- 마지막 선택 ----
+function openEndingChoice() {
+  document.getElementById('ending-modal').classList.remove('hidden')
+  const n = state.logs.length
+  document.getElementById('ending-hint').textContent = n >= LOG_KEYS.length ? '모든 기록을 읽었다. 이제 선택할 수 있다.' : `읽은 기록 ${n}/${LOG_KEYS.length} — 아직 모든 진실을 알지 못한다.`
+}
+function chooseEnding(kind) {
+  document.getElementById('ending-modal').classList.add('hidden')
+  const all = state.logs.length >= LOG_KEYS.length
+  const E = {
+    run: all ? ENDING_TEXT : '장치가 진동하며 눈부신 빛을 뿜는다. 알렉스는 아무것도 이해하지 못한 채 빛에 삼켜진다.\n\n기록은 모두 지워졌고, 그곳에는 눈 덮인 폐허만 남았다.\n\n(힌트: 숙소, 무전실, 기록실의 기록을 모두 읽으면 진짜 결말을 볼 수 있어요.)\n\n— 퉁구스카의 비밀, 미완성 —',
+    stop: '알렉스는 장치의 전원 케이블을 뽑는다. 진동이 멈추고 조명이 하나씩 꺼진다.\n\n1908년의 하늘은 열리지 않았고, 볼코프의 기록은 세상에 나오지 않았다.\n\n그러나 몇 주 뒤부터 알렉스는 매일 같은 꿈을 꾼다. 서명 "A."가 적힌 편지를 쓰는 꿈이다.\n\n— 퉁구스카의 비밀: 닫힌 문 —',
+    leave: '알렉스는 모든 기록을 챙겨 기지를 떠난다. 눈보라 속에서 뒤를 돌아보지 않았다.\n\n몇 달 뒤 출간된 책은 거의 팔리지 않았고, 아무도 믿지 않았다.\n\n하지만 책 마지막 장의 편집자 주석에는 누가 적었는지 알 수 없는 문장이 있다. "당신은 이미 이걸 읽었다. — A."\n\n— 퉁구스카의 비밀: 남겨진 기록 —',
+  }
+  state.endingText = E[kind]
+  state.completed = true
+  setMessage(E[kind].split('\n')[0])
+  sfx.fanfare()
+  syncUI()
+}
+document.getElementById('end-run').onclick = () => chooseEnding('run')
+document.getElementById('end-stop').onclick = () => chooseEnding('stop')
+document.getElementById('end-leave').onclick = () => chooseEnding('leave')
+document.getElementById('end-cancel').onclick = () => document.getElementById('ending-modal').classList.add('hidden')
+
+// ---- 기록 일지 (읽은 기록 다시 보기) ----
+function openJournal() {
+  const el = document.getElementById('journal-list')
+  el.innerHTML = state.logs.length
+    ? state.logs.map((id) => `<div class="log"><b>${LOGS[id].title}</b><p>${LOGS[id].text}</p></div>`).join('')
+    : '<p style="opacity:.7">아직 읽은 기록이 없어요. 사물을 조사해 보세요.</p>'
+  document.getElementById('journal-modal').classList.remove('hidden')
+}
+document.getElementById('journal-btn').onclick = () => openJournal()
+document.getElementById('journal-close').onclick = () => document.getElementById('journal-modal').classList.add('hidden')
 
 function handleHotspotClick(id) {
   const key = `${state.scene}:${id}`
@@ -216,7 +439,7 @@ function handleHotspotClick(id) {
   if (state.completed && !before.done) sfx.fanfare()
   else if (state.inventory.length > before.inv) sfx.pickup()
   else if (fade.target !== before.scene) sfx.door()
-  else if (/필요|걸려|부족|뻑뻑|고장/.test(state.message)) sfx.bad()
+  else if (/필요|걸려|부족|뻑뻑|고장|없다|없어|열 수 없다|이상/.test(state.message)) sfx.bad()
   else sfx.click()
   syncUI()
   saveGame()
@@ -294,7 +517,11 @@ function syncUI() {
 
 // --- Code-entry modal ---
 let codeInput = ''
-function openCodeModal() {
+let codeTarget = '1908'
+let codeSuccess = null
+function openCodeModal(target = '1908', onSuccess = null) {
+  codeTarget = target
+  codeSuccess = onSuccess
   codeInput = ''
   updateCodeDisplay()
   document.getElementById('modal').classList.remove('hidden')
@@ -312,10 +539,13 @@ function onDigit(d) {
   updateCodeDisplay()
 }
 function onConfirmCode() {
-  if (codeInput === '1908') {
-    state.flags.safeOpened = true
-    addItem('card')
-    setMessage('금고가 열렸다! 안에서 전자 출입카드를 발견했다.')
+  if (codeInput === codeTarget) {
+    if (codeSuccess) codeSuccess()
+    else {
+      state.flags.safeOpened = true
+      addItem('card')
+      setMessage('금고가 열렸다! 안에서 전자 출입카드를 발견했다.')
+    }
     sfx.good()
     closeCodeModal()
   } else {
@@ -368,6 +598,23 @@ const HOTSPOT_LABEL = {
   'lobby:safe': '금고',
   'lobby:elevator': '엘리베이터',
   'lab:device': '정체불명의 장치',
+  'lobby:dormdoor': '숙소 문',
+  'dorm:bed': '침대 (일기)',
+  'dorm:calendar': '달력',
+  'dorm:locker': '사물함',
+  'dorm:toLobby': '로비로',
+  'dorm:toRadio': '무전실로',
+  'radio:panel': '배전반',
+  'radio:radio': '무전기',
+  'radio:recorder': '녹음기',
+  'radio:map': '벽 지도',
+  'radio:toDorm': '숙소로',
+  'radio:toArchive': '기록실로',
+  'archive:shelf': '책장',
+  'archive:screen': '스크린',
+  'archive:projector': '환등기',
+  'archive:cabinet': '문서 캐비닛',
+  'archive:toRadio': '무전실로',
 }
 const hash = (a, b = 0, k = 0) => {
   const x = Math.sin(a * 127.1 + b * 311.7 + k * 74.7) * 43758.5453
@@ -1089,7 +1336,7 @@ function drawCompletedOverlay() {
   ctx.fillStyle = '#e8fff8'
   ctx.textAlign = 'center'
   ctx.font = 'bold 16px sans-serif'
-  const lines = ENDING_TEXT.split('\n')
+  const lines = (state.endingText || ENDING_TEXT).split('\n')
   let y = 110
   for (const line of lines) {
     ctx.fillText(line, W / 2, y)

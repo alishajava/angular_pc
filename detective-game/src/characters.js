@@ -18,6 +18,7 @@ export const CAST = {
   choi: { name: '최도윤 사장', role: '피해자', pitch: 820, color: '#d9c7a0' },
   minji: { name: '이민지', role: '편의점 점원', pitch: 1850, color: '#7fe0b0' },
   suhan: { name: '김수한', role: '목격자', pitch: 1180, color: '#ff9a9a' },
+  oh: { name: '오만석', role: '야간 경비원', pitch: 700, color: '#9ac0d8' },
 }
 
 // ------------------------------------------------------------ helpers ----
@@ -896,7 +897,75 @@ function suhan(ctx, t, o) {
   }
 }
 
-const DRAWERS = { seojin, hana, park, choi, minji, suhan }
+
+// 야간 경비원 오만석: 남색 제복 + 모자, 희끗한 콧수염
+function oh(ctx, t, o) {
+  const pose = o.pose || 'idle'
+  const mood = o.mood || 'neutral'
+  legs(ctx, { pants: '#26303f', shoe: '#14131a', spread: 11, w: 16 })
+  poly(ctx, [[-31, -102], [31, -102], [37, -50], [-37, -50]])
+  ctx.fillStyle = lg(ctx, 0, -102, 0, -50, '#3a5272', '#26364f')
+  ctx.fill()
+  outline(ctx)
+  // 어깨 견장 · 가슴 명찰 · 허리 벨트
+  for (const s of [-1, 1]) {
+    ctx.fillStyle = '#c9a85c'
+    ctx.fillRect(s * 22 - 6, -104, 12, 5)
+    outline(ctx, 1.2)
+  }
+  ctx.fillStyle = '#e8e0c8'
+  ctx.fillRect(8, -86, 16, 8)
+  ctx.fillStyle = '#1b1b24'
+  ctx.fillRect(10, -83, 12, 1.6)
+  ctx.fillStyle = '#16151c'
+  ctx.fillRect(-37, -58, 74, 8)
+  ctx.fillStyle = '#c9a85c'
+  ctx.fillRect(-5, -58, 10, 8)
+  poly(ctx, [[-9, -102], [9, -102], [0, -84]])
+  ctx.fillStyle = '#f0eee6'
+  ctx.fill()
+  outline(ctx, 1.4)
+  neck(ctx, '#d9a87c', '#bd8c62')
+  arms(ctx, pose, { sx: 34, sleeve: '#334a68', hand: '#d9a87c', w: 14, t })
+  head(ctx, '#e0b088', '#c4946a')
+  face(ctx, t, { mood, eye: '#2e2420', brow: '#8a8a90', tired: true, cheek: 0.18, phase: 2.7, lip: '#a0584c' })
+  // 콧수염
+  ctx.fillStyle = '#8c8c92'
+  ctx.beginPath()
+  ctx.ellipse(-8, HEAD_Y + 17, 9, 3.6, 0.2, 0, Math.PI * 2)
+  ctx.ellipse(8, HEAD_Y + 17, 9, 3.6, -0.2, 0, Math.PI * 2)
+  ctx.fill()
+  // 제복 모자
+  ctx.beginPath()
+  ctx.moveTo(-32, HEAD_Y - 10)
+  ctx.quadraticCurveTo(-30, HEAD_Y - 42, 0, HEAD_Y - 44)
+  ctx.quadraticCurveTo(30, HEAD_Y - 42, 32, HEAD_Y - 10)
+  ctx.closePath()
+  ctx.fillStyle = lg(ctx, 0, HEAD_Y - 44, 0, HEAD_Y - 10, '#3a5272', '#26364f')
+  ctx.fill()
+  outline(ctx, 2.2)
+  ctx.beginPath()
+  ctx.roundRect(-34, HEAD_Y - 14, 68, 7, 3)
+  ctx.fillStyle = '#16151c'
+  ctx.fill()
+  ctx.beginPath()
+  ctx.arc(0, HEAD_Y - 28, 5, 0, Math.PI * 2)
+  ctx.fillStyle = '#c9a85c'
+  ctx.fill()
+  outline(ctx, 1.2)
+  if (mood === 'nervous' || mood === 'shocked') {
+    const w = Math.sin(t * 5.5) * 1.5
+    ctx.beginPath()
+    ctx.moveTo(34, HEAD_Y - 6 + w)
+    ctx.quadraticCurveTo(41, HEAD_Y + 4 + w, 34, HEAD_Y + 12 + w)
+    ctx.quadraticCurveTo(27, HEAD_Y + 4 + w, 34, HEAD_Y - 6 + w)
+    ctx.fillStyle = '#8fd0ff'
+    ctx.fill()
+    outline(ctx, 1.4)
+  }
+}
+
+const DRAWERS = { seojin, hana, park, choi, minji, suhan, oh }
 
 // ---------------------------------------------------------------- public ----
 

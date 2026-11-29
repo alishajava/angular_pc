@@ -1,7 +1,9 @@
 import { sfx, unlockSfx, toggleMute } from './sfx.js'
+import { EXTRA_STAGES, COMMON_EVENTS, CLUB_EPILOGUE } from './story2.js'
 
-const MAX_DAYS = 6
-const GOOD_ENDING_THRESHOLD = 7
+const MAX_DAYS = 16
+const GOOD_ENDING_THRESHOLD = 12
+const CLUB_MAX = 15
 
 // --- Portrait art -----------------------------------------------------
 // All four are AI-generated, cropped from a single group shot.
@@ -99,6 +101,7 @@ function updateField(dt) {
   const hit = nearbyOccupiedSpot()
   if (hit) {
     state.activeCharId = hit.charId
+    state.beat = 1
     state.screen = 'scene'
     sfx.pickup()
     render()
@@ -198,6 +201,9 @@ function drawField(ctx) {
   ctx.fillStyle = '#fff'
   ctx.font = 'bold 13px sans-serif'
   ctx.fillText(`Day ${state.day} / ${MAX_DAYS}`, 12, 22)
+  ctx.font = 'bold 12px sans-serif'
+  ctx.fillStyle = '#ffd76a'
+  ctx.fillText(`동아리 존속 ${'★'.repeat(Math.round((state.club / CLUB_MAX) * 5))}${'☆'.repeat(5 - Math.round((state.club / CLUB_MAX) * 5))}`, 130, 22)
   ctx.textAlign = 'right'
   ctx.font = '11px sans-serif'
   ctx.fillStyle = 'rgba(255,255,255,0.75)'
@@ -228,6 +234,7 @@ function setupFieldCanvas() {
       if (!charId) continue
       if (Math.hypot(mx - spot.x, my - spot.y) < SPRITE_R + 8) {
         state.activeCharId = charId
+        state.beat = 1
         state.screen = 'scene'
         sfx.pickup()
         render()
@@ -381,6 +388,15 @@ const BACKGROUNDS = {
     </svg>`,
   },
 }
+
+Object.assign(BACKGROUNDS, {
+  square: { gradient: 'linear-gradient(180deg, #9ad0f0 0%, #e8f0d0 100%)', decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none"><circle cx="240" cy="36" r="22" fill="#fff6c0" opacity="0.9"/>${Array.from({ length: 8 }, (_, i) => `<circle cx="${20 + i * 38}" cy="${110 + (i % 3) * 8}" r="${16 + (i % 2) * 6}" fill="#f6c0d0" opacity="0.8"/>`).join('')}</svg>` },
+  darkroom: { gradient: 'linear-gradient(160deg, #3a0f10 0%, #1a0708 80%)', decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none"><circle cx="150" cy="30" r="60" fill="#ff3030" opacity="0.12"/><rect x="20" y="40" width="40" height="2" fill="#ff8080" opacity="0.5"/><rect x="230" y="60" width="40" height="2" fill="#ff8080" opacity="0.5"/></svg>` },
+  convenience: { gradient: 'linear-gradient(180deg, #14213a 0%, #2a3d5a 100%)', decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none"><rect x="30" y="50" width="240" height="90" fill="#eaf4f0" opacity="0.9"/><rect x="30" y="50" width="240" height="14" fill="#2a8a5a"/><rect x="50" y="80" width="60" height="40" fill="#b8d8e8"/><rect x="190" y="80" width="60" height="40" fill="#b8d8e8"/></svg>` },
+  busking: { gradient: 'linear-gradient(180deg, #0a0f1f 0%, #26304a 100%)', decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none">${starsDecor(14, 60)}<rect x="0" y="130" width="300" height="50" fill="#1a1f2e"/><circle cx="60" cy="40" r="3" fill="#ffd76a"/><rect x="40" y="60" width="4" height="70" fill="#444"/><circle cx="42" cy="56" r="8" fill="#ffd76a" opacity="0.5"/></svg>` },
+  library_night: { gradient: 'linear-gradient(160deg, #10141f 0%, #05070d 80%)', decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none">${Array.from({ length: 12 }, (_, i) => `<rect x="${10 + i * 24}" y="${30 + (i % 3) * 4}" width="18" height="${50 - (i % 3) * 4}" fill="#1c2233" opacity="0.9"/>`).join('')}<circle cx="260" cy="30" r="22" fill="#cfe0ff" opacity="0.1"/></svg>` },
+  camp: { gradient: 'linear-gradient(180deg, #060a14 0%, #1a1426 100%)', decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none">${starsDecor(28, 100)}<circle cx="150" cy="140" r="46" fill="#ff8a30" opacity="0.18"/><path d="M135 160 Q150 110 165 160 Z" fill="#ff9a30"/><path d="M142 160 Q150 128 158 160 Z" fill="#ffd060"/></svg>` },
+})
 
 function applyBackground(el, id) {
   const bg = BACKGROUNDS[id] || BACKGROUNDS.clubroom
@@ -598,6 +614,11 @@ const CHARACTERS = [
   },
 ]
 
+for (const c of CHARACTERS) {
+  const ex = EXTRA_STAGES[c.id]
+  if (ex) c.stages = [c.stages[0], c.stages[1], ...ex, c.stages[2]] // 처음 두 에피소드 → 새 에피소드 3개 → 축제의 마지막 에피소드
+}
+
 const FRIEND_ENDING =
   '여섯 번째 날, 다섯 사람이 동시에 동아리방으로 몰려와 선배를 둘러쌌다.\n\n다은: "선배는 저한테도 잘해주고."\n서준: "나한테도 그랬지."\n리아: "나한테도!"\n은서: "...저한테도요. 책까지 사 갔잖아요."\n하람: "저한테도 그랬잖아요! 코디 칭찬도 해주고."\n\n다섯이 동시에 선배를 쳐다보며 한숨을 쉰다.\n\n다은: "그러니까 결론은..."\n다섯이 입을 모아: "너무 다정해서 아무도 못 고르는 타입이라는 거지."\n\n선배는 그저 웃을 수밖에 없었다. 동아리의 평화는 지켜졌다.\n\n— ENDING: 모두의 좋은 선배(?) —'
 
@@ -618,6 +639,9 @@ function makeInitialState() {
   return {
     screen: 'title',
     day: 1,
+    club: 0,
+    done: [],
+    beat: 1,
     chars: CHARACTERS.map((c) => ({ ...c, affection: 0, stage: 0 })),
     activeCharId: null,
     pendingResponse: null,
@@ -628,7 +652,7 @@ function makeInitialState() {
 let state = makeInitialState()
 
 // ---- 저장 / 이어하기: 하루가 시작될 때마다 자동 저장 ----
-const SAVE_KEY = 'dating-sim-save-v1'
+const SAVE_KEY = 'dating-sim-save-v2'
 function readSave() {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
@@ -640,7 +664,7 @@ function readSave() {
 }
 function saveGame() {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ day: state.day, chars: state.chars.map((c) => ({ id: c.id, affection: c.affection, stage: c.stage })) }))
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ day: state.day, club: state.club, done: state.done, chars: state.chars.map((c) => ({ id: c.id, affection: c.affection, stage: c.stage })) }))
   } catch { /* 저장 공간 없음 */ }
 }
 function clearSave() {
@@ -649,15 +673,26 @@ function clearSave() {
 function loadSave(d) {
   state = makeInitialState()
   state.day = d.day
+  state.club = d.club || 0
+  state.done = d.done || []
   for (const sc of d.chars) {
     const c = state.chars.find((x) => x.id === sc.id)
     if (c) { c.affection = sc.affection; c.stage = sc.stage }
   }
-  state.screen = 'day'
+  state.screen = pendingCommon() ? 'common' : 'day'
+}
+
+function pendingCommon() {
+  const ev = COMMON_EVENTS[state.day]
+  return ev && !state.done.includes(ev.id) ? ev : null
+}
+function enterDay() {
+  state.beat = 1
+  state.screen = pendingCommon() ? 'common' : 'day'
 }
 
 function heartsFor(affection) {
-  const filled = Math.max(0, Math.min(5, Math.round((affection / 9) * 5)))
+  const filled = Math.max(0, Math.min(5, Math.round((affection / 18) * 5)))
   return '♥'.repeat(filled) + '♡'.repeat(5 - filled)
 }
 
@@ -684,7 +719,7 @@ function render() {
       </div>
       <div class="vn-panel title-wrap">
         <h1>동아리 연애 시뮬레이션</h1>
-        <div class="subtitle">6일간의 선택이 엔딩을 결정합니다</div>
+        <div class="subtitle">16일간의 선택이 엔딩을 결정합니다 — 폐부 위기에 놓인 동아리를 지켜라</div>
         <button class="primary-btn" id="start-btn">시작하기</button>
         ${readSave() ? `<button class="primary-btn" id="continue-btn" style="margin-top:.6rem;background:#fff;color:#c1507a;border:2px solid #e8a0bd">이어하기 · ${readSave().day}일차</button>` : ''}
         <div class="hint">여러 장소를 돌아다니다 보면 우연히 누군가와 마주치게 됩니다. 매일 누가 어디 있을지는 달라져요. 선택에 따라 호감도가 달라집니다.</div>
@@ -694,7 +729,7 @@ function render() {
     document.getElementById('start-btn').onclick = () => {
       clearSave()
       state = makeInitialState()
-      state.screen = 'day'
+      enterDay()
       render()
     }
     const cont = document.getElementById('continue-btn')
@@ -740,12 +775,32 @@ function render() {
         state.pendingResponse = null
         state.activeCharId = null
         state.day += 1
-        state.screen = state.day > MAX_DAYS ? 'ending' : 'day'
+        if (state.day > MAX_DAYS) state.screen = 'ending'
+        else enterDay()
         render()
       }
       return
     }
 
+    // 대사가 여러 줄(beats)인 장면은 한 줄씩 넘기며 본다
+    const beats = scene.beats || []
+    const shown = Math.min(state.beat || 1, beats.length)
+    const allShown = shown >= beats.length
+    const beatHtml = beats.slice(0, shown).map((b) => `<div class="beat">${b}</div>`).join('')
+    if (!allShown) {
+      app.innerHTML = `
+        <div class="vn-bg" id="bg"></div>
+        <div class="vn-portrait enter">${renderPortrait(ch, defaultMood)}</div>
+        <div class="vn-panel">
+          <div class="speaker-tag">${ch.name}</div>
+          <div class="dialogue-panel">${scene.text}\n\n${beatHtml}</div>
+          <button class="continue-btn" id="beat-btn">다음 ▶</button>
+        </div>
+      `
+      applyBackground(document.getElementById('bg'), scene.bg || 'clubroom')
+      document.getElementById('beat-btn').onclick = () => { state.beat = (state.beat || 1) + 1; render() }
+      return
+    }
     // 정답 선택지가 항상 첫 번째가 되지 않도록 매번 순서를 섞는다
     const shuffled = [...scene.choices]
     for (let i = shuffled.length - 1; i > 0; i--) {
@@ -760,7 +815,7 @@ function render() {
       <div class="vn-portrait enter">${renderPortrait(ch, defaultMood)}</div>
       <div class="vn-panel">
         <div class="speaker-tag">${ch.name}</div>
-        <div class="dialogue-panel">${scene.text}\n\n"${scene.line}"</div>
+        <div class="dialogue-panel">${scene.text}${beats.length ? `\n\n${beatHtml}\n` : '\n\n'}"${scene.line}"</div>
         <div class="choice-list">${choiceButtons}</div>
       </div>
     `
@@ -779,12 +834,83 @@ function render() {
     return
   }
 
+  if (state.screen === 'common') {
+    const ev = pendingCommon() || COMMON_EVENTS[state.day]
+    state.club = state.club || 0
+    saveGame()
+    const beats = ev.beats || []
+    const shown = Math.min(state.beat || 1, beats.length)
+    const beatHtml = beats.slice(0, shown).map((b) => `<div class="beat">${b}</div>`).join('')
+    const clubStars = `동아리 존속 ${'★'.repeat(Math.round((state.club / CLUB_MAX) * 5))}${'☆'.repeat(5 - Math.round((state.club / CLUB_MAX) * 5))}`
+    if (state.pendingResponse) {
+      app.innerHTML = `
+        <div class="vn-bg" id="bg"></div>
+        ${reactionFx(true)}
+        <div class="vn-panel">
+          <div class="speaker-tag">${ev.title} <span class="hearts">${clubStars}</span></div>
+          <div class="dialogue-panel">${state.pendingResponse}</div>
+          <button class="continue-btn" id="continue-btn">다음 날로 ▶</button>
+        </div>`
+      applyBackground(document.getElementById('bg'), ev.bg)
+      document.getElementById('continue-btn').onclick = () => {
+        state.pendingResponse = null
+        state.done.push(ev.id)
+        state.day += 1
+        if (state.day > MAX_DAYS) state.screen = 'ending'
+        else enterDay()
+        render()
+      }
+      return
+    }
+    if (shown < beats.length) {
+      app.innerHTML = `
+        <div class="vn-bg" id="bg"></div>
+        <div class="vn-panel">
+          <div class="speaker-tag">${ev.title} <span class="hearts">${clubStars}</span></div>
+          <div class="dialogue-panel">${ev.text}\n\n${beatHtml}</div>
+          <button class="continue-btn" id="beat-btn">다음 ▶</button>
+        </div>`
+      applyBackground(document.getElementById('bg'), ev.bg)
+      document.getElementById('beat-btn').onclick = () => { state.beat = (state.beat || 1) + 1; render() }
+      return
+    }
+    const choiceButtons = ev.choices.map((c, i) => `<button class="choice-btn" data-i="${i}">${c.label}</button>`).join('')
+    app.innerHTML = `
+      <div class="vn-bg" id="bg"></div>
+      <div class="vn-panel">
+        <div class="speaker-tag">${ev.title} <span class="hearts">${clubStars}</span></div>
+        <div class="dialogue-panel">${ev.text}\n\n${beatHtml}\n${ev.line}</div>
+        <div class="choice-list">${choiceButtons}</div>
+      </div>`
+    applyBackground(document.getElementById('bg'), ev.bg)
+    app.querySelectorAll('.choice-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const c = ev.choices[Number(btn.dataset.i)]
+        state.club += c.club || 0
+        for (const [id, n] of Object.entries(c.aff || {})) {
+          const ch = state.chars.find((x) => x.id === id)
+          if (ch) ch.affection += n
+        }
+        if (c.pickBest) {
+          const best = state.chars.reduce((a, b) => (b.affection > a.affection ? b : a))
+          best.affection += c.pickBest
+          c.response = `${best.name}와(과) 한참을 나란히 앉아 있었다. 다른 이야기는 없었다. 그저 서로의 숨소리와 불꽃 소리만. (${best.name} 호감 +${c.pickBest})\n\n${c.response}`
+        }
+        sfx.good()
+        state.pendingResponse = c.response
+        render()
+      }
+    })
+    return
+  }
+
   if (state.screen === 'ending') {
     const best = state.chars.reduce((a, b) => (b.affection > a.affection ? b : a))
     const isGood = best.affection >= GOOD_ENDING_THRESHOLD
     // 한두 명에게만 집중했는데 아쉽게 못 닿은 경우엔 "모두에게 다정해서" 엔딩이 어울리지 않는다
     const spread = state.chars.filter((c) => c.affection > 0).length
-    const ending = isGood ? best.goodEnding : spread >= 3 ? FRIEND_ENDING : nearMissEnding(best)
+    const clubKey = state.club >= 11 ? 'saved' : state.club >= 7 ? 'barely' : 'closed'
+    const ending = (isGood ? best.goodEnding : spread >= 3 ? FRIEND_ENDING : nearMissEnding(best)) + CLUB_EPILOGUE[clubKey]
     const bg = isGood ? best.endingBg : 'clubroom'
     app.innerHTML = `
       <div class="vn-bg" id="bg"></div>

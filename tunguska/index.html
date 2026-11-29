@@ -150,6 +150,34 @@
         padding: 0.4rem 1rem;
         cursor: pointer;
       }
+      .small-btn {
+        font-family: inherit;
+        background: var(--panel-light);
+        color: #cde;
+        border: 1px solid #55708a;
+        border-radius: 6px;
+        padding: 0.4rem 0.7rem;
+        font-size: 0.78rem;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      #ending-modal, #journal-modal {
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 8, 12, 0.78);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 12;
+        padding: 1rem;
+      }
+      #ending-modal.hidden, #journal-modal.hidden { display: none; }
+      .choice-box { max-width: 460px; width: 100%; background: var(--panel); border-radius: 12px; padding: 1.4rem; text-align: center; }
+      .choice-box button { display: block; width: 100%; margin: 0.5rem 0; padding: 0.8rem; font-family: inherit; font-size: 0.95rem; background: var(--panel-light); color: #fff; border: 1px solid #55708a; border-radius: 8px; cursor: pointer; }
+      .choice-box button:hover { background: #38506a; }
+      #journal-modal .choice-box { max-width: 640px; max-height: 80vh; overflow: auto; text-align: left; }
+      .log { border-bottom: 1px solid #34465a; padding: 0.5rem 0; font-size: 0.88rem; line-height: 1.55; }
+      .log p { margin: 0.3rem 0 0; opacity: 0.88; white-space: pre-wrap; }
       #hint {
         font-size: 0.78rem;
         opacity: 0.55;
@@ -166,6 +194,7 @@
       <div id="inventory-row">
         <span id="inventory-label">소지품:</span>
         <div id="inventory"></div>
+        <button id="journal-btn" class="small-btn">📓 기록</button>
         <button id="restart-btn">다시 시작</button>
       </div>
       <div id="hint">사물을 클릭해 조사하세요 · 아이템을 선택한 뒤 다른 사물을 클릭하면 사용합니다 · M 소리 켜기/끄기</div>
@@ -175,6 +204,23 @@
         <div id="code-display">_ _ _ _</div>
         <div id="keypad"></div>
         <button id="code-cancel">취소</button>
+      </div>
+    </div>
+    <div id="ending-modal" class="hidden">
+      <div class="choice-box">
+        <h3 style="margin-top:0">장치 앞에서</h3>
+        <p id="ending-hint" style="opacity:.8;font-size:.88rem"></p>
+        <button id="end-run">장치를 작동시킨다</button>
+        <button id="end-stop">전원을 뽑아 장치를 멈춘다</button>
+        <button id="end-leave">기록만 챙겨 이곳을 떠난다</button>
+        <button id="end-cancel" style="background:transparent;border-color:#444;color:#aaa">조금 더 둘러본다</button>
+      </div>
+    </div>
+    <div id="journal-modal" class="hidden">
+      <div class="choice-box">
+        <h3 style="margin-top:0">📓 읽은 기록</h3>
+        <div id="journal-list"></div>
+        <button id="journal-close">닫기</button>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

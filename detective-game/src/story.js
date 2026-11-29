@@ -1,9 +1,10 @@
 // The case file: who says what, which evidence breaks which statement.
 //
-// "The Contradiction Under the Umbrella" in three acts:
+// "The Contradiction Under the Umbrella" in four acts:
 //   1. Investigate the scene and collect evidence.
 //   2. Cross-examine 김수한 - his alibi is a lie, but the lie hides something.
 //   3. Cross-examine 최도윤 - the "victim" staged the break-in.
+//   4. Cross-examine 오만석 - the night guard who made the staging possible.
 //
 // Every line is { who, mood, text }; `mood` drives the speaker's expression.
 
@@ -44,6 +45,8 @@ export const EVIDENCE = {
   window: { name: '창문 상태', icon: 'window', desc: '걸쇠는 멀쩡하고 안쪽에서 열려 있다. 3층 외벽에는 사람이 타고 도망칠 흔적이 전혀 없다.' },
   keycard: { name: '출입 기록', icon: 'card', desc: '01:58 최도윤의 출입카드로 문이 열림. 같은 시각 경보 작동 기록은 없다.' },
   safe: { name: '도난보험 증서', icon: 'policy', desc: '금고 속 증서. 사건 3일 전 가입한 도난보험, 보험금 5천만 원, 수익자 최도윤.' },
+  logbook: { name: '경비 순찰 일지', icon: 'papers', desc: '오만석의 순찰 일지. 01:30 이후 기록이 통째로 비어 있다. 종이 끝에는 새로 찢어 낸 자국이 있다.' },
+  transfer: { name: '송금 내역', icon: 'receipt', desc: '사건 3일 전 최도윤의 계좌에서 오만석의 계좌로 500만 원이 송금되었다. 입금 메모: "빌린 돈".' },
   text: { name: '문자 메시지', icon: 'phone', desc: '김수한의 휴대폰. 사건 전날 최도윤의 문자: "오늘 밤 10시 반에 사무실로 와. 현금으로 갚아."' },
 }
 
@@ -183,8 +186,70 @@ export const CHOI_CLEAR = [
   { who: 'seojin', mood: 'determined', text: '최 사장님. 새벽 1시 58분, 경보도 없이 당신 카드로 들어와 서류를 쓸어내고, 안쪽에서 창문을 열어 둔 사람은 바로 당신입니다.' },
   { who: 'seojin', mood: 'determined', text: '3일 전 가입한 보험금 5천만 원. 빚쟁이 김수한 씨를 범인으로 몰면 모든 게 맞아떨어지니까요. 이마의 상처도 직접 낸 거겠죠.' },
   { who: 'choi', mood: 'defeated', text: '...사업이 망해 가고 있었소. 보험금이 필요했어. 도둑이 든 것처럼 꾸미고 김수한에게 누명을 씌우면... 모든 게 풀릴 줄 알았는데...' },
-  { who: 'park', mood: 'angry', text: '최도윤. 보험 사기와 무고 혐의로 체포한다! 한 탐정, 이번엔 정말 큰 신세를 졌네.' },
+  { who: 'park', mood: 'angry', text: '최도윤. 보험 사기와 무고 혐의로 체포한다! ...한 탐정, 이번엔 정말 큰 신세를 졌네.' },
   { who: 'suhan', mood: 'cheer', text: '살았다... 탐정님, 정말 감사합니다! 이제 다시는 거짓말 안 할게요!' },
-  { who: 'minji', mood: 'cheer', text: '제가 본 그 아저씨 영수증이 사건을 풀어 준 거네요! 신기해요!' },
+  { who: 'seojin', mood: 'worried', text: '...잠깐만요, 박 반장님. 아직 한 가지가 맞지 않습니다.' },
+  { who: 'seojin', mood: 'determined', text: '그 건물의 출입 보안 시스템은 카드가 찍히면 자동으로 경보가 울리거나, 최소한 기록이 남습니다. 최 사장님이 아무리 사장이라도 혼자서 경보 기록을 지울 수는 없어요.' },
+  { who: 'hana', mood: 'worried', text: '그러고 보니 그렇네요! 그럼 누가 경보를 꺼 줬다는 건가요, 탐정님?' },
+  { who: 'park', mood: 'neutral', text: '...야간에 보안실을 지키는 사람이라면 한 명뿐이지. 경비원 오만석. 불러오겠네.' },
+]
+
+// ---- act 4: 오만석 ----
+export const BEFORE_OH = [
+  { who: 'oh', mood: 'neutral', text: '...부르셨습니까. 저야 그냥 밤새 건물 지킨 죄밖에 없는데요. 최 사장님이 사고를 치셨다니 저도 놀랐습니다.' },
+  { who: 'hana', mood: 'worried', text: '(속삭이며) 탐정님, 이 사람… 표정이 너무 침착해요. 오히려 그게 수상해요.' },
+  { who: 'hana', mood: 'cheer', text: '이번엔 증언을 "추궁"하면 새로운 증거가 나올 수도 있어요! 순찰 일지랑 송금 기록… 놓치지 마세요, 탐정님!' },
+  { who: 'seojin', mood: 'determined', text: '괜찮아, 하나. 침착한 거짓말일수록 한 번 틀어지면 크게 무너지는 법이지. ...증언을 들어 보겠습니다.' },
+]
+
+export const EXAM_OH = {
+  witness: 'oh',
+  title: '오만석의 증언',
+  needed: 3,
+  wrong: [
+    { mood: 'neutral', text: '글쎄요, 그게 저랑 무슨 상관입니까. 저는 제 일만 했는데요.' },
+    { mood: 'smile', text: '(희미하게 웃으며) 탐정님, 증거를 잘못 짚으신 것 같네요.' },
+  ],
+  statements: [
+    {
+      text: '저는 밤새 단 한 번도 경비실을 비우지 않았습니다. 순찰 일지에도 시간대별로 다 적혀 있죠.',
+      press: [{ mood: 'neutral', text: '일지요? 보세요, 여기 있습니다. (일지를 내민다.) 01시 30분까지는 꼼꼼히 적었고... 그 뒤로는 조용해서 안 썼을 뿐이에요.' }],
+      unlock: 'logbook',
+      valid: ['logbook'],
+      react: { mood: 'shocked', text: '그, 그건... 졸다가 기록을 못 한 것뿐입니다! 일지를 일부러 비운 게 아니에요!' },
+    },
+    {
+      text: '최 사장님과는 건물주와 경비원일 뿐, 개인적으로는 아무 인연도 없습니다.',
+      press: [{ mood: 'neutral', text: '인사 정도는 했죠. 하지만 그게 전부예요. 서로 연락처도 몰라요.' }],
+      valid: ['transfer'],
+      react: { mood: 'nervous', text: '송금이라니... 그건 그냥, 사정이 딱해서 빌려주신 돈입니다!' },
+    },
+    {
+      text: '경보 시스템은 그날 밤 정상이었습니다. 제가 그걸 만지는 일은 없었고요. 카드가 찍혔다고 경보가 안 울릴 리는 없는데요.',
+      press: [{ mood: 'neutral', text: '시스템은 제가 관리하는 게 아닙니다. 본사 서버에서 돌아가는 거라… 오류였겠죠.' }],
+      unlock: 'transfer',
+      valid: ['keycard'],
+      react: { mood: 'shocked', text: '경보 기록이 없다고요?! 그, 그건 오류... 아니, 그게...!' },
+    },
+    {
+      text: '저는 돈 한 푼 받은 적 없습니다. 월급이 전부예요. 가난한 경비원이지만 떳떳하게 삽니다.',
+      press: [{ mood: 'worried', text: '정말입니다. 도박도 안 하고 빚도 없습니다. 그저 평범한 밤을 지킬 뿐이에요.' }],
+      valid: ['transfer'],
+      react: { mood: 'defeated', text: '...500만 원이요. 딸 수술비가 급했습니다. 그냥 경보만 잠깐 꺼 달라고 하셔서... 그것뿐이라고 했습니다.' },
+    },
+  ],
+}
+
+export const OH_CLEAR = [
+  { who: 'seojin', mood: 'determined', text: '오만석 씨. 01시 30분 이후 일지가 비어 있고, 새벽 1시 58분에 경보가 울리지 않은 건 당신이 보안 패널을 만졌기 때문입니다.' },
+  { who: 'seojin', mood: 'determined', text: '사흘 전 최 사장님이 보낸 500만 원. 입금 메모의 "빌린 돈"은 사실 경보를 꺼 주는 대가였죠.' },
+  { who: 'oh', mood: 'defeated', text: '...딸이 큰 수술을 앞두고 있었습니다. 최 사장님은 "잠깐 경보 꺼 주고 안 본 척만 하면 된다"고 했어요. 그게 이런 일인 줄은...' },
+  { who: 'oh', mood: 'defeated', text: '찢어 낸 일지도 제가 처리했습니다. 사실대로 말씀드리겠습니다. 어떤 벌이든 받겠습니다. 단, 딸에게는... 제가 왜 이렇게 됐는지 아직 말하지 않았습니다.' },
+  { who: 'park', mood: 'neutral', text: '...사정은 참작되겠지만 공범은 공범일세, 오 씨. 다만 이번 수사에 협조한 점은 내가 직접 검찰에 전하겠네.' },
+  { who: 'hana', mood: 'worried', text: '…어쩐지 마음이 무겁네요. 모두가 돈 때문에, 가족 때문에 그렇게 된 거잖아요.' },
+  { who: 'seojin', mood: 'worried', text: '거짓말에는 이유가 있지, 하나. 하지만 그 이유가 거짓말을 정당하게 만들어 주지는 않아. 우리는 모순을 찾을 뿐, 사람을 심판하는 건 아니니까.' },
+  { who: 'suhan', mood: 'cheer', text: '탐정님, 저… 이번 일로 알았어요. 다시는 거짓말 안 하고 살게요. 그리고 오 씨 아저씨께도 위로를 전해 주세요.' },
+  { who: 'minji', mood: 'cheer', text: '제가 본 그 아저씨 영수증이 사건을 풀어 준 거네요! 신기해요! 저도 다음엔 더 잘 기억해 둘게요!' },
   { who: 'hana', mood: 'cheer', text: '역시 우리 탐정님! 모순을 하나하나 짚어내셨어요! 오늘도 사건 해결이에요!' },
+  { who: 'seojin', mood: 'determined', text: '…비가 그쳤군. 가자, 하나. 다음 사건이 우릴 기다릴지도 몰라.' },
 ]

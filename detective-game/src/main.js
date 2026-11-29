@@ -16,6 +16,9 @@ import {
   KIM_CLEAR,
   EXAM_CHOI,
   CHOI_CLEAR,
+  BEFORE_OH,
+  EXAM_OH,
+  OH_CLEAR,
 } from './story.js'
 
 const CANVAS_W = 900
@@ -115,7 +118,7 @@ function playClickSound() {
 }
 
 // ---------- Case state ----------
-const EXAMS = { kim: EXAM_KIM, choi: EXAM_CHOI }
+const EXAMS = { kim: EXAM_KIM, choi: EXAM_CHOI, oh: EXAM_OH }
 
 // Where the clickable clues sit in the office (the art is in drawHotspots).
 const HOTSPOTS = [
@@ -368,8 +371,9 @@ function finishReaction() {
   } else if (after === 'clear') {
     playCorrectSound()
     if (ex.id === 'kim') startSequence(KIM_CLEAR, 'courtKim', () => startExam('choi'))
+    else if (ex.id === 'choi') startSequence(CHOI_CLEAR, 'finale', () => startSequence(BEFORE_OH, 'courtOh', () => startExam('oh')))
     else
-      startSequence(CHOI_CLEAR, 'finale', () => {
+      startSequence(OH_CLEAR, 'courtOh', () => {
         clearSave()
         state.phase = 'ending'
         state.starTimer = 0
@@ -1651,6 +1655,12 @@ const COURT_CASTS = {
     { id: 'suhan', x: 850, s: 1.0, mood: 'defeated' },
   ],
 }
+COURT_CASTS.oh = [
+  { id: 'seojin', x: 160, s: 1.15, mood: 'determined', pose: 'pockets' },
+  { id: 'hana', x: 290, s: 1.05, mood: 'worried' },
+  { id: 'park', x: 740, s: 1.1, mood: 'neutral' },
+  { id: 'choi', x: 850, s: 1.0, mood: 'defeated' },
+]
 const FINALE_CAST = [
   { id: 'minji', x: 70, s: 1.1, mood: 'cheer', pose: 'idle' },
   { id: 'seojin', x: 215, s: 1.28, mood: 'determined', pose: 'point' },
@@ -1716,6 +1726,12 @@ function drawSeqScene(t) {
     drawCharacter(ctx, who, CANVAS_W / 2, 412, { scale: 1.5, mood: speaking ? l.mood : s.lines === KIM_CLEAR ? 'defeated' : 'nervous', t })
     drawWitnessStand(CANVAS_W / 2, 412)
     void kimTurn
+  } else if (s.scene === 'courtOh') {
+    drawCourtroomBackdrop(t)
+    drawCast(COURT_CASTS.oh, t, 395)
+    const speaking = l.who === 'oh'
+    drawCharacter(ctx, 'oh', CANVAS_W / 2, 412, { scale: 1.5, mood: speaking ? l.mood : s.lines === OH_CLEAR ? 'defeated' : 'neutral', t })
+    drawWitnessStand(CANVAS_W / 2, 412)
   } else if (s.scene === 'finale') {
     drawCourtroomBackdrop(t)
     drawCast(FINALE_CAST, t, 392)
@@ -2040,3 +2056,5 @@ function loop() {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+window.__detective = { state, startExam, startSequence, giveEvidence, BEFORE_OH, OH_CLEAR, EVIDENCE }

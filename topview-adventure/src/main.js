@@ -1,5 +1,6 @@
 import { sfx, unlockSfx, toggleMute } from './sfx.js'
 import { drawPerson, drawEmote } from './people.js'
+import { TALKS, FLAVOR_ALT, ITEM_INFO, ENDINGS, PIECES, objective, dig } from './story.js'
 
 // Top-down exploration/puzzle adventure, Sierra-style (King's Quest /
 // Leisure Suit Larry era): walk between a few connected rooms, talk to
@@ -137,7 +138,7 @@ for (const m of [ROOM_A, ROOM_B, ROOM_C, HOME_A, HOME_B]) {
 
 const SOLID = new Set(['#', 'b', 'H', 'F', 'B', 'S', 'U', 'O', 'P', 'Q'])
 const FURNITURE = 'BSUOPQ'
-const NPC_TYPES = 'VWMN'
+const NPC_TYPES = 'VWMNZ'
 const isNpc = (it) => NPC_TYPES.includes(it.type)
 
 const DIALOGUE = {
@@ -174,7 +175,8 @@ const INTERIOR_TEXT = {
     O: { speaker: '난로', text: '타닥타닥 불이 타는 난로. 위에 올려 둔 주전자가 보글보글 끓고 있다.' },
     U: { speaker: '식탁', text: '식탁 위에 식은 빵 한 덩이. 옆에 메모: "먹지 마시오. 내가 아껴둔 거임. —할머니"' },
     S: { speaker: '책장', text: '뜨개질 책, 요리책, 그리고 "손주 자랑하는 법"이라는 두꺼운 책이 꽂혀 있다.' },
-    P: { speaker: '화분', text: '잘 자란 화분. 이름표에 "철수"라고 적혀 있다.' },
+    P3: { speaker: '화분', text: '잘 자란 화분. 이름표에 "영희"라고 적혀 있다. 철수와는 사이가 안 좋다고 한다.' },
+    P21: { speaker: '화분', text: '잘 자란 화분. 이름표에 "민수"라고 적혀 있다. 이 집에서 제일 말수가 적다.' },
   },
   homeB: {
     Q: { speaker: '작업대', text: '나사, 톱니바퀴, 반쯤 완성된 로봇 팔. 버튼을 누르자 "삐-" 하고 엄청 큰 소리가 났다. 얼른 껐다.' },
@@ -194,7 +196,16 @@ const LOOK_PLAYER = { skin: '#f4cba2', hair: '#5a3820', hairStyle: 'messy', shir
 const LOOK_V = { skin: '#f6d2b0', hair: '#8a8f9a', hairStyle: 'bun', shirt: '#8c9bab', pants: '#6a5a4a', shoes: '#3a2a1a', eye: '#4a6a8a', outfit: 'apron' }
 const LOOK_M = { skin: '#f2cfb0', hair: '#e6e2dc', hairStyle: 'bun', shirt: '#b57a9a', pants: '#6a4a5a', shoes: '#4a3a3a', eye: '#4a5a6a', outfit: 'apron' }
 const LOOK_N = { skin: '#f0c9a4', hair: '#3a3a5a', hairStyle: 'messy', shirt: '#e8e8ee', pants: '#4a4a5a', shoes: '#2a2a38', eye: '#3a5a8a', outfit: 'tee', glasses: true }
+const LOOK_KID = { skin: '#f4cba2', hair: '#2a1a10', hairStyle: 'bob', shirt: '#e8a040', pants: '#4a5a8a', shoes: '#3a2a1a', eye: '#3a2a1a', outfit: 'overalls' }
 const LOOK_W = { skin: '#e8b48f', hair: '#6b3a1c', hairStyle: 'short', shirt: '#5a8f5a', pants: '#4a5a3a', shoes: '#4a3a24', eye: '#3f8f5a', outfit: 'tee', hat: 'cap' }
+
+// 지도에 글자로 못 쓰는 추가 인물/아이템 (Z: 이름 있는 NPC, I: 주울 수 있는 물건)
+const EXTRAS = {
+  village: [{ type: 'Z', id: 'kid', col: 13, row: 6 }],
+  forest: [{ type: 'Z', id: 'cat', col: 20, row: 15 }],
+  grove: [{ type: 'I', id: 'gear', col: 22, row: 3 }],
+  homeB: [{ type: 'I', id: 'glasses', col: 8, row: 13 }],
+}
 
 function buildInteractables(mapRows, roomName) {
   const list = []
@@ -226,6 +237,11 @@ function buildInteractables(mapRows, roomName) {
         roomName,
       })
     }
+  }
+  for (const ex of EXTRAS[roomName] || []) {
+    const x = ex.col * TILE + TILE / 2
+    const y = ex.row * TILE + TILE / 2
+    list.push({ type: ex.type, id: ex.id, x, y, hx: x, hy: y, col: ex.col, row: ex.row, collected: false, touching: false, facing: 'down', walk: 0, moving: false, tx: x, ty: y, timer: Math.random() * 3, emote: null, emoteT: 0, open: 0, roomName })
   }
   return list
 }
@@ -304,12 +320,14 @@ const lastTap = {}
 
 const player = { x: TILE * 2, y: DOOR_ROW * TILE + TILE / 2, facing: 'right', moving: false, walk: 0, dash: 0, dashCd: 0, dashVec: [0, 0] }
 const inventory = []
+const flags = new Set()
+const has = (id) => inventory.includes(id)
 const state = { phase: 'title', ending: false, endT: 0, steps: 0 }
 let elapsed = 0
 
 // ------------------------------------------------------------- dialogue ----
 
-const dlg = { active: false, speaker: '', text: '', shown: 0, onClose: null, tick: 0 }
+const dlg = { active: false, speaker: '', text: '', shown: 0, onClose: null, tick: 0, choices: null, sel: 0, rects: [] }
 function say(speaker, text, onClose = null) {
   dlg.active = true
   dlg.speaker = speaker
@@ -317,11 +335,29 @@ function say(speaker, text, onClose = null) {
   dlg.shown = 0
   dlg.onClose = onClose
   dlg.tick = 0
+  dlg.choices = null
+  dlg.sel = 0
+}
+function ask(speaker, text, options) {
+  say(speaker, text)
+  dlg.choices = options
+}
+function seq(speaker, lines, cb = null) {
+  const [first, ...rest] = lines
+  say(speaker, first, rest.length ? () => seq(speaker, rest, cb) : cb)
 }
 function advanceDialogue() {
   if (!dlg.active) return
   if (dlg.shown < dlg.text.length) {
     dlg.shown = dlg.text.length
+    return
+  }
+  if (dlg.choices) {
+    const pick = dlg.choices[dlg.sel]
+    dlg.active = false
+    dlg.choices = null
+    sfx.good()
+    pick.cb()
     return
   }
   dlg.active = false
@@ -407,10 +443,28 @@ function triggerInteraction(item) {
     return
   }
   if (FURNITURE.includes(item.type)) {
-    const f = INTERIOR_TEXT[currentRoomKey] && INTERIOR_TEXT[currentRoomKey][item.type]
+    if (currentRoomKey === 'homeA' && item.type === 'P' && item.col === 14) {
+      sfx.click()
+      if (dig(SH)) return
+      say('철수', flags.has('dug') ? '파헤친 흙을 다시 덮어 두었다. 철수가 조금 삐진 것 같다.' : '잘 자란 화분. 이름표에 "철수"라고 적혀 있다. 이 집에서 제일 오래 벽을 지켜본 화분이라고 한다.')
+      return
+    }
+    const tbl = INTERIOR_TEXT[currentRoomKey]
+    const f = tbl && (tbl[item.type + item.col] || tbl[item.type])
     if (!f) return
     sfx.click()
     say(f.speaker, f.text)
+    return
+  }
+  if (item.type === 'I') {
+    if (item.collected) return
+    item.collected = true
+    flags.add('got_' + item.id)
+    inventory.push(item.id)
+    sfx.pickup()
+    sparkle(item.x, item.y, '#ffe066', 18)
+    saveGame()
+    say('시스템', ITEM_INFO[item.id].msg)
     return
   }
   if (isNpc(item) || item.type === 'C') {
@@ -421,12 +475,18 @@ function triggerInteraction(item) {
       item.emoteT = 1.2
     }
     sfx.click()
+    const tid = item.type === 'Z' ? item.id : item.type
+    if (TALKS[tid] && TALKS[tid](SH)) {
+      saveGame()
+      return
+    }
     const alt = DIALOGUE_ALT[item.type]
     say(line.speaker, alt && inventory.includes('key') ? alt : line.text)
     return
   }
   if (item.type === 'F') {
-    const f = FLAVOR[currentRoomKey]
+    const alt = FLAVOR_ALT[currentRoomKey] && FLAVOR_ALT[currentRoomKey](SH)
+    const f = alt || FLAVOR[currentRoomKey]
     sfx.click()
     say(f.speaker, f.text)
     return
@@ -471,6 +531,60 @@ function triggerInteraction(item) {
     go(exit)
   }
 }
+// ---- 스토리 헬퍼: story.js가 쓰는 도구 모음 ----
+function moveCat() {
+  const f = ROOMS.forest
+  const v = ROOMS.village
+  const i = f.interactables.findIndex((it) => it.type === 'Z' && it.id === 'cat')
+  if (i < 0) return
+  const [c] = f.interactables.splice(i, 1)
+  const kid = v.interactables.find((it) => it.id === 'kid')
+  c.roomName = 'village'
+  c.x = c.hx = c.tx = kid.hx + 34
+  c.y = c.hy = c.ty = kid.hy + 6
+  v.interactables.push(c)
+}
+function tryAssemble(cb) {
+  if (flags.has('mapQuest') && !flags.has('mapDone') && PIECES.every((p) => has(p))) {
+    for (const p of PIECES) inventory.splice(inventory.indexOf(p), 1)
+    inventory.push('map')
+    flags.add('mapDone')
+    sfx.fanfare()
+    say('시스템', '세 조각을 맞추자 하나의 지도가 되었다! 낡은 글씨: "철수가 지켜보는 곳, 땅 속에."', () => {
+      saveGame()
+      cb && cb()
+    })
+    return true
+  }
+  saveGame()
+  cb && cb()
+  return false
+}
+function finish(kind) {
+  state.endKind = kind
+  state.ending = true
+  state.endT = 0
+  sfx.fanfare()
+  clearSave()
+}
+const SH = {
+  flag: (n) => flags.has(n),
+  set: (n) => flags.add(n),
+  has,
+  add: (id) => inventory.push(id),
+  remove: (id) => {
+    const i = inventory.indexOf(id)
+    if (i >= 0) inventory.splice(i, 1)
+  },
+  say,
+  seq,
+  ask,
+  sfx,
+  tryAssemble,
+  moveCat,
+  finish,
+}
+
 function go(exit) {
   sfx.door()
   transition(() => enterRoom(exit.room, exit.side, exit.pos))
@@ -506,7 +620,7 @@ function readSave() {
 function saveGame() {
   if (state.phase !== 'play' || state.ending) return
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ room: currentRoomKey, inventory: [...inventory], x: player.x, y: player.y, facing: player.facing }))
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ room: currentRoomKey, inventory: [...inventory], flags: [...flags], x: player.x, y: player.y, facing: player.facing }))
   } catch { /* 저장 공간 없음 */ }
 }
 function clearSave() {
@@ -517,9 +631,14 @@ function continueGame() {
   if (!d) return false
   inventory.length = 0
   inventory.push(...d.inventory)
+  flags.clear()
+  for (const f of d.flags || []) flags.add(f)
   if (inventory.includes('key')) {
     for (const rm of Object.values(ROOMS)) for (const it of rm.interactables) if (it.type === 'K') it.collected = true
   }
+  for (const rm of Object.values(ROOMS)) for (const it of rm.interactables) if (it.type === 'I' && flags.has('got_' + it.id)) it.collected = true
+  if (flags.has('catFound')) moveCat()
+  if (flags.has('sock')) for (const it of ROOMS.grove.interactables) if (it.type === 'T') it.open = 1
   enterRoom(d.room, null, { x: d.x, y: d.y, facing: d.facing })
   state.phase = 'play'
   return true
@@ -550,6 +669,19 @@ window.addEventListener('keydown', (e) => {
     }
     return
   }
+  if (dlg.active && dlg.choices && dlg.shown >= dlg.text.length) {
+    const n = dlg.choices.length
+    if (key === 'arrowup' || key === 'w') {
+      dlg.sel = (dlg.sel + n - 1) % n
+      sfx.blip(520)
+      return
+    }
+    if (key === 'arrowdown' || key === 's') {
+      dlg.sel = (dlg.sel + 1) % n
+      sfx.blip(520)
+      return
+    }
+  }
   const dashDir = DIR_KEYS[key]
   if (dashDir && !dlg.active && !state.ending && fade.dir === 0) {
     const now = performance.now()
@@ -568,7 +700,7 @@ window.addEventListener('keydown', (e) => {
     // talk again to whoever is close
     let best = null
     for (const it of room().interactables) {
-      if (!('VWMNCF' + FURNITURE).includes(it.type)) continue
+      if (!('VWMNZCF' + FURNITURE).includes(it.type)) continue
       const d = Math.hypot(player.x - it.x, player.y - it.y)
       if (d < 46 && (!best || d < best.d)) best = { it, d }
     }
@@ -581,7 +713,18 @@ canvas.addEventListener('click', () => {
   if (state.phase === 'title') {
     state.phase = 'play'
     sfx.start()
-  } else if (dlg.active) advanceDialogue()
+  } else if (dlg.active) {
+    if (dlg.choices && dlg.shown >= dlg.text.length && dlg.hover >= 0) dlg.sel = dlg.hover
+    advanceDialogue()
+  }
+})
+canvas.addEventListener('mousemove', (e) => {
+  if (!dlg.active || !dlg.choices) return
+  const r = canvas.getBoundingClientRect()
+  const mx = ((e.clientX - r.left) * W) / r.width
+  const my = ((e.clientY - r.top) * H) / r.height
+  dlg.hover = dlg.rects.findIndex((q) => mx >= q.x && mx <= q.x + q.w && my >= q.y && my <= q.y + q.h)
+  if (dlg.hover >= 0) dlg.sel = dlg.hover
 })
 window.addEventListener('blur', () => heldKeys.clear())
 
@@ -632,7 +775,7 @@ function updatePlayer(dt) {
 
   if (locked) return
   for (const item of room().interactables) {
-    if (item.type === 'K' && item.collected) continue
+    if ((item.type === 'K' || item.type === 'I') && item.collected) continue
     if (item.type === 'F' || FURNITURE.includes(item.type)) continue
     const near = Math.abs(player.x - item.x) < PLAYER_HALF + 14 && Math.abs(player.y - item.y) < PLAYER_HALF + 14
     const reach = isNpc(item) ? Math.hypot(player.x - item.x, player.y - item.y) < 30 : near
@@ -656,14 +799,12 @@ function updatePeople(dt) {
       if (it.open >= 1) {
         sparkle(it.x, it.y - 10, '#ffe066', 30, 110)
         sfx.fanfare()
-        say(
-          '???',
-          '보물 상자를 발견했다! 두근거리는 마음으로 열어보니... 낡은 양말 한 짝과 메모: "먼저 다녀감. 진짜 보물은 내가 가져감. 수고~" 모험 끝. (뻔하지 않죠?)',
-          () => {
-            state.ending = true
-            state.endT = 0
-          },
-        )
+        flags.add('sock')
+        seq('???', [
+          '보물 상자를 발견했다! 두근거리는 마음으로 열어보니... 낡은 양말 한 짝과 메모: "먼저 다녀감. 진짜 보물은 내가 가져감. 수고~"',
+          '...모험 끝? 하고 메모를 뒤집어 보니 뒷면에 작은 글씨가 있다. "진짜 보물은 지도가 있어야 찾는다. 지도는 세 조각이다. 숲지기에게 물어봐라."',
+          '숲지기가 왜 거기서 나와? 숲지기에게 다시 말을 걸어 보자.',
+        ], () => saveGame())
       }
     }
     if (it.type === 'R' && it.open > 0 && it.open < 1) it.open = Math.min(1, it.open + dt * 2)
@@ -1122,6 +1263,8 @@ function sceneObjects() {
     else if (it.type === 'M') objs.push({ y: it.y + 6, f: () => drawNpc(it, LOOK_M) })
     else if (it.type === 'N') objs.push({ y: it.y + 6, f: () => drawNpc(it, LOOK_N) })
     else if (it.type === 'W') objs.push({ y: it.y + 6, f: () => drawNpc(it, LOOK_W, true) })
+    else if (it.type === 'Z') objs.push({ y: it.y + 6, f: () => (it.id === 'cat' ? drawCat(it) : drawNpc(it, LOOK_KID)) })
+    else if (it.type === 'I' && !it.collected) objs.push({ y: it.y, f: () => drawGroundItem(it) })
     else if (it.type === 'C') objs.push({ y: it.y + 12, f: () => drawSign(it.x, it.y) })
     else if (it.type === 'K' && !it.collected) objs.push({ y: it.y, f: () => drawKey(it.x, it.y) })
     else if (it.type === 'T') objs.push({ y: it.y + 10, f: () => drawTreasure(it) })
@@ -1469,6 +1612,147 @@ function drawNpc(it, look, sitting = false) {
   }
 }
 
+function drawCat(it) {
+  const { x, y } = it
+  const bob = it.moving ? Math.abs(Math.sin(it.walk * 2)) * 1.5 : Math.sin(elapsed * 2) * 0.6
+  ell(x, y + 12, 10, 3.5, 'rgba(0,0,0,0.25)')
+  const dir = it.facing === 'left' ? -1 : 1
+  ctx.save()
+  ctx.translate(x, y + 6 - bob)
+  ctx.scale(dir, 1)
+  // tail
+  ctx.strokeStyle = '#f4f1ea'
+  ctx.lineWidth = 3.4
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(-8, 0)
+  ctx.quadraticCurveTo(-15, -4 + Math.sin(elapsed * 4) * 3, -12, -10)
+  ctx.stroke()
+  // body
+  ctx.fillStyle = '#f4f1ea'
+  ctx.beginPath()
+  ctx.ellipse(0, 0, 10, 6.5, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#2b2430'
+  ctx.beginPath()
+  ctx.ellipse(-2, -1, 3.2, 2.4, 0, 0, Math.PI * 2)
+  ctx.fill()
+  // head
+  ctx.fillStyle = '#f4f1ea'
+  ctx.beginPath()
+  ctx.arc(9, -4, 5.6, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(5.6, -8)
+  ctx.lineTo(6.6, -13)
+  ctx.lineTo(9, -9)
+  ctx.moveTo(10, -9)
+  ctx.lineTo(12.5, -13)
+  ctx.lineTo(13.4, -7.6)
+  ctx.fill()
+  ctx.fillStyle = '#2b2430'
+  ctx.fillRect(9.6, -5.4, 1.8, 1.8)
+  ctx.fillRect(6.4, -5.4, 1.6, 1.6)
+  ctx.fillStyle = '#f08a96'
+  ctx.fillRect(11.6, -3, 1.6, 1.4)
+  // paws
+  ctx.fillStyle = '#e4e0d6'
+  ctx.fillRect(-5, 4, 3.4, 4)
+  ctx.fillRect(4, 4, 3.4, 4)
+  ctx.restore()
+  if (it.emote) drawEmote && drawEmote(ctx, x, y - 22, it.emote, elapsed)
+}
+
+function drawGroundItem(it) {
+  const { x, y } = it
+  const bob = Math.sin(elapsed * 3) * 2.5
+  const g = ctx.createRadialGradient(x, y, 2, x, y, 24)
+  g.addColorStop(0, 'rgba(255,235,140,0.5)')
+  g.addColorStop(1, 'rgba(255,235,140,0)')
+  ctx.fillStyle = g
+  ctx.fillRect(x - 24, y - 24, 48, 48)
+  ell(x, y + 11, 9, 3, 'rgba(0,0,0,0.25)')
+  drawItemIcon(it.id, x, y + bob, 1.5)
+  const k = (Math.sin(elapsed * 5) + 1) / 2
+  ctx.fillStyle = `rgba(255,255,255,${k})`
+  ctx.fillRect(x + 9, y - 13, 2, 2)
+}
+
+function drawItemIcon(id, x, y, s = 1) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(s, s)
+  if (id === 'key') {
+    ctx.restore()
+    keyIcon(x, y, s * 0.75)
+    return
+  }
+  if (id === 'gear') {
+    ctx.fillStyle = '#9aa3ad'
+    ctx.strokeStyle = '#4a5560'
+    ctx.lineWidth = 1.2
+    for (let i = 0; i < 8; i++) {
+      ctx.save()
+      ctx.rotate((i * Math.PI) / 4)
+      ctx.fillRect(-2, -9, 4, 4)
+      ctx.restore()
+    }
+    ctx.beginPath()
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#2a2f36'
+    ctx.beginPath()
+    ctx.arc(0, 0, 2.4, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (id === 'glasses') {
+    ctx.strokeStyle = '#7a4a22'
+    ctx.lineWidth = 1.8
+    ctx.fillStyle = 'rgba(180,225,255,0.45)'
+    for (const dx of [-5.2, 5.2]) {
+      ctx.beginPath()
+      ctx.arc(dx, 0, 4.4, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.beginPath()
+    ctx.moveTo(-0.8, -0.5)
+    ctx.lineTo(0.8, -0.5)
+    ctx.moveTo(-9.6, -1)
+    ctx.lineTo(-12, -3)
+    ctx.moveTo(9.6, -1)
+    ctx.lineTo(12, -3)
+    ctx.stroke()
+  } else if (PIECES.includes(id) || id === 'map') {
+    ctx.fillStyle = '#e8d49a'
+    ctx.strokeStyle = '#7a5a28'
+    ctx.lineWidth = 1.3
+    ctx.beginPath()
+    if (id === 'map') ctx.roundRect(-9, -7, 18, 14, 2)
+    else {
+      ctx.moveTo(-8, -6)
+      ctx.lineTo(3, -7)
+      ctx.lineTo(8, -1)
+      ctx.lineTo(4, 7)
+      ctx.lineTo(-7, 5)
+      ctx.closePath()
+    }
+    ctx.fill()
+    ctx.stroke()
+    ctx.strokeStyle = '#a0522d'
+    ctx.beginPath()
+    ctx.moveTo(-4, -2)
+    ctx.lineTo(0, 1)
+    ctx.lineTo(4, -3)
+    ctx.stroke()
+    if (id === 'map') {
+      ctx.fillStyle = '#c0392b'
+      ctx.fillRect(3, 2, 3, 3)
+    }
+  }
+  ctx.restore()
+}
+
 function drawSign(x, y) {
   ell(x + 2, y + 12, 12, 4, 'rgba(0,0,0,0.25)')
   ctx.fillStyle = '#7a5230'
@@ -1639,23 +1923,48 @@ function panel(x, y, w, h, r = 8, fill = 'rgba(18,14,8,0.78)', stroke = 'rgba(25
 }
 
 function drawInventory() {
-  panel(10, 10, 156, 40)
+  const slots = inventory.filter((id) => !PIECES.includes(id))
+  const pcs = inventory.filter((id) => PIECES.includes(id)).length
+  if (pcs) slots.push('piece')
+  const n = Math.max(1, slots.length)
+  panel(10, 10, 84 + n * 34, 40)
   ctx.textAlign = 'left'
   ctx.fillStyle = '#ffe9b0'
   ctx.font = 'bold 12px sans-serif'
   ctx.fillText('소지품', 20, 34)
-  for (let i = 0; i < 1; i++) {
+  for (let i = 0; i < n; i++) {
     ctx.fillStyle = 'rgba(255,255,255,0.08)'
     ctx.beginPath()
     ctx.roundRect(80 + i * 34, 17, 28, 26, 5)
     ctx.fill()
-    if (inventory[i] === 'key') keyIcon(94, 30, 1.1)
+    const id = slots[i]
+    if (!id) continue
+    if (id === 'piece') {
+      drawItemIcon('map1', 94 + i * 34, 28, 1)
+      ctx.fillStyle = '#ffe9b0'
+      ctx.font = 'bold 10px sans-serif'
+      ctx.textAlign = 'right'
+      ctx.fillText(`${pcs}/3`, 106 + i * 34, 41)
+      ctx.textAlign = 'left'
+    } else drawItemIcon(id, 94 + i * 34, 30, id === 'key' ? 1.4 : 1)
   }
   panel(W - 190, 10, 180, 28)
   ctx.textAlign = 'center'
   ctx.fillStyle = '#ffe9b0'
   ctx.font = 'bold 12px sans-serif'
   ctx.fillText(ROOM_TITLE[currentRoomKey], W - 100, 29)
+  // 현재 목표
+  const goal = objective(SH)
+  ctx.font = '12px sans-serif'
+  const gw = Math.min(W - 40, ctx.measureText(goal).width + 66)
+  panel(10, 56, gw, 24, 8, 'rgba(18,14,8,0.7)')
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#ffd24a'
+  ctx.font = 'bold 11px sans-serif'
+  ctx.fillText('목표', 20, 72)
+  ctx.fillStyle = '#fff3d0'
+  ctx.font = '12px sans-serif'
+  ctx.fillText(goal, 54, 72)
 }
 
 function wrapLines(text, maxW) {
@@ -1678,7 +1987,8 @@ function drawDialogue() {
   ctx.font = '15px sans-serif'
   const lines = wrapLines(dlg.text.slice(0, Math.floor(dlg.shown)), w - 36)
   const full = wrapLines(dlg.text, w - 36).length
-  const h = 40 + full * 22
+  const ch = dlg.choices
+  const h = 40 + full * 22 + (ch ? ch.length * 28 + 6 : 0)
   const y = H - h - 14
   panel(x, y, w, h, 12, 'rgba(14,10,6,0.9)', 'rgba(255,224,150,0.65)')
   // name tag
@@ -1691,7 +2001,20 @@ function drawDialogue() {
   ctx.fillStyle = '#fff'
   ctx.font = '15px sans-serif'
   lines.forEach((l, i) => ctx.fillText(l, x + 18, y + 38 + i * 22))
-  if (dlg.shown >= dlg.text.length) {
+  if (ch && dlg.shown >= dlg.text.length) {
+    dlg.rects = []
+    ch.forEach((o, i) => {
+      const oy = y + 40 + full * 22 + i * 28
+      const sel = i === dlg.sel
+      dlg.rects.push({ x: x + 18, y: oy, w: w - 36, h: 24 })
+      panel(x + 18, oy, w - 36, 24, 6, sel ? 'rgba(255,210,74,0.22)' : 'rgba(255,255,255,0.06)', sel ? '#ffd24a' : 'rgba(255,255,255,0.15)')
+      ctx.fillStyle = sel ? '#ffe066' : '#e8dcc0'
+      ctx.font = (sel ? 'bold ' : '') + '14px sans-serif'
+      ctx.textAlign = 'left'
+      ctx.fillText((sel ? '▶ ' : '   ') + o.label, x + 30, oy + 17)
+    })
+  }
+  if (dlg.shown >= dlg.text.length && !ch) {
     const b = Math.sin(elapsed * 6) * 2
     ctx.fillStyle = '#ffe066'
     ctx.beginPath()
@@ -1841,19 +2164,23 @@ function drawScene() {
 
 function drawEnding() {
   const k = Math.min(1, state.endT / 1.2)
-  ctx.fillStyle = `rgba(8,6,2,${0.82 * k})`
+  const e = ENDINGS[state.endKind] || ENDINGS.bury
+  ctx.fillStyle = `rgba(8,6,2,${0.86 * k})`
   ctx.fillRect(0, 0, W, H)
   ctx.globalAlpha = k
   ctx.textAlign = 'center'
-  ctx.font = 'bold 44px sans-serif'
+  ctx.font = 'bold 36px sans-serif'
   ctx.fillStyle = '#ffd24a'
-  ctx.fillText('— END —', W / 2, 220)
+  ctx.fillText(e.title, W / 2, 190)
   ctx.font = '18px sans-serif'
   ctx.fillStyle = '#ffe9c8'
-  ctx.fillText('낡은 양말 한 짝을 얻었다. (보물은 이미 누군가 가져갔다)', W / 2, 270)
+  e.lines.forEach((l, i) => ctx.fillText(l, W / 2, 250 + i * 34))
+  ctx.font = '13px sans-serif'
+  ctx.fillStyle = '#c8b898'
+  ctx.fillText('낡은 양말 1 · 지도 조각 3/3 · 고양이 두부 구출 · 안경 반환 · 톱니바퀴 반환', W / 2, 250 + e.lines.length * 34 + 18)
   ctx.font = '14px sans-serif'
   ctx.fillStyle = '#b8a888'
-  ctx.fillText('R 키로 처음부터 다시', W / 2, 320)
+  ctx.fillText('R 키로 처음부터 다시 (다른 결말도 있어요)', W / 2, 250 + e.lines.length * 34 + 56)
   ctx.globalAlpha = 1
 }
 
@@ -1896,3 +2223,5 @@ function loop(time) {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+window.__tv = { player, flags, inventory, state, H: SH, ROOMS, enterRoom, say, dlg, room: () => currentRoomKey }
