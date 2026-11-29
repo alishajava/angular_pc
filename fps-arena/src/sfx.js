@@ -61,7 +61,21 @@ export const sfx = {
   rifle: () => { noise(0.12, { f0: 3600, f1: 400, vol: 0.42 }); tone(120, 0.1, { vol: 0.28, type: 'triangle', slide: -60 }) },
   shotgun: () => { noise(0.34, { f0: 3000, f1: 160, vol: 0.7 }); tone(70, 0.3, { vol: 0.45, type: 'sawtooth', slide: -40 }) },
   empty: () => tone(900, 0.04, { vol: 0.12, type: 'square' }),
-  reload: () => { tone(420, 0.05, { vol: 0.12, type: 'square' }); tone(300, 0.07, { vol: 0.12, type: 'square', delay: 0.9 }); tone(520, 0.05, { vol: 0.14, type: 'square', delay: 1.1 }) },
+  // 재장전 소리: 무기별 동작 타이밍에 맞춰 딸깍
+  reload: (id, dur) => {
+    const click = (at, f = 420, v = 0.12) => { tone(f, 0.05, { vol: v, type: 'square', delay: at }); noise(0.05, { f0: 3000, f1: 1200, vol: 0.12, delay: at }) }
+    if (id === 'shotgun') {
+      click(dur * 0.06, 180, 0.16)
+      for (let i = 0; i < 4; i++) click(dur * (0.2 + i * 0.16), 520 + i * 40, 0.1)
+      click(dur * 0.86, 240, 0.2)
+    } else {
+      click(dur * 0.24, 330)
+      click(dur * 0.62, 500, 0.15)
+      click(dur * 0.86, id === 'rifle' ? 280 : 380, 0.14)
+      click(dur * 0.9, 560, 0.1)
+    }
+  },
+  pump: () => { tone(260, 0.05, { vol: 0.12, type: 'square', delay: 0.2 }); noise(0.05, { f0: 2500, f1: 900, vol: 0.14, delay: 0.2 }); tone(340, 0.06, { vol: 0.14, type: 'square', delay: 0.36 }); noise(0.05, { f0: 2500, f1: 900, vol: 0.14, delay: 0.36 }) },
   enemyShot: (near = 1) => { noise(0.14, { f0: 2400, f1: 300, vol: 0.2 * near, type: 'bandpass', q: 0.8 }); tone(200, 0.1, { vol: 0.1 * near, type: 'square', slide: -100 }) },
   hit: (head) => (head ? (tone(1500, 0.08, { vol: 0.2, type: 'triangle' }), tone(2200, 0.1, { vol: 0.16, type: 'triangle', delay: 0.04 })) : tone(900, 0.05, { vol: 0.15, type: 'triangle' })),
   kill: () => tone(500, 0.18, { vol: 0.18, type: 'triangle', slide: 400 }),

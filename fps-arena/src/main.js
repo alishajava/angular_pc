@@ -1,7 +1,7 @@
 // FPS 아레나 — 웨이브 서바이벌 (three.js, 1인칭)
 import * as THREE from 'three'
 import { buildArena, HALF, resolveXZ, groundAt, rayWorld } from './world.js'
-import { WEAPONS, makeViewModel } from './weapons.js'
+import { WEAPONS, makeViewModel, animateViewModel } from './weapons.js'
 import { ETYPES, makeEnemy, setEnemyPos, rayEnemy, updateEnemy } from './enemies.js'
 import { createFx } from './fx.js'
 import { unlockAudio, sfx, toggleMute, isMuted } from './sfx.js'
@@ -50,7 +50,7 @@ window.addEventListener('resize', resize)
 resize()
 
 const { colliders } = buildArena(scene)
-const fx = createFx(scene)
+const fx = createFx(scene, 16)
 
 // 하늘 오브젝트(구름 느낌의 기둥 조명 대신 간단한 하늘 반구)
 {
@@ -76,7 +76,7 @@ $('best').textContent = best.score ? `최고 기록: ${best.score}점 (웨이브
 
 const P = {
   x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true,
-  health: 100, maxHealth: 100, crouch: 0, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
+  health: 100, maxHealth: 100, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
   ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
 }
 const RADIUS = 0.38
@@ -189,7 +189,8 @@ function startReload() {
   const a = P.ammo[P.weapon]
   if (P.reloadT > 0 || P.swapT > 0 || a.mag >= w.mag || a.reserve <= 0) return
   P.reloadT = w.reload
-  sfx.reload()
+  sfx.reload(w.id, w.reload)
+  P.magDropped = false
 }
 const tmpV = new THREE.Vector3()
 const fwd = new THREE.Vector3()
@@ -221,7 +222,9 @@ function fire() {
   a.mag--
   P.fireCd = w.rate
   P.shots++
+  P.shotT = 0
   sfx[w.id]()
+  if (w.id === 'shotgun') { sfx.pump(); P.pumpPending = true } else ejectCasing(false)
   // 조준 방향은 카메라가 아니라 현재 시점(yaw/pitch)에서 바로 계산한다 (프레임 지연 없이 정확하게)
   const ox = P.x, oy = P.y + eyeH(), oz = P.z
   const cp = Math.cos(P.pitch), sp0 = Math.sin(P.pitch)
@@ -272,6 +275,18 @@ function fire() {
   P.yaw += (Math.random() - 0.5) * 0.004 * w.kick
   P.bloom = Math.min(0.045, P.bloom + w.bloom)
   if (a.mag === 0 && a.reserve > 0) setTimeout(() => { if (state === 'playing') startReload() }, 250)
+}
+
+// 탄피 · 빈 탄환 배출 (총의 오른쪽 위에서 튀어나와 바닥에 떨어진다)
+function ejectCasing(shell) {
+  const vm = vms[P.weapon]
+  const e = vm.userData.parts.eject
+  camera.updateMatrixWorld(true)
+  const at = vm.localToWorld(new THREE.Vector3(e[0], e[1], e[2]))
+  const rx = Math.cos(P.yaw)
+  const rz = -Math.sin(P.yaw)
+  const kv = 2.2 + Math.random() * 1.4
+  fx.chip(at.x, at.y, at.z, rx * kv + (Math.random() - 0.5), 3.2, rz * kv + (Math.random() - 0.5), shell ? 0xd33a2a : 0xd9a441, shell ? 0.035 : 0.02, shell ? 0.035 : 0.02, shell ? 0.085 : 0.05, 1.6)
 }
 
 function hurtEnemy(e, dmg, head, at) {
@@ -455,7 +470,7 @@ function startGame() {
   enemies.length = 0
   pickups = []
   enemyEnv.others = enemies
-  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0 })
+  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0 })
   P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
   score = 0
@@ -595,6 +610,8 @@ function update(dt) {
   if (P.onGround) P.bob += moving * dt * (sprint ? 1.5 : 1.2)
   // 무기
   P.fireCd = Math.max(0, P.fireCd - dt)
+  P.shotT += dt
+  if (P.pumpPending && P.shotT > 0.26) { P.pumpPending = false; ejectCasing(true) }
   P.bloom = Math.max(0, P.bloom - dt * 0.08)
   P.kick = Math.max(0, P.kick - dt * 9)
   if (P.swapT > 0) {
@@ -640,14 +657,22 @@ function updateCameraAndViewmodel(dt) {
   } else camera.rotation.z = 0
   camera.rotation.y = P.yaw
   camera.rotation.x = P.pitch
-  // 무기: 반동 · 흔들림 · 재장전 / 교체 모션
-  let dip = 0
-  let tilt = 0
+  // 무기: 반동 · 흔들림 · 교체 모션 + 무기별 부품 애니메이션(슬라이드/펌프/탄창/총열)
   const w = WEAPONS[P.weapon]
-  if (P.reloadT > 0) { const k = 1 - P.reloadT / w.reload; dip = Math.sin(k * Math.PI) * 0.18; tilt = Math.sin(k * Math.PI) * 0.7 }
-  if (P.swapT > 0) { const k = 1 - P.swapT / 0.32; dip += Math.sin(k * Math.PI) * 0.3 }
+  let dip = 0
+  if (P.swapT > 0) { const k = 1 - P.swapT / 0.32; dip = Math.sin(k * Math.PI) * 0.3 }
+  const rk = P.reloadT > 0 ? 1 - P.reloadT / w.reload : -1
+  const vmNow = vms[P.weapon]
+  animateViewModel(vmNow, w.id, { shotT: P.shotT, rk, empty: P.ammo[P.weapon].mag === 0 })
+  // 다 쓴 탄창이 떨어지는 순간
+  if (rk >= 0.28 && !P.magDropped && w.id !== 'shotgun' && vmNow.userData.parts.mag) {
+    P.magDropped = true
+    camera.updateMatrixWorld(true)
+    const at = vmNow.localToWorld(new THREE.Vector3(0, -0.12, 0))
+    fx.chip(at.x, at.y, at.z, (Math.random() - 0.5) * 0.8, -0.5, (Math.random() - 0.5) * 0.8, 0x15171b, 0.045, 0.12, 0.06, 1.8)
+  }
   vmHolder.position.set(0.22 + bobX * 0.4, -0.21 + bobY * 0.6 - dip, -0.36 + P.kick * 0.035)
-  vmHolder.rotation.set(P.kick * 0.03 - tilt * 0.5, 0, tilt * 0.3)
+  vmHolder.rotation.set(P.kick * 0.03, 0, 0)
   const targetFov = 78 + (Math.hypot(P.vx, P.vz) > 8 ? 4 : 0)
   camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6)
   camera.updateProjectionMatrix()

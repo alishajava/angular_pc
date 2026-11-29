@@ -1,7 +1,7 @@
 // 충돌 효과: 파편(인스턴스 박스) · 불꽃 · 연기/불 스프라이트 풀
 import * as THREE from 'three'
 
-export function createFx(root) {
+export function createFx(root, gravity = 900) {
   const MAXD = 180
   const geo = new THREE.BoxGeometry(1, 1, 1)
   const debris = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }), MAXD)
@@ -76,7 +76,7 @@ export function createFx(root) {
       if (d.life <= 0) continue
       d.life -= dt
       if (d.life <= 0) { m.makeScale(0, 0, 0); debris.setMatrixAt(i, m); continue }
-      d.vy -= 900 * dt
+      d.vy -= gravity * dt
       d.x += d.vx * dt
       d.y += d.vy * dt
       d.z += d.vz * dt
