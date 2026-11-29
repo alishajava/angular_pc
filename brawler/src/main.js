@@ -37,6 +37,9 @@ const ATTACKS = {
   punch: { startup: 0.08, active: 0.08, recovery: 0.14, range: 52, damage: 10, knockback: 36 },
   kick: { startup: 0.14, active: 0.1, recovery: 0.22, range: 60, damage: 16, knockback: 80 },
   ultimate: { startup: 0.15, active: 0.2, recovery: 0.35, range: 150, damage: 35, knockback: 90 },
+  // 대시 중에 J/K를 누르면 나가는 강한 기술: 앞으로 돌진하며 지나가는 적을 전부 맞힌다
+  dashpunch: { startup: 0.06, active: 0.2, recovery: 0.26, range: 66, damage: 24, knockback: 120, lunge: 520, multi: true, pose: 'punch', gauge: 14, label: '대시 펀치!' },
+  dashkick: { startup: 0.08, active: 0.26, recovery: 0.36, range: 80, damage: 36, knockback: 200, lunge: 430, multi: true, pose: 'kick', gauge: 20, label: '플라잉 킥!' },
   // Not a simple knockback like the others - resolvePlayerThrow launches
   // the grabbed enemy into its own little gravity arc (see the enemy
   // 'thrown' state in updateEnemies), so `knockback` here is unused but
@@ -63,24 +66,24 @@ let lastKickPress = -9999
 // losing fight still builds toward a comeback). At max, L unleashes a big
 // 360-degree hit that also makes the player briefly invulnerable.
 const GAUGE_MAX = 100
-const GAUGE_PER_HIT = 6
+const GAUGE_PER_HIT = 5
 const GAUGE_PER_HURT = 15
 
 const ENEMY_TYPES = {
-  thug: { hp: 28, speed: 85, damage: 8, attackRange: 48, telegraph: 0.32, active: 0.14, cooldown: 0.85, color: '#c0564a' },
+  thug: { hp: 40, speed: 95, damage: 10, attackRange: 50, telegraph: 0.26, active: 0.14, cooldown: 0.7, color: '#c0564a' },
   // 빠르지만 약한 돌격병
-  runner: { hp: 16, speed: 150, damage: 6, attackRange: 44, telegraph: 0.18, active: 0.12, cooldown: 0.55, color: '#3aa07a', size: 0.92 },
+  runner: { hp: 24, speed: 165, damage: 8, attackRange: 46, telegraph: 0.15, active: 0.12, cooldown: 0.45, color: '#3aa07a', size: 0.92 },
   // 느리고 단단한 덩치. 한 방이 아프다
-  brute: { hp: 85, speed: 50, damage: 20, attackRange: 58, telegraph: 0.55, active: 0.22, cooldown: 1.3, color: '#9a7440', size: 1.18, kb: 60 },
+  brute: { hp: 125, speed: 58, damage: 24, attackRange: 60, telegraph: 0.46, active: 0.22, cooldown: 1.1, color: '#9a7440', size: 1.18, kb: 70 },
   // 멀리서 총을 쏜다 (같은 줄에 서면 총알이 날아온다)
-  gunman: { hp: 22, speed: 70, damage: 9, attackRange: 360, keepDist: 250, ranged: true, telegraph: 0.55, active: 0.1, cooldown: 1.9, color: '#4a6a90' },
-  boss: { hp: 170, speed: 58, damage: 16, attackRange: 58, telegraph: 0.42, active: 0.2, cooldown: 1.0, color: '#7b3fa0', size: 1.25, bar: true },
+  gunman: { hp: 32, speed: 78, damage: 11, attackRange: 360, keepDist: 250, ranged: true, telegraph: 0.45, active: 0.1, cooldown: 1.45, color: '#4a6a90' },
+  boss: { hp: 270, speed: 66, damage: 19, attackRange: 60, telegraph: 0.34, active: 0.2, cooldown: 0.8, color: '#7b3fa0', size: 1.25, bar: true },
   // 챕터 2 보스: 멀리서 돌진해 들이받는다
-  captain: { hp: 270, speed: 68, damage: 18, attackRange: 62, telegraph: 0.38, active: 0.2, cooldown: 0.9, color: '#2f6aa8', size: 1.28, bar: true, chg: { min: 150, max: 480, tele: 0.65, speed: 520, dur: 0.5, extra: 10, cd: 1.2, chance: 1.6 } },
+  captain: { hp: 400, speed: 76, damage: 22, attackRange: 64, telegraph: 0.32, active: 0.2, cooldown: 0.75, color: '#2f6aa8', size: 1.28, bar: true, chg: { min: 150, max: 480, tele: 0.55, speed: 540, dur: 0.5, extra: 12, cd: 1.0, chance: 1.8 } },
   // 챕터 3: 날렵한 여성 자객. 발차기와 도약 돌진을 쓴다
-  vixen: { hp: 42, speed: 118, damage: 10, attackRange: 56, telegraph: 0.24, active: 0.14, cooldown: 0.7, color: '#c02a52', size: 0.98, chg: { min: 90, max: 280, tele: 0.3, speed: 440, dur: 0.28, extra: 6, cd: 0.5, chance: 2.2 } },
+  vixen: { hp: 60, speed: 130, damage: 12, attackRange: 58, telegraph: 0.2, active: 0.14, cooldown: 0.55, color: '#c02a52', size: 0.98, chg: { min: 90, max: 280, tele: 0.26, speed: 460, dur: 0.28, extra: 8, cd: 0.4, chance: 2.4 } },
   // 챕터 3 보스: 클럽의 마담. 돌진 + 3갈래 부채꼴 사격
-  madam: { hp: 340, speed: 92, damage: 16, attackRange: 60, telegraph: 0.3, active: 0.16, cooldown: 0.75, color: '#8a1f6a', size: 1.25, bar: true, fan: true, chg: { min: 120, max: 420, tele: 0.42, speed: 520, dur: 0.4, extra: 10, cd: 0.9, chance: 1.8 } },
+  madam: { hp: 500, speed: 100, damage: 19, attackRange: 62, telegraph: 0.26, active: 0.16, cooldown: 0.65, color: '#8a1f6a', size: 1.25, bar: true, fan: true, chg: { min: 120, max: 420, tele: 0.36, speed: 540, dur: 0.4, extra: 12, cd: 0.75, chance: 2.0 } },
 }
 
 // Classic beat-em-up pacing: crossing a trigger spawns that wave and locks
@@ -95,10 +98,10 @@ const CHAPTERS = [
     title: '황혼의 거리',
     theme: 'street',
     waves: [
-      { triggerX: 480, enemies: [E('thug', 0, -50), E('runner', 40, 45)] },
-      { triggerX: 1150, enemies: [E('thug', 0, -55), E('thug', 30, 0), E('runner', 60, 55)] },
-      { triggerX: 1750, enemies: [E('gunman', 0, -50), E('thug', 40, 10), E('thug', 70, 55)] },
-      { triggerX: 2350, enemies: [E('boss', 0, 0), E('runner', 70, -55)] },
+      { triggerX: 480, enemies: [E('thug', 0, -50), E('runner', 40, 45), E('thug', 80, 0)] },
+      { triggerX: 1150, enemies: [E('thug', 0, -55), E('thug', 30, 0), E('runner', 60, 55), E('runner', 90, -20)] },
+      { triggerX: 1750, enemies: [E('gunman', 0, -50), E('thug', 40, 10), E('thug', 70, 55), E('gunman', 100, 40)] },
+      { triggerX: 2350, enemies: [E('boss', 0, 0), E('runner', 70, -55), E('thug', 110, 50)] },
     ],
   },
   {
@@ -106,11 +109,11 @@ const CHAPTERS = [
     title: '노을 진 항구',
     theme: 'harbor',
     waves: [
-      { triggerX: 450, enemies: [E('runner', 0, -55), E('runner', 40, 50), E('thug', 80, 0)] },
+      { triggerX: 450, enemies: [E('runner', 0, -55), E('runner', 40, 50), E('thug', 80, 0), E('thug', 110, -40)] },
       { triggerX: 1000, enemies: [E('gunman', 0, -55), E('gunman', 30, 55), E('brute', 90, 0)] },
       { triggerX: 1650, enemies: [E('brute', 0, 0), E('thug', 40, -55), E('runner', 70, 55), E('runner', 100, -20)] },
       { triggerX: 2250, enemies: [E('gunman', 0, -55), E('brute', 40, 20), E('thug', 80, -20), E('runner', 110, 55)] },
-      { triggerX: 2850, enemies: [E('captain', 0, 0), E('gunman', 50, -55), E('gunman', 80, 55)] },
+      { triggerX: 2850, enemies: [E('captain', 0, 0), E('gunman', 50, -55), E('gunman', 80, 55), E('brute', 120, 0)] },
     ],
   },
   {
@@ -118,11 +121,11 @@ const CHAPTERS = [
     title: '네온 클럽가',
     theme: 'neon',
     waves: [
-      { triggerX: 450, enemies: [E('vixen', 0, -50), E('runner', 40, 50), E('runner', 70, 0)] },
+      { triggerX: 450, enemies: [E('vixen', 0, -50), E('runner', 40, 50), E('runner', 70, 0), E('vixen', 100, 30)] },
       { triggerX: 1000, enemies: [E('gunman', 0, -55), E('gunman', 30, 55), E('vixen', 80, 0)] },
       { triggerX: 1600, enemies: [E('brute', 0, -30), E('brute', 40, 40), E('vixen', 90, 0)] },
       { triggerX: 2200, enemies: [E('vixen', 0, -55), E('vixen', 40, 55), E('gunman', 80, 0), E('thug', 110, -30), E('runner', 130, 40)] },
-      { triggerX: 2800, enemies: [E('madam', 0, 0), E('vixen', 60, -55), E('gunman', 90, 55)] },
+      { triggerX: 2800, enemies: [E('madam', 0, 0), E('vixen', 60, -55), E('gunman', 90, 55), E('vixen', 120, 40)] },
     ],
   },
 ]
@@ -136,11 +139,11 @@ const MG_INTERVAL = 0.085
 const GL_AMMO = 5
 const GL_BLAST = { rx: 150, ry: 78, dmg: 72 }
 const HAND_BLAST = { rx: 120, ry: 62, dmg: 55 }
-const ITEM_KINDS = [['grenade', 0.28], ['mg', 0.22], ['gl', 0.16], ['heal', 0.34]]
+const ITEM_KINDS = [['grenade', 0.3], ['mg', 0.24], ['gl', 0.18], ['heal', 0.28]]
 
 const HITSTUN_DURATION = 0.3
 // 경직이 풀린 직후 잠깐은 다시 경직되지 않는다 (약공격 연타로 보스까지 계속 묶어두는 것 방지)
-const STUN_IMMUNITY = 0.45
+const STUN_IMMUNITY = 0.55
 const DEATH_FADE = 0.4
 
 function makePlayer() {
@@ -311,6 +314,15 @@ window.addEventListener('keydown', (e) => {
     }
   }
 
+  const dashCancel = (state.player.dashing || state.player.dashGrace > 0) && state.player.hitstunTimer <= 0 && !state.player.attack && !state.player.jumping
+  if (dashCancel && (key === 'j' || key === 'k') && !isRepeat) {
+    const pl = state.player
+    pl.dashing = false
+    pl.dashGrace = 0
+    pl.facing = pl.dashDir
+    startAttack(key === 'j' ? 'dashpunch' : 'dashkick')
+    return
+  }
   if (key === 'j') {
     const now = performance.now()
     const isThrow = now - lastKickPress <= THROW_WINDOW
@@ -356,8 +368,11 @@ const MOVE_KEYS = {
 
 function startAttack(type) {
   const p = state.player
-  p.attack = { type, phase: 'startup', t: 0, resolved: false }
-  if (type !== 'ultimate') sfx.whoosh()
+  p.attack = { type, phase: 'startup', t: 0, resolved: false, hit: new Set() }
+  if (ATTACKS[type].lunge) {
+    state.moveBanner = { text: ATTACKS[type].label, t: 0.9 }
+    sfx.heavy()
+  } else if (type !== 'ultimate') sfx.whoosh()
   if (type === 'ultimate') {
     sfx.heavy()
     p.gauge = 0
@@ -392,6 +407,8 @@ function updatePlayer(dt) {
   if (p.flashTimer > 0) p.flashTimer -= dt
   if (p.invulnTimer > 0) p.invulnTimer -= dt
   if (p.ultimateFlash > 0) p.ultimateFlash -= dt
+  if (p.dashGrace > 0) p.dashGrace -= dt
+  if (state.moveBanner && state.moveBanner.t > 0) state.moveBanner.t -= dt
 
   if (p.jumping) {
     p.vz -= GRAVITY * dt
@@ -408,7 +425,10 @@ function updatePlayer(dt) {
     p.moving = true
     p.walkPhase += dt * 20 // fast leg blur, faster than the normal run cycle
     p.x = clamp(p.x + p.dashDir * DASH_SPEED * dt, 40, playerMaxX())
-    if (p.dashTimer <= 0) p.dashing = false
+    if (p.dashTimer <= 0) {
+      p.dashing = false
+      p.dashGrace = 0.22 // 대시가 끝난 직후에도 잠깐 대시 공격으로 이어갈 수 있다
+    }
     return // skip the hitstun/attack/movement branch below entirely
   }
 
@@ -457,6 +477,10 @@ function updatePlayerAttack(dt) {
   const atk = p.attack
   const def = ATTACKS[atk.type]
   atk.t += dt
+  if (def.lunge && atk.phase !== 'recovery') {
+    p.x = clamp(p.x + p.facing * def.lunge * dt, 40, playerMaxX())
+    if (atk.phase === 'active') resolveLungeHit(atk, def)
+  }
   if (atk.phase === 'startup' && atk.t >= def.startup) {
     atk.phase = 'active'
     atk.t = 0
@@ -465,7 +489,7 @@ function updatePlayerAttack(dt) {
     // Resolved exactly once on entering the active window - not "while
     // active", which would hit every frame of it instead of just once.
     if (!atk.resolved) {
-      resolvePlayerHit(atk.type)
+      if (!def.lunge) resolvePlayerHit(atk.type)
       atk.resolved = true
     }
     if (atk.t >= def.active) {
@@ -474,6 +498,22 @@ function updatePlayerAttack(dt) {
     }
   } else if (atk.phase === 'recovery') {
     if (atk.t >= def.recovery) p.attack = null
+  }
+}
+
+// 대시 공격: 돌진하는 동안 앞에 닿는 적을 한 번씩 모두 맞힌다 (쓰러지는 적은 크게 밀려난다)
+function resolveLungeHit(atk, def) {
+  const p = state.player
+  for (const en of state.enemies) {
+    if (en.state === 'dead' || atk.hit.has(en)) continue
+    const dx = en.x - p.x
+    const dy = en.y - p.y
+    const inFront = p.facing > 0 ? dx > -20 : dx < 20
+    if (!inFront || Math.abs(dx) > def.range || Math.abs(dy) > 52) continue
+    atk.hit.add(en)
+    damageEnemy(en, def.damage, Math.sign(dx || p.facing) * def.knockback)
+    en.stunImmunity = 0
+    p.gauge = Math.min(GAUGE_MAX, p.gauge + def.gauge)
   }
 }
 
@@ -574,7 +614,7 @@ function killEnemy(en) {
   en.deathTimer = DEATH_FADE
   en.charging = false
   en.fanShot = false
-  if (Math.random() < 0.22) spawnItem(en.x, en.y)
+  if (Math.random() < 0.17) spawnItem(en.x, en.y)
 }
 
 function damageEnemy(en, dmg, knockbackDx) {
@@ -1886,12 +1926,12 @@ function drawPlayerSprite() {
   const shadowShrink = clamp(1 - p.z / 160, 0.55, 1)
   drawShadow(p.x, p.y, depthScale(p.y) * shadowShrink)
 
-  if (p.dashing) {
+  if (p.dashing || (p.attack && ATTACKS[p.attack.type].lunge && p.attack.phase !== 'recovery')) {
     // Cheap afterimage trail: a few faint copies behind the dash direction,
     // fading out with distance - no history buffer needed since the dash
     // moves in a straight line, so a fixed offset per copy is enough.
     for (let i = 3; i >= 1; i--) {
-      drawHumanoid(p.x - p.dashDir * i * 14, p.y, {
+      drawHumanoid(p.x - p.facing * i * 14, p.y, {
         style: 'player',
         color: '#3f7fd1',
         facing: p.facing,
@@ -1910,7 +1950,7 @@ function drawPlayerSprite() {
     walkPhase: p.walkPhase,
     moving: p.moving,
     attacking: !!p.attack && (p.attack.phase !== 'recovery' || p.attack.type === 'throw'),
-    attackType: p.attack && p.attack.type,
+    attackType: p.attack && (ATTACKS[p.attack.type].pose || p.attack.type),
     throwPhase: p.attack && p.attack.type === 'throw' ? p.attack.phase : p.nadeAnim > 0 && !p.attack ? 'recovery' : null,
     throwP: p.attack && p.attack.type === 'throw' ? Math.min(1, p.attack.t / ATTACKS.throw[p.attack.phase]) : p.nadeAnim > 0 ? clamp(1 - p.nadeAnim / 0.3, 0, 1) : 0,
     gun: p.gun && p.gun.ammo > 0 && !p.attack && p.nadeAnim <= 0 ? p.gun.kind : null,
@@ -2156,6 +2196,23 @@ function drawUltimateFlash() {
 
 function drawHud() {
   const p = state.player
+  if (state.moveBanner && state.moveBanner.t > 0) {
+    const k = Math.min(1, state.moveBanner.t / 0.25)
+    ctx.save()
+    ctx.globalAlpha = k
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'italic 900 40px sans-serif'
+    ctx.lineWidth = 7
+    ctx.strokeStyle = '#7a1a10'
+    ctx.strokeText(state.moveBanner.text, canvas.width / 2, 110)
+    const g = ctx.createLinearGradient(0, 90, 0, 130)
+    g.addColorStop(0, '#fff1a0')
+    g.addColorStop(1, '#ff7a2a')
+    ctx.fillStyle = g
+    ctx.fillText(state.moveBanner.text, canvas.width / 2, 110)
+    ctx.restore()
+  }
   ctx.fillStyle = 'rgba(0,0,0,0.5)'
   ctx.fillRect(16, 16, 220, 22)
   ctx.fillStyle = '#4dff88'
@@ -2353,3 +2410,5 @@ function loop(time) {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+window.__brawler = { get state() { return state }, makeEnemy }
