@@ -15,6 +15,39 @@ const PORTRAIT_IMAGES = {
   haram: { soft: 'portraits/haram_soft.webp' },
 }
 
+
+// 대사 텍스트를 읽기 좋게: "이름: 대사"는 화자 칩, 【공지】는 박스, 나머지는 지문으로
+const SPEAKER_COLORS = { 다은: '#ffb3c6', 서준: '#7fb2ff', 리아: '#ff8a7a', 은서: '#8fd8c8', 하람: '#ffc27a' }
+function escapeHtml(t) {
+  return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+function formatDialogue(text, defaultSpeaker = '') {
+  const out = []
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim()
+    if (!line) continue
+    const notice = line.match(/^【(.+?)】\s*(.*)$/)
+    if (notice) {
+      out.push(`<div class="dl notice"><b>${escapeHtml(notice[1])}</b> ${escapeHtml(notice[2])}</div>`)
+      continue
+    }
+    const say = line.match(/^([가-힣A-Za-z]{1,6}):\s*(.+)$/)
+    if (say) {
+      const c = SPEAKER_COLORS[say[1]] || '#ffd0e0'
+      out.push(`<div class="dl say"><span class="who" style="--c:${c}">${escapeHtml(say[1])}</span><span class="tx">${escapeHtml(say[2])}</span></div>`)
+      continue
+    }
+    const quoted = line.match(/^["“](.+?)["”]$/)
+    if (quoted && defaultSpeaker) {
+      const c = SPEAKER_COLORS[defaultSpeaker] || '#ffd0e0'
+      out.push(`<div class="dl say"><span class="who" style="--c:${c}">${escapeHtml(defaultSpeaker)}</span><span class="tx">${escapeHtml(quoted[1])}</span></div>`)
+      continue
+    }
+    out.push(`<div class="dl nar">${escapeHtml(line)}</div>`)
+  }
+  return out.join('')
+}
+
 function renderPortrait(ch, mood) {
   const images = PORTRAIT_IMAGES[ch.id]
   const src = images[mood] || images.soft
@@ -44,7 +77,7 @@ const LOCATION_SPOTS = [
 const PLAYER_START = { x: 500, y: 400 }
 const PLAYER_SPEED = 160
 const INTERACT_RANGE = 48
-const SPRITE_R = 26
+const SPRITE_R = 30
 
 const charImages = {}
 for (const id of Object.keys(PORTRAIT_IMAGES)) {
@@ -134,80 +167,194 @@ function drawCharSprite(ctx, id, spot) {
   ctx.stroke()
 }
 
-function drawField(ctx) {
-  ctx.clearRect(0, 0, FIELD_W, FIELD_H)
-  ctx.fillStyle = '#2a2419'
-  ctx.fillRect(0, 0, FIELD_W, FIELD_H)
-  ctx.strokeStyle = 'rgba(255,255,255,0.04)'
-  ctx.lineWidth = 4
-  for (let i = 0; i < 9; i++) {
-    ctx.beginPath()
-    ctx.moveTo(0, 90 + i * 85)
-    ctx.lineTo(FIELD_W, 90 + i * 85)
-    ctx.stroke()
+const SPOT_ICONS = { gallery: '🖼', square: '⛲', library: '📚', cafe: '☕', park: '🌳', reading: '📖', styling: '💄', stage: '🎤' }
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, r)
+}
+
+function drawChip(ctx, text, x, y, opts = {}) {
+  const { font = 'bold 12px sans-serif', fg = '#fff', bg = 'rgba(20,14,34,0.72)', border = 'rgba(255,255,255,0.18)', padX = 10, h = 20 } = opts
+  ctx.font = font
+  const w = ctx.measureText(text).width + padX * 2
+  roundRectPath(ctx, x - w / 2, y - h / 2, w, h, h / 2)
+  ctx.fillStyle = bg
+  ctx.fill()
+  ctx.strokeStyle = border
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.fillStyle = fg
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(text, x, y + 0.5)
+  ctx.textBaseline = 'alphabetic'
+}
+
+let fieldBg = null
+function getFieldBackdrop() {
+  if (fieldBg) return fieldBg
+  const c = document.createElement('canvas')
+  c.width = FIELD_W
+  c.height = FIELD_H
+  const g = c.getContext('2d')
+  const sky = g.createLinearGradient(0, 0, 0, FIELD_H)
+  sky.addColorStop(0, '#3a2b5c')
+  sky.addColorStop(0.5, '#2e2250')
+  sky.addColorStop(1, '#241a3e')
+  g.fillStyle = sky
+  g.fillRect(0, 0, FIELD_W, FIELD_H)
+  // 바닥 타일
+  for (let y = 0; y < FIELD_H; y += 50) {
+    for (let x = 0; x < FIELD_W; x += 50) {
+      const odd = ((x + y) / 50) % 2 === 0
+      g.fillStyle = odd ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)'
+      g.fillRect(x, y, 50, 50)
+    }
   }
+  // 광장 중앙 길: 중앙에서 각 장소로 이어지는 길
+  g.lineCap = 'round'
+  for (const sp of LOCATION_SPOTS) {
+    g.strokeStyle = 'rgba(255,224,170,0.09)'
+    g.lineWidth = 34
+    g.beginPath()
+    g.moveTo(PLAYER_START.x, PLAYER_START.y)
+    g.lineTo(sp.x, sp.y)
+    g.stroke()
+    g.strokeStyle = 'rgba(255,224,170,0.14)'
+    g.lineWidth = 2
+    g.setLineDash([2, 12])
+    g.stroke()
+    g.setLineDash([])
+  }
+  const hub = g.createRadialGradient(PLAYER_START.x, PLAYER_START.y, 10, PLAYER_START.x, PLAYER_START.y, 110)
+  hub.addColorStop(0, 'rgba(255,214,140,0.22)')
+  hub.addColorStop(1, 'rgba(255,214,140,0)')
+  g.fillStyle = hub
+  g.fillRect(0, 0, FIELD_W, FIELD_H)
+  // 비네트
+  const vg = g.createRadialGradient(FIELD_W / 2, FIELD_H / 2, FIELD_H * 0.45, FIELD_W / 2, FIELD_H / 2, FIELD_H * 0.95)
+  vg.addColorStop(0, 'rgba(0,0,0,0)')
+  vg.addColorStop(1, 'rgba(8,4,18,0.55)')
+  g.fillStyle = vg
+  g.fillRect(0, 0, FIELD_W, FIELD_H)
+  fieldBg = c
+  return c
+}
+
+function drawField(ctx) {
+  const t = performance.now() / 1000
+  ctx.clearRect(0, 0, FIELD_W, FIELD_H)
+  ctx.drawImage(getFieldBackdrop(), 0, 0)
 
   for (const spot of LOCATION_SPOTS) {
     const charId = field.placement[spot.id]
-    ctx.fillStyle = 'rgba(255,255,255,0.05)'
+    const near = Math.hypot(field.playerX - spot.x, field.playerY - spot.y) < INTERACT_RANGE + 40
+    // 장소 바닥 원판
+    const plate = ctx.createRadialGradient(spot.x, spot.y, 8, spot.x, spot.y, 72)
+    plate.addColorStop(0, charId ? 'rgba(255,214,150,0.30)' : 'rgba(255,255,255,0.10)')
+    plate.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = plate
     ctx.beginPath()
-    ctx.arc(spot.x, spot.y, 58, 0, Math.PI * 2)
+    ctx.arc(spot.x, spot.y, 72, 0, Math.PI * 2)
     ctx.fill()
-    ctx.textAlign = 'center'
-    ctx.font = '10px sans-serif'
-    ctx.fillStyle = 'rgba(255,255,255,0.4)'
-    ctx.fillText(spot.label, spot.x, spot.y + 48)
 
     if (charId) {
       const ch = state.chars.find((c) => c.id === charId)
-      drawCharSprite(ctx, charId, spot)
-      ctx.fillStyle = '#fff'
-      ctx.font = 'bold 12px sans-serif'
-      ctx.fillText(ch.name, spot.x, spot.y - 38)
-      ctx.fillStyle = '#ff8fab'
-      ctx.font = '11px sans-serif'
-      ctx.fillText(heartsFor(ch.affection), spot.x, spot.y + 62)
-    } else {
-      // Still a place, just nobody there today - a dim empty ring rather
-      // than erasing the location entirely, so an empty spot still reads
-      // as "I checked here" rather than "this isn't a real location".
-      ctx.strokeStyle = 'rgba(255,255,255,0.15)'
-      ctx.lineWidth = 2
+      const pulse = near ? 1 + Math.sin(t * 6) * 0.04 : 1
+      ctx.save()
+      ctx.translate(spot.x, spot.y)
+      ctx.scale(pulse, pulse)
+      ctx.translate(-spot.x, -spot.y)
+      // 발광 링
+      ctx.shadowColor = near ? '#ffd76a' : ch.color
+      ctx.shadowBlur = near ? 22 : 12
+      ctx.strokeStyle = near ? '#ffd76a' : ch.color
+      ctx.lineWidth = 4
       ctx.beginPath()
-      ctx.arc(spot.x, spot.y, SPRITE_R, 0, Math.PI * 2)
+      ctx.arc(spot.x, spot.y, SPRITE_R + 4, 0, Math.PI * 2)
       ctx.stroke()
+      ctx.shadowBlur = 0
+      drawCharSprite(ctx, charId, spot)
+      ctx.restore()
+      drawChip(ctx, ch.name, spot.x, spot.y - SPRITE_R - 20, { fg: '#fff', bg: 'rgba(40,24,60,0.85)', border: ch.color })
+      ctx.font = '12px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#ff9db8'
+      ctx.fillText(heartsFor(ch.affection), spot.x, spot.y + SPRITE_R + 34)
+      if (near) drawChip(ctx, '말 걸기 (클릭)', spot.x, spot.y + SPRITE_R + 54, { font: 'bold 11px sans-serif', fg: '#2a1a08', bg: '#ffd76a', border: '#fff2b0' })
+    } else {
+      ctx.strokeStyle = 'rgba(255,255,255,0.20)'
+      ctx.lineWidth = 2
+      ctx.setLineDash([6, 6])
+      ctx.beginPath()
+      ctx.arc(spot.x, spot.y, SPRITE_R + 2, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.font = '26px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.globalAlpha = 0.5
+      ctx.fillText(SPOT_ICONS[spot.id] || '·', spot.x, spot.y + 1)
+      ctx.globalAlpha = 1
+      ctx.textBaseline = 'alphabetic'
     }
+    drawChip(ctx, spot.label, spot.x, spot.y + SPRITE_R + 14, { font: '11px sans-serif', fg: 'rgba(255,255,255,0.8)', bg: 'rgba(20,14,34,0.55)', border: 'rgba(255,255,255,0.12)', h: 18 })
   }
 
   // player
+  const walking = heldKeys.size > 0
+  const bob = walking ? Math.abs(Math.sin(t * 12)) * 2 : 0
   ctx.save()
   ctx.translate(field.playerX, field.playerY)
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'
+  ctx.beginPath()
+  ctx.ellipse(0, 17, 12, 4, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.translate(0, -bob)
   ctx.fillStyle = '#2b2440'
   ctx.fillRect(-7, 7, 5, 9)
   ctx.fillRect(2, 7, 5, 9)
   ctx.fillStyle = '#5aa0e0'
-  ctx.beginPath()
-  ctx.roundRect(-9, -11, 18, 20, 4)
+  roundRectPath(ctx, -9, -11, 18, 20, 4)
   ctx.fill()
   ctx.fillStyle = '#f2c79b'
   ctx.beginPath()
-  ctx.arc(0, -8, 7, 0, Math.PI * 2)
+  ctx.arc(0, -10, 8, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#4a2f1c'
+  ctx.beginPath()
+  ctx.arc(0, -12, 8, Math.PI, 0)
   ctx.fill()
   ctx.restore()
+  drawChip(ctx, '나', field.playerX, field.playerY - 32, { font: 'bold 10px sans-serif', h: 16, padX: 7, bg: 'rgba(90,160,224,0.85)', border: 'rgba(255,255,255,0.5)' })
 
+  // HUD
+  const bar = ctx.createLinearGradient(0, 0, 0, 50)
+  bar.addColorStop(0, 'rgba(10,6,22,0.85)')
+  bar.addColorStop(1, 'rgba(10,6,22,0)')
+  ctx.fillStyle = bar
+  ctx.fillRect(0, 0, FIELD_W, 50)
+  drawChip(ctx, `Day ${state.day} / ${MAX_DAYS}`, 62, 22, { font: 'bold 14px sans-serif', h: 26, padX: 14, bg: 'rgba(255,143,171,0.9)', fg: '#2a1020', border: 'rgba(255,255,255,0.4)' })
+  // 날짜 진행 막대
+  roundRectPath(ctx, 130, 18, 140, 8, 4)
+  ctx.fillStyle = 'rgba(255,255,255,0.15)'
+  ctx.fill()
+  roundRectPath(ctx, 130, 18, Math.max(8, 140 * (state.day / MAX_DAYS)), 8, 4)
+  ctx.fillStyle = '#ff8fab'
+  ctx.fill()
+  const stars = Math.round((state.club / CLUB_MAX) * 5)
   ctx.textAlign = 'left'
-  ctx.fillStyle = 'rgba(0,0,0,0.4)'
-  ctx.fillRect(0, 0, FIELD_W, 34)
-  ctx.fillStyle = '#fff'
   ctx.font = 'bold 13px sans-serif'
-  ctx.fillText(`Day ${state.day} / ${MAX_DAYS}`, 12, 22)
-  ctx.font = 'bold 12px sans-serif'
-  ctx.fillStyle = '#ffd76a'
-  ctx.fillText(`동아리 존속 ${'★'.repeat(Math.round((state.club / CLUB_MAX) * 5))}${'☆'.repeat(5 - Math.round((state.club / CLUB_MAX) * 5))}`, 130, 22)
-  ctx.textAlign = 'right'
-  ctx.font = '11px sans-serif'
   ctx.fillStyle = 'rgba(255,255,255,0.75)'
-  ctx.fillText('WASD/방향키 이동 · 가까이 다가가면 우연히 마주쳐요', FIELD_W - 12, 22)
+  ctx.fillText('동아리 존속', 290, 27)
+  ctx.font = 'bold 16px sans-serif'
+  ctx.fillStyle = '#ffd76a'
+  ctx.fillText('★'.repeat(stars) + '☆'.repeat(5 - stars), 372, 27)
+  ctx.textAlign = 'right'
+  ctx.font = '12px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'
+  ctx.fillText('WASD/방향키 이동 · 캐릭터에게 다가가거나 클릭해서 말 걸기', FIELD_W - 14, 27)
 }
 
 function fieldLoop(time) {
@@ -266,11 +413,23 @@ const BACKGROUNDS = {
     decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none">${starsDecor(26, 160)}</svg>`,
   },
   clubroom: {
-    gradient: 'linear-gradient(160deg, #4a3f2e 0%, #2a2419 75%)',
+    gradient: 'linear-gradient(180deg, #6a5640 0%, #4a3b2a 60%, #33281c 100%)',
     decor: `<svg viewBox="0 0 300 180" preserveAspectRatio="none">
-      <rect x="0" y="40" width="300" height="6" fill="#5a4a33" opacity="0.6"/>
-      <rect x="0" y="90" width="300" height="6" fill="#5a4a33" opacity="0.6"/>
-      <rect x="0" y="140" width="300" height="6" fill="#5a4a33" opacity="0.6"/>
+      <rect x="0" y="0" width="300" height="118" fill="#8a7458" opacity="0.55"/>
+      <rect x="0" y="118" width="300" height="62" fill="#4a3320"/>
+      ${Array.from({ length: 12 }, (_, i) => `<rect x="${i * 26 - 6}" y="118" width="1.2" height="62" fill="#2a1c10" opacity="0.5"/>`).join('')}
+      <rect x="0" y="116" width="300" height="4" fill="#2e2012"/>
+      <g><rect x="104" y="18" width="92" height="66" rx="3" fill="#bfe0f5"/><rect x="104" y="18" width="92" height="66" rx="3" fill="none" stroke="#e8dcc8" stroke-width="4"/>
+      <rect x="148" y="18" width="4" height="66" fill="#e8dcc8"/><rect x="104" y="49" width="92" height="4" fill="#e8dcc8"/>
+      <path d="M104 18 L196 84 L180 84 L104 30Z" fill="#fff" opacity="0.18"/></g>
+      <polygon points="104,84 196,84 250,180 60,180" fill="#fff0c8" opacity="0.10"/>
+      <g><rect x="10" y="30" width="62" height="86" fill="#5a3f26"/><rect x="14" y="36" width="54" height="22" fill="#3a2716"/><rect x="14" y="64" width="54" height="22" fill="#3a2716"/><rect x="14" y="92" width="54" height="20" fill="#3a2716"/>
+      ${Array.from({ length: 9 }, (_, i) => `<rect x="${16 + i * 6}" y="${38 + (i % 2) * 2}" width="4.5" height="${18 - (i % 2) * 2}" fill="${['#d86a6a', '#6a9ad8', '#e8c86a', '#7ac87a', '#b87ad8'][i % 5]}"/>`).join('')}
+      ${Array.from({ length: 8 }, (_, i) => `<rect x="${16 + i * 6.5}" y="${66 + (i % 3)}" width="5" height="${19 - (i % 3)}" fill="${['#e8c86a', '#d86a6a', '#6a9ad8', '#7ac87a'][i % 4]}"/>`).join('')}</g>
+      <g><rect x="214" y="26" width="30" height="40" fill="#f6ecd8" stroke="#8a7a5a" stroke-width="1.5"/><rect x="219" y="32" width="20" height="14" fill="#ff8fab"/><rect x="219" y="50" width="20" height="2" fill="#8a7a5a"/><rect x="219" y="55" width="14" height="2" fill="#8a7a5a"/>
+      <rect x="252" y="34" width="26" height="34" fill="#cfe6ff" stroke="#8a7a5a" stroke-width="1.5"/><circle cx="265" cy="48" r="7" fill="#ffd76a"/></g>
+      <g><rect x="60" y="126" width="180" height="10" rx="2" fill="#7a5632"/><rect x="70" y="136" width="6" height="40" fill="#5a3f26"/><rect x="224" y="136" width="6" height="40" fill="#5a3f26"/>
+      <rect x="90" y="118" width="26" height="8" fill="#f6ecd8"/><circle cx="196" cy="122" r="5" fill="#f2f0e8"/><rect x="190" y="124" width="12" height="4" fill="#d86a6a"/></g>
     </svg>`,
   },
   gallery: {
@@ -766,7 +925,7 @@ function render() {
         ${reactionFx(state.lastChoiceGood)}
         <div class="vn-panel">
           <div class="speaker-tag">${ch.name} <span class="hearts">${heartsFor(ch.affection)}</span></div>
-          <div class="dialogue-panel">${state.pendingResponse}</div>
+          <div class="dialogue-panel">${formatDialogue(`${ch.name}: ${state.pendingResponse}`)}</div>
           <button class="continue-btn" id="continue-btn">다음 날로 ▶</button>
         </div>
       `
@@ -786,14 +945,14 @@ function render() {
     const beats = scene.beats || []
     const shown = Math.min(state.beat || 1, beats.length)
     const allShown = shown >= beats.length
-    const beatHtml = beats.slice(0, shown).map((b) => `<div class="beat">${b}</div>`).join('')
+    const beatText = beats.slice(0, shown).join('\n')
     if (!allShown) {
       app.innerHTML = `
         <div class="vn-bg" id="bg"></div>
         <div class="vn-portrait enter">${renderPortrait(ch, defaultMood)}</div>
         <div class="vn-panel">
           <div class="speaker-tag">${ch.name}</div>
-          <div class="dialogue-panel">${scene.text}\n\n${beatHtml}</div>
+          <div class="dialogue-panel">${formatDialogue(`${scene.text}\n${beatText}`, ch.name)}</div>
           <button class="continue-btn" id="beat-btn">다음 ▶</button>
         </div>
       `
@@ -808,14 +967,14 @@ function render() {
       ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
     }
     const choiceButtons = shuffled
-      .map((c, i) => `<button class="choice-btn" data-i="${i}">${c.label}</button>`)
+      .map((c, i) => `<button class="choice-btn" data-i="${i}"><i>${i + 1}</i>${c.label}</button>`)
       .join('')
     app.innerHTML = `
       <div class="vn-bg" id="bg"></div>
       <div class="vn-portrait enter">${renderPortrait(ch, defaultMood)}</div>
       <div class="vn-panel">
         <div class="speaker-tag">${ch.name}</div>
-        <div class="dialogue-panel">${scene.text}${beats.length ? `\n\n${beatHtml}\n` : '\n\n'}"${scene.line}"</div>
+        <div class="dialogue-panel">${formatDialogue(`${scene.text}\n${beatText}`, ch.name)}${formatDialogue(`${ch.name}: ${scene.line}`)}</div>
         <div class="choice-list">${choiceButtons}</div>
       </div>
     `
@@ -840,7 +999,7 @@ function render() {
     saveGame()
     const beats = ev.beats || []
     const shown = Math.min(state.beat || 1, beats.length)
-    const beatHtml = beats.slice(0, shown).map((b) => `<div class="beat">${b}</div>`).join('')
+    const beatText = beats.slice(0, shown).join('\n')
     const clubStars = `동아리 존속 ${'★'.repeat(Math.round((state.club / CLUB_MAX) * 5))}${'☆'.repeat(5 - Math.round((state.club / CLUB_MAX) * 5))}`
     if (state.pendingResponse) {
       app.innerHTML = `
@@ -848,7 +1007,7 @@ function render() {
         ${reactionFx(true)}
         <div class="vn-panel">
           <div class="speaker-tag">${ev.title} <span class="hearts">${clubStars}</span></div>
-          <div class="dialogue-panel">${state.pendingResponse}</div>
+          <div class="dialogue-panel">${formatDialogue(state.pendingResponse)}</div>
           <button class="continue-btn" id="continue-btn">다음 날로 ▶</button>
         </div>`
       applyBackground(document.getElementById('bg'), ev.bg)
@@ -867,19 +1026,19 @@ function render() {
         <div class="vn-bg" id="bg"></div>
         <div class="vn-panel">
           <div class="speaker-tag">${ev.title} <span class="hearts">${clubStars}</span></div>
-          <div class="dialogue-panel">${ev.text}\n\n${beatHtml}</div>
+          <div class="dialogue-panel">${formatDialogue(`${ev.text}\n${beatText}`)}</div>
           <button class="continue-btn" id="beat-btn">다음 ▶</button>
         </div>`
       applyBackground(document.getElementById('bg'), ev.bg)
       document.getElementById('beat-btn').onclick = () => { state.beat = (state.beat || 1) + 1; render() }
       return
     }
-    const choiceButtons = ev.choices.map((c, i) => `<button class="choice-btn" data-i="${i}">${c.label}</button>`).join('')
+    const choiceButtons = ev.choices.map((c, i) => `<button class="choice-btn" data-i="${i}"><i>${i + 1}</i>${c.label}</button>`).join('')
     app.innerHTML = `
       <div class="vn-bg" id="bg"></div>
       <div class="vn-panel">
         <div class="speaker-tag">${ev.title} <span class="hearts">${clubStars}</span></div>
-        <div class="dialogue-panel">${ev.text}\n\n${beatHtml}\n${ev.line}</div>
+        <div class="dialogue-panel">${formatDialogue(`${ev.text}\n${beatText}\n${ev.line}`)}</div>
         <div class="choice-list">${choiceButtons}</div>
       </div>`
     applyBackground(document.getElementById('bg'), ev.bg)
@@ -916,7 +1075,7 @@ function render() {
       <div class="vn-bg" id="bg"></div>
       ${isGood ? `<div class="vn-portrait happy">${renderPortrait(best, 'happy')}</div>${reactionFx(true)}` : ''}
       <div class="vn-panel">
-        <div class="dialogue-panel">${ending}</div>
+        <div class="dialogue-panel">${formatDialogue(ending)}</div>
         <button class="restart-btn" id="restart-btn">다시 시작하기</button>
       </div>
     `
