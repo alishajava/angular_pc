@@ -1107,3 +1107,24 @@ document.addEventListener('click', (e) => {
   }
   if (e.target.closest('button')) sfx.click()
 })
+
+// 키보드: Enter / Space 로 "다음 ▶" 넘기기, 숫자 1~9 로 선택지 고르기 (타이틀 화면에서는 동작하지 않음)
+document.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+  if (document.getElementById('start-btn')) return
+  const t = e.target
+  const onOtherControl = t && t.closest && t.closest('button:not(#mute-btn), input, select, textarea, a')
+  if (onOtherControl) return // 포커스된 버튼은 브라우저가 Enter/Space 로 직접 눌러 준다
+  if (e.key === 'Enter' || e.key === ' ') {
+    const btn = document.querySelector('.continue-btn')
+    if (!btn) return
+    e.preventDefault()
+    btn.click()
+  } else if (/^[1-9]$/.test(e.key)) {
+    const btn = document.querySelectorAll('.choice-btn')[Number(e.key) - 1]
+    if (btn) {
+      e.preventDefault()
+      btn.click()
+    }
+  }
+})
