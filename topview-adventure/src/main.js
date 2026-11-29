@@ -590,6 +590,80 @@ function go(exit) {
   transition(() => enterRoom(exit.room, exit.side, exit.pos))
 }
 
+// ---- 마우스 이동: 클릭한 곳까지 타일 길찾기(BFS)로 걸어간다 ----
+let pathQueue = []
+let pendingInteract = null
+let clickMark = null
+let stuckT = 0
+let lastPX = 0
+let lastPY = 0
+
+function findPath(sx, sy, tx, ty, wantAdjacent) {
+  const g = room().grid
+  const sc = Math.floor(sx / TILE)
+  const sr = Math.floor(sy / TILE)
+  const tc = Math.floor(tx / TILE)
+  const tr = Math.floor(ty / TILE)
+  const ok = (c, r) => r >= 0 && r < ROWS && c >= 0 && c < COLS && g[r][c] !== 1
+  const goal = (c, r) => (wantAdjacent ? Math.max(Math.abs(c - tc), Math.abs(r - tr)) <= 1 : c === tc && r === tr)
+  if (!wantAdjacent && !ok(tc, tr)) return null
+  const prev = new Map()
+  const key = (c, r) => r * COLS + c
+  const q = [[sc, sr]]
+  prev.set(key(sc, sr), null)
+  let end = null
+  while (q.length) {
+    const [c, r] = q.shift()
+    if (goal(c, r) && ok(c, r)) {
+      end = [c, r]
+      break
+    }
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = c + dc
+      const nr = r + dr
+      if (!ok(nc, nr) || prev.has(key(nc, nr))) continue
+      prev.set(key(nc, nr), [c, r])
+      q.push([nc, nr])
+    }
+  }
+  if (!end) return null
+  const pts = []
+  for (let cur = end; cur; cur = prev.get(key(cur[0], cur[1]))) pts.push({ x: cur[0] * TILE + TILE / 2, y: cur[1] * TILE + TILE / 2 })
+  pts.reverse()
+  pts.shift() // 지금 서 있는 타일은 제외
+  if (!wantAdjacent) {
+    if (pts.length) pts[pts.length - 1] = { x: tx, y: ty }
+    else pts.push({ x: tx, y: ty })
+  }
+  return pts
+}
+
+const CLICKABLE = 'VWMNZCFKITLR' + FURNITURE
+function clickMove(e) {
+  if (state.phase !== 'play' || dlg.active || state.ending || fade.dir !== 0) return
+  const r = canvas.getBoundingClientRect()
+  const x = ((e.clientX - r.left) * W) / r.width
+  const y = ((e.clientY - r.top) * H) / r.height
+  let hit = null
+  for (const it of room().interactables) {
+    if (!CLICKABLE.includes(it.type)) continue
+    if ((it.type === 'K' || it.type === 'I') && it.collected) continue
+    const d = Math.hypot(x - it.x, y - (it.y - 6))
+    if (d < 26 && (!hit || d < hit.d)) hit = { it, d }
+  }
+  const needsKey = hit && ('CF' + FURNITURE).includes(hit.it.type)
+  const target = hit ? { x: hit.it.x, y: hit.it.y } : { x, y }
+  const path = findPath(player.x, player.y, target.x, target.y, needsKey)
+  if (!path) {
+    sfx.bad()
+    return
+  }
+  pathQueue = path
+  pendingInteract = needsKey ? hit.it : null
+  clickMark = { x: target.x, y: target.y, t: 0 }
+  sfx.click()
+}
+
 // ---------------------------------------------------------------- input ----
 
 const heldKeys = new Set()
@@ -724,6 +798,9 @@ canvas.addEventListener('click', (e) => {
     advanceDialogue()
   }
 })
+canvas.addEventListener('click', (e) => {
+  if (state.phase === 'play') clickMove(e)
+})
 canvas.addEventListener('mousemove', (e) => {
   if (!dlg.active || !dlg.choices) return
   const r = canvas.getBoundingClientRect()
@@ -746,6 +823,42 @@ function updatePlayer(dt) {
     if (held(MOVE_KEYS.up)) dy -= 1
     if (held(MOVE_KEYS.down)) dy += 1
   }
+  // 마우스로 정한 경로 따라가기 (키를 누르면 취소)
+  if (locked) {
+    pathQueue = []
+    pendingInteract = null
+  } else if (pathQueue.length) {
+    if (dx !== 0 || dy !== 0) {
+      pathQueue = []
+      pendingInteract = null
+    } else {
+      const wp = pathQueue[0]
+      const ddx = wp.x - player.x
+      const ddy = wp.y - player.y
+      const dd = Math.hypot(ddx, ddy)
+      if (dd < 5) {
+        pathQueue.shift()
+        if (!pathQueue.length && pendingInteract) {
+          const it = pendingInteract
+          pendingInteract = null
+          faceToward(it)
+          triggerInteraction(it)
+        }
+      } else {
+        dx = (ddx / dd) * (Math.abs(ddx) > 0.5 && Math.abs(ddy) > 0.5 ? Math.SQRT2 : 1)
+        dy = (ddy / dd) * (Math.abs(ddx) > 0.5 && Math.abs(ddy) > 0.5 ? Math.SQRT2 : 1)
+      }
+      // 막혀서 못 가면 포기
+      stuckT = Math.hypot(player.x - lastPX, player.y - lastPY) < 0.4 ? stuckT + dt : 0
+      if (stuckT > 0.5) {
+        pathQueue = []
+        pendingInteract = null
+        stuckT = 0
+      }
+    }
+  }
+  lastPX = player.x
+  lastPY = player.y
   player.dashCd = Math.max(0, player.dashCd - dt)
   if (locked) player.dash = 0
   const dashing = player.dash > 0
@@ -2160,8 +2273,27 @@ function drawTitle() {
   ctx.fillText('WASD/방향키 이동 · 두 번 누르면 대시 · 사람에게 다가가면 대화 · Space · M 소리', W / 2, 366)
 }
 
+function drawClickMark() {
+  if (!clickMark) return
+  clickMark.t += 1 / 60
+  const k = clickMark.t / 0.7
+  if (k >= 1) {
+    clickMark = null
+    return
+  }
+  ctx.save()
+  ctx.globalAlpha = 1 - k
+  ctx.strokeStyle = '#ffe066'
+  ctx.lineWidth = 2.5
+  ctx.beginPath()
+  ctx.ellipse(clickMark.x, clickMark.y + 8, 6 + k * 14, 3 + k * 7, 0, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+}
+
 function drawScene() {
   ctx.drawImage(getGround(currentRoomKey), 0, 0)
+  drawClickMark()
   // gate shadow in the exit row and cleared exits
   for (const o of sceneObjects()) o.f()
   drawFx()
@@ -2245,4 +2377,4 @@ for (const btn of document.querySelectorAll('#pad button')) {
   btn.addEventListener('contextmenu', (e) => e.preventDefault())
 }
 
-window.__tv = { player, flags, inventory, state, H: SH, ROOMS, enterRoom, say, dlg, room: () => currentRoomKey }
+window.__tv = { pathQueue: () => pathQueue, clickMove, player, flags, inventory, state, H: SH, ROOMS, enterRoom, say, dlg, room: () => currentRoomKey }

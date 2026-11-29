@@ -7,9 +7,11 @@
 import { sfx, unlockSfx, toggleMute } from './sfx.js'
 
 const TILE = 32
-const COLS = 20
-const ROWS = 14
-const DOOR_ROW = 7
+const COLS = 32
+const ROWS = 22
+const DOOR_ROW = 11
+const OLD_COLS = 20 // 원래 설계 크기: 방 배치는 이 크기 기준으로 적고, 아래 enlargeRoom이 넓은 방으로 옮긴다
+const OLD_ROWS = 14
 
 function floorRow(markers = {}) {
   const chars = Array(COLS).fill('.')
@@ -111,7 +113,46 @@ const CORE = [
 ]
 
 for (const m of [PLATFORM_A, PLATFORM_B, VAULT_A, VAULT_B, CORE]) {
-  if (m.length !== ROWS) throw new Error('room row count mismatch')
+  if (m.length !== OLD_ROWS) throw new Error('room row count mismatch')
+}
+
+// 방을 넓힌다: 표식(적/아이템/단말기)은 비율대로 옮기고, 문은 가운데 줄에 두고,
+// 엄폐용 기둥을 세우고, 넓어진 만큼 적·보급품을 추가한다.
+const PILLARS = [[8, 6], [23, 6], [8, 15], [23, 15], [15, 3], [15, 18]]
+function enlargeRoom(rows, extras = [], pillars = PILLARS) {
+  const grid = Array.from({ length: ROWS }, (_, r) => Array.from({ length: COLS }, (_, c) => (r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1 ? '#' : '.')))
+  const marks = []
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v))
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const ch = rows[r][c]
+      if (ch === '#' || ch === '.') continue
+      if (ch === 'L') grid[DOOR_ROW][0] = 'L'
+      else if (ch === 'R') grid[DOOR_ROW][COLS - 1] = 'R'
+      else {
+        const nc = clampN(Math.round((c * (COLS - 1)) / (OLD_COLS - 1)), 2, COLS - 3)
+        const nr = clampN(Math.round((r * (ROWS - 1)) / (OLD_ROWS - 1)), 2, ROWS - 3)
+        grid[nr][nc] = ch
+        marks.push([nc, nr])
+      }
+    }
+  }
+  for (const [c, r, ch] of extras) {
+    grid[r][c] = ch
+    marks.push([c, r])
+  }
+  for (const [pc, pr] of pillars) {
+    if (marks.some(([c, r]) => Math.abs(c - pc - 0.5) < 2.6 && Math.abs(r - pr - 0.5) < 2.6)) continue
+    for (const [dc, dr] of [[0, 0], [1, 0], [0, 1], [1, 1]]) grid[pr + dr][pc + dc] = '#'
+  }
+  return grid.map((row) => row.join(''))
+}
+const BIG = {
+  platformA: enlargeRoom(PLATFORM_A, []),
+  platformB: enlargeRoom(PLATFORM_B, [[25, 5, 'd'], [9, 17, 'd'], [26, 16, 't']]),
+  vaultA: enlargeRoom(VAULT_A, [[14, 5, 'd'], [27, 17, 'd'], [20, 17, 't'], [11, 19, 'h']]),
+  vaultB: enlargeRoom(VAULT_B, [[11, 4, 'd'], [22, 19, 'd'], [27, 5, 't']]),
+  core: enlargeRoom(CORE, [[10, 5, 'd'], [10, 17, 'd'], [26, 4, 't'], [24, 19, 'h']], [[8, 8], [8, 12], [23, 8], [23, 13]]),
 }
 
 const SOLID = new Set(['#'])
@@ -144,11 +185,11 @@ function buildRoom(mapRows, name, loreKey) {
 }
 
 const ROOMS = {
-  platformA: buildRoom(PLATFORM_A, 'platformA', 'platform_0'),
-  platformB: buildRoom(PLATFORM_B, 'platformB'),
-  vaultA: buildRoom(VAULT_A, 'vaultA'),
-  vaultB: buildRoom(VAULT_B, 'vaultB', 'vault_0'),
-  core: buildRoom(CORE, 'core'),
+  platformA: buildRoom(BIG.platformA, 'platformA', 'platform_0'),
+  platformB: buildRoom(BIG.platformB, 'platformB'),
+  vaultA: buildRoom(BIG.vaultA, 'vaultA'),
+  vaultB: buildRoom(BIG.vaultB, 'vaultB', 'vault_0'),
+  core: buildRoom(BIG.core, 'core'),
 }
 const AREA_NAME = {
   platformA: '1지역 · 궤도 승강장',
@@ -1377,6 +1418,8 @@ function drawHud() {
 const stars = Array.from({ length: 90 }, (_, i) => ({ x: hash2(i, 1) * 640, y: hash2(i, 2) * 300, s: 0.6 + hash2(i, 3) * 1.6, p: hash2(i, 4) * 6 }))
 
 function drawSpaceBackdrop(t, dim = 1) {
+  ctx.save()
+  ctx.scale(canvas.width / 640, canvas.width / 640)
   const g = ctx.createLinearGradient(0, 0, 0, canvas.height)
   g.addColorStop(0, '#04060f')
   g.addColorStop(0.7, '#0d1530')
@@ -1415,6 +1458,7 @@ function drawSpaceBackdrop(t, dim = 1) {
   ctx.lineTo(640, canvas.height)
   ctx.closePath()
   ctx.fill()
+  ctx.restore()
 }
 
 function drawRelayTower(x, y, t) {
