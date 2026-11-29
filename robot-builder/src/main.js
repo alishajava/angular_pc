@@ -19,6 +19,35 @@ const HEAD_OPTIONS = [
   { key: 'longhair', label: '롱헤어 메이드 헤드', desc: '허리까지 내려오는 긴 머리와 프릴 머리장식', stats: { charm: 12, chore: 10, precision: 4, speed: 0, durability: 0 } },
   { key: 'catear', label: '캣이어 안테나 헤드', desc: '장난기 가득한 고양이 귀 안테나', stats: { speed: 8, charm: 10, chore: 0, precision: 0, durability: 0 } },
 ]
+const faceIcon = (shape) => `<svg viewBox="0 0 40 44" width="34" height="38" aria-hidden="true"><g fill="#fff5f2" stroke="#7a5560" stroke-width="2">${shape}</g><g fill="#5a3a4a"><circle cx="14" cy="22" r="2.2"/><circle cx="26" cy="22" r="2.2"/></g><path d="M16.5 29 q3.5 3 7 0" fill="none" stroke="#c0607a" stroke-width="1.6" stroke-linecap="round"/></svg>`
+const FACE_OPTIONS = [
+  { key: 'round', icon: faceIcon('<ellipse cx="20" cy="22" rx="16" ry="15"/>'), label: '동그란 얼굴', desc: '볼이 통통하고 포근한 기본 얼굴형', stats: { charm: 6, chore: 2, precision: 0, speed: 0, durability: 0 } },
+  { key: 'oval', icon: faceIcon('<ellipse cx="20" cy="23" rx="13" ry="18"/>'), label: '갸름한 계란형', desc: '턱선이 부드럽게 흐르는 단아한 얼굴형', stats: { precision: 6, charm: 4, speed: 2, chore: 0, durability: 0 } },
+  { key: 'heart', icon: faceIcon('<path d="M4 18 C4 4 36 4 36 18 C36 28 26 34 20 42 C14 34 4 28 4 18Z"/>'), label: '하트형', desc: '이마는 넓고 턱은 뾰족한 사랑스러운 얼굴형', stats: { charm: 10, speed: 2, chore: 0, precision: 0, durability: 0 } },
+  { key: 'square', icon: faceIcon('<rect x="5" y="7" width="30" height="30" rx="7"/>'), label: '라운드 스퀘어', desc: '각진 윤곽의 믿음직한 메카닉 얼굴형', stats: { durability: 8, precision: 4, chore: 2, charm: 0, speed: 0 } },
+  { key: 'chubby', icon: faceIcon('<ellipse cx="20" cy="24" rx="19" ry="13"/>'), label: '말랑 동안형', desc: '옆으로 넓고 말랑한 아기 같은 얼굴형', stats: { charm: 8, chore: 4, speed: 0, precision: 0, durability: 2 } },
+]
+// 얼굴형별 치수: 얼굴 반폭, 귀 위치, 볼터치 위치
+const FACE_SHAPE = {
+  round: { earX: 39, blush: 26 },
+  oval: { earX: 33, blush: 21 },
+  heart: { earX: 40, blush: 26 },
+  square: { earX: 38, blush: 25 },
+  chubby: { earX: 46, blush: 30 },
+}
+function facePath(ctx, key, cx, cy) {
+  ctx.beginPath()
+  if (key === 'oval') ctx.ellipse(cx, cy + 9, 29, 39, 0, 0, Math.PI * 2)
+  else if (key === 'heart') {
+    ctx.moveTo(cx - 38, cy - 2)
+    ctx.bezierCurveTo(cx - 38, cy + 20, cx - 12, cy + 36, cx, cy + 48)
+    ctx.bezierCurveTo(cx + 12, cy + 36, cx + 38, cy + 20, cx + 38, cy - 2)
+    ctx.bezierCurveTo(cx + 37, cy - 32, cx - 37, cy - 32, cx - 37, cy - 2)
+    ctx.closePath()
+  } else if (key === 'square') roundRectPath(ctx, cx - 36, cy - 24, 72, 66, 15)
+  else if (key === 'chubby') ctx.ellipse(cx, cy + 10, 43, 30, 0, 0, Math.PI * 2)
+  else ctx.ellipse(cx, cy + 6, 36, 33, 0, 0, Math.PI * 2)
+}
 const ARM_OPTIONS = [
   { key: 'glove', label: '그리퍼 장갑 암', desc: '동글동글 귀여운 장갑형 손', stats: { precision: 10, chore: 6, charm: 0, speed: 0, durability: 0 } },
   { key: 'tray', label: '서빙 트레이 암', desc: '차 한 잔 내올 수 있는 쟁반형', stats: { chore: 16, precision: 2, charm: 0, speed: 0, durability: 0 } },
@@ -47,6 +76,7 @@ const COLOR_OPTIONS = [
 const STEPS = [
   { key: 'chassis', title: '바디 선택', options: CHASSIS_OPTIONS, kind: 'card' },
   { key: 'head', title: '헤드 선택', options: HEAD_OPTIONS, kind: 'card' },
+  { key: 'face', title: '얼굴 형태 선택', options: FACE_OPTIONS, kind: 'card' },
   { key: 'arm', title: '암 유닛 선택', options: ARM_OPTIONS, kind: 'card' },
   { key: 'leg', title: '하체 선택', options: LEG_OPTIONS, kind: 'card' },
   { key: 'core', title: '코어 선택', options: CORE_OPTIONS, kind: 'card' },
@@ -590,7 +620,8 @@ function drawLegs(ctx, key, cx, hemW, paint, accent, t, hemY = 206) {
   }
 }
 
-function drawHead(ctx, key, cx, cy, paint, accent) {
+function drawHead(ctx, key, cx, cy, paint, accent, faceKey = 'round') {
+  const fs = FACE_SHAPE[faceKey] || FACE_SHAPE.round
   const HAIR = { navy: '#9db8e0', pink: '#c9607e', mint: '#3f9a86', lavender: '#7a5fb4', cream: '#b98a58', sky: '#4a82c4', lemon: '#d9a02e' }
   const hairBase = HAIR[COLOR_OPTIONS.find((c) => c.hex === paint)?.key] || '#c9607e'
   const hair = tint(hairBase, -0.12)
@@ -645,18 +676,17 @@ function drawHead(ctx, key, cx, cy, paint, accent) {
   // ear modules
   for (const sg of [-1, 1]) {
     ctx.beginPath()
-    ctx.arc(cx + sg * 39, cy + 6, 9.5, 0, Math.PI * 2)
-    paintShape(ctx, lgrad(ctx, cx + sg * 30, cy, cx + sg * 48, cy, '#ffffff', tint(paint, -0.05)), 1.9)
+    ctx.arc(cx + sg * fs.earX, cy + 6, 9.5, 0, Math.PI * 2)
+    paintShape(ctx, lgrad(ctx, cx + sg * (fs.earX - 9), cy, cx + sg * (fs.earX + 9), cy, '#ffffff', tint(paint, -0.05)), 1.9)
     ctx.beginPath()
-    ctx.arc(cx + sg * 39, cy + 6, 4.4, 0, Math.PI * 2)
+    ctx.arc(cx + sg * fs.earX, cy + 6, 4.4, 0, Math.PI * 2)
     ctx.fillStyle = accent
     ctx.fill()
-    shineDot(ctx, cx + sg * 39 - 1.2, cy + 4.6, 1.2)
+    shineDot(ctx, cx + sg * fs.earX - 1.2, cy + 4.6, 1.2)
   }
 
   // face plate
-  ctx.beginPath()
-  ctx.ellipse(cx, cy + 6, 36, 33, 0, 0, Math.PI * 2)
+  facePath(ctx, faceKey, cx, cy)
   paintShape(ctx, face, 2.3)
 
   // eyes
@@ -719,7 +749,7 @@ function drawHead(ctx, key, cx, cy, paint, accent) {
     ctx.stroke()
   }
   for (const sg of [-1, 1]) {
-    const bx = cx + sg * 26
+    const bx = cx + sg * fs.blush
     const by = cy + 24
     ctx.fillStyle = 'rgba(255,128,150,0.5)'
     ctx.beginPath()
@@ -893,7 +923,7 @@ function drawRobot(canvas, build, fx = {}) {
   }
 
   const headY = 79
-  if (build.headKey) drawHead(ctx, build.headKey, cx, headY, paint, accent)
+  if (build.headKey) drawHead(ctx, build.headKey, cx, headY, paint, accent, build.faceKey || 'round')
   else placeholderSlot(ctx, cx - 40, 36, 80, 78)
   ctx.restore()
 }
@@ -902,6 +932,7 @@ function drawRobot(canvas, build, fx = {}) {
 function slotPoint(slot) {
   return {
     head: [115, 70],
+    face: [115, 84],
     chassis: [115, 160],
     arm: [115, 165],
     leg: [115, 235],
@@ -916,6 +947,7 @@ function computeStats(build) {
   const parts = [
     CHASSIS_OPTIONS.find((o) => o.key === build.chassisKey),
     HEAD_OPTIONS.find((o) => o.key === build.headKey),
+    FACE_OPTIONS.find((o) => o.key === (build.faceKey || 'round')),
     ARM_OPTIONS.find((o) => o.key === build.armKey),
     LEG_OPTIONS.find((o) => o.key === build.legKey),
     CORE_OPTIONS.find((o) => o.key === build.coreKey),
@@ -951,7 +983,7 @@ function freshState() {
     phase: 'title',
     name: '',
     stepIndex: 0,
-    build: { chassisKey: null, headKey: null, armKey: null, legKey: null, coreKey: null, colorKey: 'pink' },
+    build: { chassisKey: null, headKey: null, faceKey: null, armKey: null, legKey: null, coreKey: null, colorKey: 'pink' },
   }
 }
 let state = freshState()
@@ -992,7 +1024,7 @@ function beginTraining(saved) {
 
 // --- Animation engine: one loop draws whichever robot canvas is on screen ---
 const fx = { squash: 0, particles: [], resultT0: 0, lastHeart: 0 }
-const DEMO_BUILD = { chassisKey: 'standard', headKey: 'ribbon', armKey: 'tray', legKey: 'apronskirt', coreKey: 'heart', colorKey: 'pink' }
+const DEMO_BUILD = { chassisKey: 'standard', headKey: 'ribbon', faceKey: 'round', armKey: 'tray', legKey: 'apronskirt', coreKey: 'heart', colorKey: 'pink' }
 
 function burst(slot, canvas, kind = 'spark') {
   const [x, y] = slotPoint(slot)
@@ -1117,7 +1149,7 @@ function renderTitle() {
       </div>
       <button class="primary-btn" id="start-btn">조립 시작</button>
       ${hasSave() ? `<button class="nav-btn continue-btn" id="continue-btn">이어하기 · ${readSave()?.name || ''} (Day ${readSave()?.day || 1})</button>` : ''}
-      <div class="hint">바디 → 헤드 → 암 → 하체 → 코어 → 도색 순서로 6단계를 거쳐 로봇을 완성합니다. 각 부품은 가사력/속도/내구성/정밀도/친화력 능력치에 영향을 줍니다.</div>
+      <div class="hint">바디 → 헤드 → 얼굴형 → 암 → 하체 → 코어 → 도색 순서로 7단계를 거쳐 로봇을 완성합니다. 각 부품은 가사력/속도/내구성/정밀도/친화력 능력치에 영향을 줍니다.</div>
     </div>
   `
   const cont = document.getElementById('continue-btn')
@@ -1167,7 +1199,7 @@ function renderBuild() {
               ? step.options
                   .map(
                     (o) => `<button class="option-card ${state.build[step.key + 'Key'] === o.key ? 'selected' : ''}" data-key="${o.key}">
-                      <span class="opt-name">${o.label}</span>
+                      ${o.icon ? `<span class="opt-icon" style="float:right;margin-left:8px">${o.icon}</span>` : ''}<span class="opt-name">${o.label}</span>
                       <span class="opt-desc">${o.desc}</span>
                     </button>`,
                   )
