@@ -405,18 +405,28 @@ for (const [r0, r1, hMin, hMax, count] of [
 }
 
 // --- Mech model builder -----------------------------------------------------
+// 80년대 일본 로봇 애니메이션 풍: 흰색·파랑·빨강·노랑 3원색 도장, 각진 장갑, 가슴 환기구,
+// 얼굴 마스크와 V자 안테나, 두꺼운 외곽선(셀 셰이딩 느낌). 적은 "기계수/자쿠"풍의 모노아이 악역 로봇.
 function createMechMesh({ bodyColor, trimColor = 0x1c2433, accentColor, visorColor, scale = 1, style = 'hero' }) {
+  void bodyColor
+  void trimColor
   const foe = style === 'foe'
   const group = new THREE.Group()
-  const armorMat = new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.5, roughness: 0.38 })
-  const trimMat = new THREE.MeshStandardMaterial({ color: trimColor, metalness: 0.55, roughness: 0.4 })
-  const accentMat = new THREE.MeshStandardMaterial({ color: accentColor, metalness: 0.5, roughness: 0.35, emissive: accentColor, emissiveIntensity: 0.18 })
+  const toy = (c, m = 0.18, r = 0.5) => new THREE.MeshStandardMaterial({ color: c, metalness: m, roughness: r })
+  const PAL = foe
+    ? { white: 0xcfc6b4, blue: 0x4a3068, red: 0x9c2c3c, yellow: 0xe0902a, gray: 0x3a3a48 }
+    : { white: 0xf2f3f6, blue: 0x2a56b0, red: 0xd8352a, yellow: 0xf6c62c, gray: 0x5c626e }
+  const whiteMat = toy(PAL.white)
+  const blueMat = toy(PAL.blue)
+  const redMat = toy(PAL.red)
+  const yellowMat = toy(PAL.yellow, 0.3, 0.4)
+  const grayMat = toy(PAL.gray, 0.4, 0.5)
+  const darkMat = toy(0x14171d, 0.3, 0.6)
   const glowMat = new THREE.MeshStandardMaterial({ color: accentColor, emissive: accentColor, emissiveIntensity: 2.2, roughness: 0.3 })
   const visorMat = new THREE.MeshStandardMaterial({ color: visorColor, emissive: visorColor, emissiveIntensity: 2.4, roughness: 0.25 })
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x12161d, metalness: 0.5, roughness: 0.55 })
-  const lineMat = new THREE.LineBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.55 })
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x05070a, transparent: true, opacity: 0.8 })
 
-  // box with a dark outline: gives the plates a crisp "panel line" look
+  // 외곽선이 있는 부품: 패널 라인이 또렷한 셀화 느낌
   function part(parent, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, outline = true) {
     const m = new THREE.Mesh(geo, mat)
     m.position.set(x, y, z)
@@ -428,105 +438,124 @@ function createMechMesh({ bodyColor, trimColor = 0x1c2433, accentColor, visorCol
   const B = (w, h, d) => new THREE.BoxGeometry(w, h, d)
   const C = (rt, rb, h, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg)
 
-  // ---- legs (pivot at the hip so the walk swing keeps working) ----
+  // ---- 다리 (엉덩이 축에서 걷기 흔들림) ----
   function buildLeg(sign) {
     const pivot = new THREE.Group()
-    pivot.position.set(sign * 0.5, 1.5, 0)
-    part(pivot, B(0.46, 0.7, 0.5), armorMat, 0, -0.35, 0) // thigh armor
-    part(pivot, B(0.3, 0.08, 0.3), glowMat, sign * 0.2, -0.35, 0.26, 0, 0, 0, false) // thigh light strip
-    part(pivot, B(0.4, 0.28, 0.4), accentMat, 0, -0.78, 0.18, -0.35, 0, 0) // knee guard
-    part(pivot, C(0.17, 0.2, 0.3), darkMat, 0, -0.78, 0) // knee joint
-    part(pivot, B(0.42, 0.78, 0.5), armorMat, 0, -1.12, 0.0, 0.06, 0, 0) // shin armor
-    part(pivot, B(0.3, 0.55, 0.22), trimMat, 0, -1.1, -0.34) // calf booster
-    part(pivot, B(0.52, 0.2, 0.9), trimMat, 0, -1.4, 0.14) // foot
-    part(pivot, B(0.4, 0.14, 0.3), accentMat, 0, -1.37, 0.52, 0.25, 0, 0) // toe cap
+    pivot.position.set(sign * 0.52, 1.5, 0)
+    part(pivot, B(0.52, 0.72, 0.58), whiteMat, 0, -0.36, 0) // 허벅지
+    part(pivot, B(0.54, 0.1, 0.6), blueMat, 0, -0.18, 0) // 허벅지 띠
+    part(pivot, B(0.48, 0.3, 0.3), redMat, 0, -0.78, 0.3, -0.2, 0, 0) // 무릎 보호대
+    part(pivot, C(0.17, 0.17, 0.54), darkMat, 0, -0.78, 0, 0, 0, Math.PI / 2) // 무릎 관절
+    part(pivot, B(0.5, 0.74, 0.58), whiteMat, 0, -1.12, 0, 0.05, 0, 0) // 정강이
+    for (const s of [-1, 1]) part(pivot, B(0.08, 0.66, 0.5), blueMat, s * 0.28, -1.12, 0) // 정강이 측면
+    part(pivot, B(0.3, 0.08, 0.06), yellowMat, 0, -1.0, 0.31, 0, 0, 0, false) // 정강이 노란 환기구
+    part(pivot, B(0.3, 0.5, 0.2), grayMat, 0, -1.05, -0.36) // 종아리 부스터
+    part(pivot, B(0.62, 0.28, 1.0), redMat, 0, -1.4, 0.14) // 발
+    part(pivot, B(0.5, 0.14, 0.3), grayMat, 0, -1.34, 0.62, 0.3, 0, 0) // 발끝
+    part(pivot, B(0.4, 0.2, 0.22), grayMat, 0, -1.34, -0.38) // 뒤꿈치
     return pivot
   }
   const legPivotL = buildLeg(-1)
   const legPivotR = buildLeg(1)
   group.add(legPivotL, legPivotR)
 
-  // ---- hips / skirt armor ----
-  part(group, B(1.0, 0.4, 0.7), darkMat, 0, 1.5, 0)
-  part(group, B(0.55, 0.55, 0.12), armorMat, 0, 1.3, 0.42, -0.28, 0, 0) // front skirt
-  part(group, B(0.55, 0.5, 0.12), armorMat, 0, 1.32, -0.42, 0.25, 0, 0) // rear skirt
+  // ---- 허리 / 스커트 ----
+  part(group, B(1.1, 0.4, 0.76), darkMat, 0, 1.5, 0)
+  part(group, B(0.74, 0.5, 0.14), redMat, 0, 1.3, 0.45, -0.25, 0, 0) // 앞 스커트
+  part(group, B(0.26, 0.22, 0.08), yellowMat, 0, 1.52, 0.42) // 벨트 버클
+  part(group, B(0.7, 0.5, 0.14), grayMat, 0, 1.32, -0.45, 0.22, 0, 0) // 뒤 스커트
   for (const s of [-1, 1]) {
-    part(group, B(0.14, 0.5, 0.6), armorMat, s * 0.66, 1.4, 0, 0, 0, s * 0.18) // side skirt
-    part(group, B(0.06, 0.3, 0.06), glowMat, s * 0.74, 1.4, 0.24, 0, 0, 0, false)
+    part(group, B(0.16, 0.5, 0.64), whiteMat, s * 0.7, 1.4, 0, 0, 0, s * 0.16) // 옆 스커트
+    part(group, B(0.06, 0.28, 0.06), yellowMat, s * 0.79, 1.4, 0.26, 0, 0, 0, false)
   }
 
-  // ---- upper body ----
+  // ---- 상체 ----
   const upperBody = new THREE.Group()
   upperBody.position.set(0, 1.75, 0)
   group.add(upperBody)
 
-  part(upperBody, B(0.7, 0.3, 0.55), darkMat, 0, 0.08, 0) // waist
-  part(upperBody, B(1.3, 0.8, 0.9), armorMat, 0, 0.66, 0) // chest
-  part(upperBody, B(1.0, 0.5, 0.12), trimMat, 0, 0.82, 0.5, -0.38, 0, 0) // slanted chest plate
-  part(upperBody, B(1.1, 0.2, 0.14), armorMat, 0, 0.42, 0.46, 0.25, 0, 0) // lower chest guard
+  part(upperBody, B(0.72, 0.32, 0.6), darkMat, 0, 0.1, 0) // 허리
+  part(upperBody, B(1.0, 0.24, 0.7), whiteMat, 0, 0.32, 0) // 복부
+  part(upperBody, B(1.5, 0.92, 1.0), blueMat, 0, 0.88, 0) // 가슴(메인)
+  part(upperBody, B(1.3, 0.28, 0.12), redMat, 0, 0.55, 0.53, 0.18, 0, 0) // 가슴 하단 판
   for (const s of [-1, 1]) {
-    part(upperBody, B(0.34, 0.07, 0.08), accentMat, s * 0.27, 0.92, 0.5, 0, 0, s * -0.4, false) // V vent
-    part(upperBody, B(0.34, 0.07, 0.08), accentMat, s * 0.27, 0.8, 0.5, 0, 0, s * -0.4, false)
+    part(upperBody, B(0.52, 0.28, 0.1), yellowMat, s * 0.4, 1.06, 0.53) // 가슴 환기구
+    for (let i = 0; i < 3; i++) part(upperBody, B(0.46, 0.025, 0.02), darkMat, s * 0.4, 0.98 + i * 0.08, 0.585, 0, 0, 0, false)
   }
-  part(upperBody, C(0.13, 0.13, 0.1, 8), glowMat, 0, 0.6, 0.47, Math.PI / 2, 0, 0, false) // reactor core
-  part(upperBody, C(0.2, 0.2, 0.05, 8), trimMat, 0, 0.6, 0.45, Math.PI / 2, 0, 0, false)
-  part(upperBody, B(1.1, 0.7, 0.14), trimMat, 0, 0.68, -0.52) // back plate
-  part(upperBody, C(0.2, 0.26, 0.2, 8), darkMat, 0, 1.12, 0) // neck
+  if (foe) {
+    part(upperBody, C(0.2, 0.2, 0.1, 14), glowMat, 0, 0.76, 0.54, Math.PI / 2, 0, 0, false) // 악역 코어 눈
+    part(upperBody, C(0.28, 0.28, 0.06, 14), grayMat, 0, 0.76, 0.5, Math.PI / 2, 0, 0)
+  } else {
+    for (const s of [-1, 1]) part(upperBody, B(0.07, 0.34, 0.05), yellowMat, s * 0.11, 0.74, 0.56, 0, 0, s * -0.45, false) // 가슴 V 마크
+  }
+  part(upperBody, B(1.0, 0.14, 0.82), redMat, 0, 1.38, 0) // 칼라
+  part(upperBody, B(1.3, 0.78, 0.16), grayMat, 0, 0.86, -0.58) // 등판
+  part(upperBody, C(0.2, 0.24, 0.22, 8), darkMat, 0, 1.46, 0) // 목
+  if (foe) for (const s of [-1, 1]) part(upperBody, C(0.035, 0.035, 0.5, 6), grayMat, s * 0.3, 1.56, 0.12, 0, 0, s * 0.55, false) // 호스
 
-  // ---- head ----
-  part(upperBody, B(0.5, 0.4, 0.5), armorMat, 0, 1.38, 0) // helmet
-  part(upperBody, B(0.34, 0.16, 0.12), trimMat, 0, 1.22, 0.27) // mouth guard
-  for (const s of [-1, 1]) part(upperBody, B(0.09, 0.3, 0.42), trimMat, s * 0.29, 1.34, 0.02) // cheek guards
+  // ---- 머리 ----
+  part(upperBody, B(0.64, 0.5, 0.62), whiteMat, 0, 1.76, 0) // 헬멧
+  part(upperBody, B(0.44, 0.2, 0.1), whiteMat, 0, 1.78, 0.33) // 얼굴 패널
+  part(upperBody, B(0.4, 0.2, 0.12), grayMat, 0, 1.58, 0.33) // 입 마스크
+  for (let i = -1; i <= 1; i++) part(upperBody, B(0.025, 0.14, 0.02), darkMat, i * 0.1, 1.58, 0.395, 0, 0, 0, false) // 마스크 그릴
+  for (const s of [-1, 1]) {
+    part(upperBody, B(0.1, 0.4, 0.5), blueMat, s * 0.37, 1.72, 0.02) // 귀/볼 가드
+    part(upperBody, B(0.12, 0.1, 0.2), yellowMat, s * 0.37, 1.82, 0.12, 0, 0, 0, false)
+  }
   let visor
   if (foe) {
-    visor = part(upperBody, B(0.36, 0.09, 0.07), visorMat, 0, 1.4, 0.27, 0, 0, 0, false) // mono-eye
-    part(upperBody, B(0.12, 0.12, 0.05), visorMat, 0, 1.4, 0.3, 0, 0, Math.PI / 4, false)
-    part(upperBody, C(0.0, 0.1, 0.5, 4), accentMat, 0, 1.78, 0.02, -0.15, 0, 0) // horn
-    for (const s of [-1, 1]) part(upperBody, C(0.0, 0.06, 0.3, 4), accentMat, s * 0.26, 1.62, 0, 0, 0, s * -0.7)
+    part(upperBody, B(0.52, 0.12, 0.06), darkMat, 0, 1.79, 0.35, 0, 0, 0, false) // 모노아이 레일
+    visor = part(upperBody, C(0.1, 0.1, 0.06, 14), visorMat, 0, 1.79, 0.37, Math.PI / 2, 0, 0, false)
+    part(upperBody, C(0.0, 0.1, 0.6, 4), yellowMat, 0, 2.2, 0.06, -0.12, 0, 0) // 외뿔
+    for (const s of [-1, 1]) part(upperBody, C(0.0, 0.07, 0.34, 4), yellowMat, s * 0.3, 2.04, 0, 0, 0, s * -0.7) // 옆뿔
   } else {
-    visor = part(upperBody, B(0.24, 0.09, 0.06), visorMat, -0.11, 1.4, 0.27, 0, 0, 0.22, false) // V visor
-    part(upperBody, B(0.24, 0.09, 0.06), visorMat, 0.11, 1.4, 0.27, 0, 0, -0.22, false)
-    for (const s of [-1, 1]) part(upperBody, B(0.045, 0.46, 0.06), accentMat, s * 0.12, 1.75, 0.14, -0.3, 0, s * -0.42) // V-fin crest
-    part(upperBody, B(0.09, 0.09, 0.05), glowMat, 0, 1.56, 0.27, 0, 0, Math.PI / 4, false) // forehead gem
+    visor = part(upperBody, B(0.15, 0.07, 0.04), visorMat, -0.11, 1.78, 0.385, 0, 0, 0.15, false) // 눈
+    part(upperBody, B(0.15, 0.07, 0.04), visorMat, 0.11, 1.78, 0.385, 0, 0, -0.15, false)
+    for (const s of [-1, 1]) {
+      part(upperBody, B(0.24, 0.05, 0.05), redMat, s * 0.11, 1.87, 0.37, 0, 0, s * 0.3, false) // 눈썹 능선
+      part(upperBody, B(0.05, 0.62, 0.07), yellowMat, s * 0.17, 2.16, 0.12, -0.28, 0, s * -0.42) // V자 안테나(크레스트)
+    }
+    part(upperBody, B(0.11, 0.11, 0.06), redMat, 0, 1.98, 0.32, 0, 0, Math.PI / 4) // 이마 보석
   }
 
-  // ---- arms + guns ----
+  // ---- 팔 + 총 ----
   function buildArm(sign) {
-    const sx = sign * 1.0
-    const shoulder = part(upperBody, B(0.62, 0.46, 0.7), armorMat, sx, 1.0, 0, 0, 0, sign * -0.12) // pauldron
-    part(upperBody, B(0.64, 0.07, 0.52), accentMat, sx, 1.26, 0, 0, 0, sign * -0.12, false) // pauldron stripe
-    if (foe) part(upperBody, C(0.0, 0.14, 0.5, 5), accentMat, sx + sign * 0.12, 1.42, 0, 0, 0, sign * -0.5) // spike
-    const upperArm = part(upperBody, C(0.15, 0.17, 0.5), darkMat, sign * 0.95, 0.6, 0)
-    part(upperBody, new THREE.SphereGeometry(0.17, 10, 8), trimMat, sign * 0.95, 0.34, 0, 0, 0, 0, false) // elbow
-    part(upperBody, B(0.36, 0.36, 0.6), armorMat, sign * 0.95, 0.25, 0.32) // forearm / gun housing
-    part(upperBody, B(0.08, 0.2, 0.4), accentMat, sign * 0.95 + sign * 0.2, 0.28, 0.3, 0, 0, 0, false)
-    const gun = part(upperBody, C(0.1, 0.12, 0.9), darkMat, sign * 0.95, 0.25, 0.55, Math.PI / 2, 0, 0)
-    part(upperBody, C(0.15, 0.15, 0.08), accentMat, sign * 0.95, 0.25, 0.78, Math.PI / 2, 0, 0, false) // barrel ring
-    part(upperBody, C(0.07, 0.07, 0.06), glowMat, sign * 0.95, 0.25, 1.0, Math.PI / 2, 0, 0, false) // muzzle glow
+    const sx = sign * 1.08
+    const shoulder = part(upperBody, B(0.74, 0.56, 0.82), foe ? blueMat : redMat, sx, 1.1, 0, 0, 0, sign * -0.1) // 큼직한 어깨 장갑
+    part(upperBody, B(0.76, 0.08, 0.62), whiteMat, sx, 1.4, 0, 0, 0, sign * -0.1, false) // 어깨 흰 줄
+    part(upperBody, B(0.3, 0.12, 0.84), yellowMat, sx + sign * 0.04, 1.15, 0, 0, 0, sign * -0.1, false) // 어깨 노란 띠
+    if (foe) part(upperBody, C(0.0, 0.16, 0.56, 5), yellowMat, sx + sign * 0.14, 1.64, 0, 0, 0, sign * -0.5) // 어깨 가시
+    const upperArm = part(upperBody, C(0.18, 0.2, 0.5), whiteMat, sign * 1.02, 0.6, 0)
+    part(upperBody, new THREE.SphereGeometry(0.18, 10, 8), darkMat, sign * 1.02, 0.33, 0, 0, 0, 0, false) // 팔꿈치
+    part(upperBody, B(0.4, 0.4, 0.62), blueMat, sign * 1.02, 0.24, 0.33) // 팔뚝(총 수납부)
+    part(upperBody, B(0.42, 0.07, 0.1), yellowMat, sign * 1.02, 0.24, 0.52, 0, 0, 0, false)
+    const gun = part(upperBody, C(0.1, 0.12, 0.9), grayMat, sign * 1.02, 0.24, 0.56, Math.PI / 2, 0, 0)
+    part(upperBody, C(0.15, 0.15, 0.08), yellowMat, sign * 1.02, 0.24, 0.78, Math.PI / 2, 0, 0, false) // 총열 링
+    part(upperBody, C(0.07, 0.07, 0.06), glowMat, sign * 1.02, 0.24, 1.0, Math.PI / 2, 0, 0, false) // 총구 빛
     const muzzle = new THREE.Object3D()
-    muzzle.position.set(sign * 0.95, 0.25, 1.0)
+    muzzle.position.set(sign * 1.02, 0.24, 1.0)
     upperBody.add(muzzle)
     return { shoulder, upperArm, gun, muzzle }
   }
   const armL = buildArm(-1)
   const armR = buildArm(1)
 
-  // ---- shoulder missile pod (right) ----
-  part(upperBody, B(0.52, 0.4, 0.7), trimMat, 0.95, 1.55, -0.15)
-  part(upperBody, B(0.54, 0.06, 0.5), accentMat, 0.95, 1.77, -0.15, 0, 0, 0, false)
+  // ---- 어깨 미사일 포드 (오른쪽) ----
+  part(upperBody, B(0.54, 0.42, 0.74), grayMat, 1.0, 1.66, -0.15)
+  part(upperBody, B(0.56, 0.06, 0.52), yellowMat, 1.0, 1.88, -0.15, 0, 0, 0, false)
   for (const dx of [-0.1, 0.1]) for (const dy of [-0.07, 0.07]) {
-    part(upperBody, C(0.0, 0.07, 0.2, 8), accentMat, 0.95 + dx, 1.55 + dy, 0.28, Math.PI / 2, 0, 0, false) // missile tips
+    part(upperBody, C(0.0, 0.07, 0.2, 8), redMat, 1.0 + dx, 1.66 + dy, 0.28, Math.PI / 2, 0, 0, false) // 미사일 탄두
   }
   const missileMuzzle = new THREE.Object3D()
-  missileMuzzle.position.set(0.95, 1.55, 0.25)
+  missileMuzzle.position.set(1.0, 1.66, 0.25)
   upperBody.add(missileMuzzle)
 
-  // ---- backpack: twin thrusters + wing blades ----
+  // ---- 백팩: 쌍 부스터 + 빔 사벨 손잡이 ----
   function buildThruster(xOffset) {
     const tg = new THREE.Group()
     tg.position.set(xOffset, 0, 0)
-    part(tg, C(0.15, 0.18, 0.85), trimMat, 0, 0, 0)
-    part(tg, C(0.185, 0.185, 0.1), accentMat, 0, 0.15, 0, 0, 0, 0, false)
+    part(tg, C(0.15, 0.18, 0.85), grayMat, 0, 0, 0)
+    part(tg, C(0.185, 0.185, 0.1), yellowMat, 0, 0.15, 0, 0, 0, 0, false)
     part(tg, C(0.2, 0.13, 0.16), darkMat, 0, -0.5, 0)
     const flame = new THREE.Mesh(
       new THREE.ConeGeometry(0.16, 0.6, 8),
@@ -538,15 +567,20 @@ function createMechMesh({ bodyColor, trimColor = 0x1c2433, accentColor, visorCol
     return { group: tg, flame }
   }
   const backpack = new THREE.Group()
-  backpack.position.set(0, 0.85, -0.58)
+  backpack.position.set(0, 0.85, -0.66)
   const thrusterL = buildThruster(-0.3)
   const thrusterR = buildThruster(0.3)
   backpack.add(thrusterL.group, thrusterR.group)
-  part(backpack, B(0.9, 0.5, 0.14), armorMat, 0, 0.25, -0.05) // pack housing
+  part(backpack, B(0.96, 0.5, 0.16), whiteMat, 0, 0.25, -0.05) // 백팩 본체
   upperBody.add(backpack)
   for (const s of [-1, 1]) {
-    part(upperBody, B(0.12, 0.9, 0.34), foe ? trimMat : armorMat, s * 0.62, 1.25, -0.62, -0.25, 0, s * 0.45) // wing blade
-    part(upperBody, B(0.04, 0.8, 0.06), glowMat, s * 0.62, 1.25, -0.46, -0.25, 0, s * 0.45, false) // blade edge glow
+    if (foe) {
+      part(upperBody, B(0.1, 0.7, 0.3), grayMat, s * 0.62, 1.25, -0.66, -0.25, 0, s * 0.45) // 등 지느러미
+    } else {
+      part(upperBody, C(0.055, 0.055, 0.95, 8), grayMat, s * 0.52, 1.3, -0.66, -0.3, 0, s * 0.32) // 빔 사벨 손잡이
+      part(upperBody, C(0.07, 0.07, 0.12, 8), yellowMat, s * 0.52, 1.3, -0.66, -0.3, 0, s * 0.32, false)
+      part(upperBody, C(0.04, 0.04, 0.12, 8), glowMat, s * 0.66, 1.78, -0.78, -0.3, 0, s * 0.32, false) // 사벨 끝 빛
+    }
   }
 
   group.scale.setScalar(scale)
