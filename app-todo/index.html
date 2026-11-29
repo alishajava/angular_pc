@@ -44,7 +44,9 @@
   li input.edit { flex:1; font:inherit; padding:4px 8px; border-radius:8px; border:1px solid var(--accent); background:var(--card); color:var(--ink); }
   .empty { text-align:center; color:var(--sub); padding:40px 0; }
   .empty b { display:block; font-size:2rem; margin-bottom:6px; }
-  footer { margin-top:22px; text-align:center; color:var(--sub); font-size:.8rem; }
+  .io { display:flex; gap:8px; justify-content:center; margin-top:18px; }
+  .io button { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:8px 16px; border-radius:99px; font-size:.85rem; }
+  footer { margin-top:14px; text-align:center; color:var(--sub); font-size:.8rem; }
 </style>
 </head>
 <body>
@@ -65,7 +67,12 @@
     <button class="clear" id="clearDone">완료 삭제</button>
   </div>
   <ul id="list"></ul>
-  <footer>더블클릭으로 수정 · ⭐ 중요 표시는 맨 위로 · 자동 저장돼요</footer>
+  <div class="io">
+    <button id="exportBtn">⬇ 내보내기</button>
+    <button id="importBtn">⬆ 가져오기</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden />
+  </div>
+  <footer>더블클릭으로 수정 · ⭐ 중요 표시는 맨 위로 · 자동 저장돼요 (이 브라우저에만) · 내보내기 파일로 다른 기기에 옮길 수 있어요</footer>
 </div>
 <script>
 const KEY = 'app-todo-v1'
@@ -127,6 +134,41 @@ $('form').onsubmit = (e) => {
 }
 document.querySelectorAll('#filters [data-f]').forEach((b) => (b.onclick = () => { filter = b.dataset.f; render() }))
 $('clearDone').onclick = () => { if (todos.some((t) => t.done) && confirm('완료한 일을 모두 지울까요?')) { todos = todos.filter((t) => !t.done); save(); render() } }
+// 내보내기 / 가져오기 (JSON 파일): 다른 브라우저·기기로 옮기거나 백업할 때
+$('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: 'app-todo', version: 1, todos }, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = `todo-${todayStr()}.json`
+  document.body.append(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+$('importBtn').onclick = () => $('importFile').click()
+$('importFile').onchange = async (e) => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    const data = JSON.parse(await file.text())
+    const arr = Array.isArray(data) ? data : data.todos
+    if (!Array.isArray(arr)) throw new Error('형식이 달라요')
+    const clean = arr.filter((t) => t && typeof t.text === 'string' && t.text.trim())
+      .map((t, i) => ({ id: Number(t.id) || Date.now() + i, text: t.text.trim().slice(0, 120), done: !!t.done, star: !!t.star, due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : '' }))
+    // 현재 목록에 합친다: 같은 내용(글·마감일·완료 여부)이 이미 있으면 건너뜀
+    const same = (a, b) => a.text === b.text && a.due === b.due && a.done === b.done
+    const ids = new Set(todos.map((t) => t.id))
+    let added = 0
+    for (const t of clean) {
+      if (todos.some((x) => same(x, t))) continue
+      while (ids.has(t.id)) t.id++
+      ids.add(t.id); todos.push(t); added++
+    }
+    save(); render()
+    alert(`${clean.length}개 중 ${added}개를 추가했어요${clean.length - added ? ` (이미 있는 ${clean.length - added}개는 건너뜀)` : ''}.`)
+  } catch (err) {
+    alert('가져오지 못했어요. 이 앱에서 내보낸 JSON 파일인지 확인해 주세요.')
+  }
+}
 render()
 </script>
 </body>
