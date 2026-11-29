@@ -42,7 +42,12 @@
   .row .mid { flex:1; min-width:0; }
   .row .mid small { color:var(--sub); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .row .amt { font-weight:700; font-variant-numeric:tabular-nums; }
-  .row .del { border:0; background:none; color:var(--sub); opacity:.5; }
+  .row .del, .row .edit { border:0; background:none; color:var(--sub); opacity:.55; padding:6px; cursor:pointer; }
+  .row .edit:hover, .row .del:hover { opacity:1; }
+  .row.editing { background:color-mix(in srgb, var(--accent) 12%, transparent); border-radius:10px; }
+  .row .mid { cursor:pointer; }
+  .cancel { border:1px solid var(--line); border-radius:10px; padding:0 14px; background:none; color:var(--sub); }
+  #editBanner { display:none; margin:0 0 8px; padding:6px 10px; border-radius:8px; background:color-mix(in srgb, var(--accent) 14%, transparent); font-size:.85rem; }
   .empty { text-align:center; color:var(--sub); padding:26px 0; }
   .tools { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
   .tools button { border:1px solid var(--line); background:var(--card); color:var(--sub); border-radius:99px; padding:5px 12px; font-size:.8rem; }
@@ -59,12 +64,13 @@
     <div class="card"><small>잔액</small><div id="sumBal">0</div></div>
   </div>
   <div class="panel">
-    <h2>내역 추가</h2>
+    <h2 id="formTitle">내역 추가</h2>
+    <div id="editBanner">✏️ 선택한 내역을 수정하는 중이에요. 고친 뒤 <b>수정 저장</b>을 눌러 주세요.</div>
     <form id="form">
       <div class="seg"><button type="button" class="on e" data-k="e">지출</button><button type="button" data-k="i">수입</button></div>
       <input type="number" id="amount" placeholder="금액" min="1" inputmode="numeric" required />
       <select id="cat"></select>
-      <div class="wide"><input type="text" id="memo" placeholder="메모 (선택)" maxlength="40" /><input type="date" id="date" /><button class="save" type="submit">추가</button></div>
+      <div class="wide"><input type="text" id="memo" placeholder="메모 (선택)" maxlength="40" /><input type="date" id="date" /><button class="cancel" type="button" id="cancelEdit" style="display:none">취소</button><button class="save" type="submit" id="saveBtn">추가</button></div>
     </form>
   </div>
   <div class="panel" id="catPanel"><h2>이번 달 지출 분류</h2><div id="cats"></div></div>
@@ -92,12 +98,47 @@ document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
   document.querySelectorAll('.seg button').forEach((x) => (x.className = x === b ? 'on ' + kind : ''))
   fillCats()
 }))
+let editing = null // 수정 중인 내역
+function setKind(k) {
+  kind = k
+  document.querySelectorAll('.seg button').forEach((x) => (x.className = x.dataset.k === kind ? 'on ' + kind : ''))
+  fillCats()
+}
+function startEdit(it) {
+  editing = it
+  setKind(it.kind)
+  $('amount').value = it.amount
+  $('cat').value = it.cat
+  $('memo').value = it.memo || ''
+  $('date').value = it.date
+  $('formTitle').textContent = '내역 수정'
+  $('editBanner').style.display = 'block'
+  $('saveBtn').textContent = '수정 저장'
+  $('cancelEdit').style.display = ''
+  $('form').scrollIntoView({ behavior: 'smooth', block: 'center' })
+  $('amount').focus()
+  render()
+}
+function endEdit() {
+  editing = null
+  $('amount').value = ''; $('memo').value = ''; $('date').value = today()
+  $('formTitle').textContent = '내역 추가'
+  $('editBanner').style.display = 'none'
+  $('saveBtn').textContent = '추가'
+  $('cancelEdit').style.display = 'none'
+}
+$('cancelEdit').onclick = () => { endEdit(); render() }
 $('form').onsubmit = (e) => {
   e.preventDefault()
   const amount = Math.round(Number($('amount').value))
   if (!amount || amount < 1) return
-  items.push({ id: Date.now(), kind, amount, cat: $('cat').value, memo: $('memo').value.trim(), date: $('date').value || today() })
-  $('amount').value = ''; $('memo').value = ''
+  if (editing) {
+    Object.assign(editing, { kind, amount, cat: $('cat').value, memo: $('memo').value.trim(), date: $('date').value || today() })
+    endEdit()
+  } else {
+    items.push({ id: Date.now(), kind, amount, cat: $('cat').value, memo: $('memo').value.trim(), date: $('date').value || today() })
+    $('amount').value = ''; $('memo').value = ''
+  }
   const d = new Date($('date').value || today()); cur = new Date(d.getFullYear(), d.getMonth(), 1)
   save(); render()
 }
@@ -132,9 +173,12 @@ function render() {
     }
     const c = catInfo(it.kind, it.cat)
     const r = document.createElement('div'); r.className = 'row'
-    r.innerHTML = `<div class="ic">${c[1]}</div><div class="mid"><div>${it.cat}</div><small></small></div><div class="amt ${it.kind === 'e' ? 'exp' : 'inc'}">${it.kind === 'e' ? '-' : '+'}${won(it.amount)}</div><button class="del" aria-label="삭제">✕</button>`
+    r.innerHTML = `<div class="ic">${c[1]}</div><div class="mid"><div>${it.cat}</div><small></small></div><div class="amt ${it.kind === 'e' ? 'exp' : 'inc'}">${it.kind === 'e' ? '-' : '+'}${won(it.amount)}</div><button class="edit" aria-label="수정" title="수정">✏️</button><button class="del" aria-label="삭제" title="삭제">✕</button>`
+    if (editing === it) r.classList.add('editing')
+    r.querySelector('.edit').onclick = () => startEdit(it)
+    r.querySelector('.mid').onclick = () => startEdit(it)
     r.querySelector('small').textContent = it.memo
-    r.querySelector('.del').onclick = () => { items = items.filter((x) => x !== it); save(); render() }
+    r.querySelector('.del').onclick = () => { if (editing === it) endEdit(); items = items.filter((x) => x !== it); save(); render() }
     list.append(r)
   }
 }

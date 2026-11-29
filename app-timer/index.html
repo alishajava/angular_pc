@@ -41,11 +41,19 @@
   .lap { display:flex; justify-content:space-between; padding:8px 4px; border-top:1px solid var(--line); font-variant-numeric:tabular-nums; }
   .lap span:first-child { color:var(--sub); }
   .sw .time { font-size:3rem; }
+  .opt { display:flex; justify-content:center; margin:-4px 0 12px; }
+  .opt label { display:inline-flex; align-items:center; gap:8px; cursor:pointer; color:var(--sub); font-size:.88rem; padding:5px 12px; border:1px solid var(--line); border-radius:99px; background:var(--card); user-select:none; }
+  .opt input { appearance:none; -webkit-appearance:none; width:34px; height:20px; border-radius:99px; background:var(--ring); position:relative; transition:background .2s; margin:0; cursor:pointer; }
+  .opt input::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .2s; box-shadow:0 1px 3px rgba(0,0,0,.3); }
+  .opt input:checked { background:var(--accent); }
+  .opt input:checked::after { transform:translateX(14px); }
+  .opt label:has(input:checked) { color:var(--ink); border-color:var(--accent); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>⏱️ 집중 타이머</h1>
+  <div class="opt"><label title="타이머가 돌아가는 동안 1초마다 시계 소리가 나요"><input type="checkbox" id="tickOpt" />🕒 초침 소리</label></div>
   <div class="tabs" id="tabs"><button data-t="pomo" class="on">포모도로</button><button data-t="timer">타이머</button><button data-t="sw">스톱워치</button></div>
 
   <section class="panel on" id="pomo">
@@ -89,6 +97,48 @@ function beep(times = 3) {
     }
   } catch {}
 }
+// 초침 소리: 1초마다 '똑딱' (짝수/홀수 초에 높낮이를 달리해 시계 느낌을 낸다)
+let tickOn = false
+try { tickOn = localStorage.getItem('app-timer-tick') === '1' } catch {}
+let tickFlip = false
+function tick() {
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)()
+    if (ac.state === 'suspended') ac.resume()
+    const t0 = ac.currentTime
+    tickFlip = !tickFlip
+    // 딸깍: 아주 짧은 노이즈 클릭 + 공명하는 짧은 톤
+    const len = Math.floor(ac.sampleRate * 0.03)
+    const buf = ac.createBuffer(1, len, ac.sampleRate)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3)
+    const src = ac.createBufferSource(); src.buffer = buf
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = tickFlip ? 2600 : 1900; bp.Q.value = 2.2
+    const g = ac.createGain(); g.gain.value = 0.55
+    src.connect(bp).connect(g).connect(ac.destination); src.start(t0)
+    const o = ac.createOscillator(), og = ac.createGain()
+    o.type = 'triangle'; o.frequency.value = tickFlip ? 1250 : 940
+    og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.12, t0 + 0.002); og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.05)
+    o.connect(og).connect(ac.destination); o.start(t0); o.stop(t0 + 0.06)
+  } catch {}
+}
+let lastTickKey = ''
+function tickCheck() {
+  if (!tickOn) return
+  let key = ''
+  if (pomo.running) key = 'p' + Math.ceil(pomo.left)
+  else if (tmr.running) key = 't' + Math.ceil(tmr.left)
+  else if (swRun) key = 's' + Math.floor(swNow() / 1000)
+  if (key && key !== lastTickKey) tick()
+  lastTickKey = key
+}
+$('tickOpt').checked = tickOn
+$('tickOpt').onchange = () => {
+  tickOn = $('tickOpt').checked
+  try { localStorage.setItem('app-timer-tick', tickOn ? '1' : '0') } catch {}
+  if (tickOn) tick()
+}
+
 document.addEventListener('pointerdown', () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume() } catch {} }, { once: true })
 
 // 탭
@@ -177,9 +227,9 @@ $('sLap').onclick = () => { if (!swRun) return; const t = swNow(); laps.unshift(
 $('sReset').onclick = () => { swRun = false; swAcc = 0; lastLap = 0; laps = []; $('sStart').textContent = '시작'; $('sTime').textContent = fmt(0); renderLaps() }
 function renderLaps() { $('laps').innerHTML = laps.map((l, i) => `<div class="lap"><span>랩 ${laps.length - i}</span><span>${fmt(l[0])}</span><span>${fmt(l[1])}</span></div>`).join('') }
 
-function loop() { pomo.update(); tmr.update(); if (swRun) $('sTime').textContent = fmt(swNow()); requestAnimationFrame(loop) }
+function loop() { pomo.update(); tmr.update(); if (swRun) $('sTime').textContent = fmt(swNow()); tickCheck(); requestAnimationFrame(loop) }
 requestAnimationFrame(loop)
-setInterval(() => { pomo.update(); tmr.update() }, 500) // 백그라운드 탭에서도 종료 감지
+setInterval(() => { pomo.update(); tmr.update(); tickCheck() }, 250) // 백그라운드 탭에서도 종료 감지
 </script>
 </body>
 </html>
