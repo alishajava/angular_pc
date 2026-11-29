@@ -45,7 +45,11 @@ export function makeEnemy(type) {
   g.add(armR)
   mk(0.14, 0.5, 0.16, def.body, 0, -0.25, 0, armR)
   if (!def.melee) {
-    const gun = mk(0.09, 0.12, 0.62, '#1b1d22', 0.34, 1.12, 0.34)
+    mk(0.07, 0.1, 0.34, '#1b1d22', 0.34, 1.12, 0.3) // 총몸
+    mk(0.035, 0.035, 0.28, '#4d535f', 0.34, 1.14, 0.58) // 총열
+    mk(0.045, 0.14, 0.06, '#15171b', 0.34, 1.02, 0.28) // 탄창
+    mk(0.06, 0.09, 0.2, '#3a2a18', 0.34, 1.1, 0.1) // 개머리판
+    const gun = null
     armR.rotation.x = -1.25
     armL.rotation.x = -1.1
     armL.position.x = -0.3

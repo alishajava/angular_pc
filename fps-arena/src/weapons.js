@@ -8,77 +8,172 @@ export const WEAPONS = [
 ]
 
 const mat = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra })
+const metalMat = (c, shine = 70) => new THREE.MeshPhongMaterial({ color: c, specular: 0x9aa2b0, shininess: shine })
 const SKIN = 0xd9b48f
 const GLOVE = 0x2b2f38
 const SLEEVE = 0x3d6b48
 
 // 1인칭 총 모델: 움직이는 부품(슬라이드/노리쇠/탄창/펌프/총열)과 양손을 따로 만들어 둔다.
-// 모양은 makeViewModel, 움직임은 animateViewModel 이 매 프레임 계산한다.
+// 모양은 makeViewModel, 움직임은 animateViewModel 이 매 프레임 계산한다. (좌표: 총구 방향이 -Z)
 export function makeViewModel(id) {
   const g = new THREE.Group()
-  const box = (parent, w, h, d, c, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(c)); m.position.set(x, y, z); parent.add(m); return m }
+  const box = (parent, w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof m === 'number' ? mat(m) : m); o.position.set(x, y, z); parent.add(o); return o }
+  // 총열 방향(Z 축)으로 놓는 원기둥
+  const cyl = (parent, r, len, m, x, y, z, seg = 12) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), typeof m === 'number' ? mat(m) : m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); parent.add(o); return o }
   const pivot = (parent, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z); parent.add(p); return p }
-  const dark = 0x23262d
-  const metal = 0x4d535f
+  const GM = metalMat(0x2b2f38, 80) // 건메탈
+  const STEEL = metalMat(0x8a919e, 110) // 밝은 금속
+  const POLY = mat(0x16181c) // 폴리머
+  const GRIPT = mat(0x24272d)
+  const BRASS = metalMat(0xc9a14a, 120)
+  const WOOD = mat(0x6e4a28)
+  const WOOD2 = mat(0x5a3b1e)
   const parts = {}
   let muzzleZ = -0.4
-  // 오른손(방아쇠 쪽) · 왼손(받치는 쪽)
-  const handR = pivot(g, 0, 0, 0)
-  box(handR, 0.075, 0.075, 0.1, GLOVE, 0, 0, 0)
-  box(handR, 0.07, 0.07, 0.32, SLEEVE, 0.03, -0.045, 0.2).rotation.x = -0.18
-  const handL = pivot(g, 0, 0, 0)
-  box(handL, 0.075, 0.07, 0.1, GLOVE, 0, 0, 0)
-  box(handL, 0.065, 0.065, 0.34, SLEEVE, -0.05, -0.06, 0.26).rotation.set(-0.3, 0.2, 0)
+  // 손: 손바닥 + 손가락 4개 + 엄지, 소매 + 소맷부리
+  const makeHand = (mirror) => {
+    const h = pivot(g, 0, 0, 0)
+    box(h, 0.075, 0.05, 0.085, GLOVE, 0, 0, 0)
+    for (let i = 0; i < 4; i++) box(h, 0.016, 0.02, 0.06, 0x23262d, -0.027 + i * 0.018, -0.02, -0.065).rotation.x = 0.5 // 손가락
+    box(h, 0.022, 0.024, 0.06, 0x23262d, mirror * 0.05, 0.005, -0.03).rotation.set(0, mirror * 0.5, 0) // 엄지
+    box(h, 0.082, 0.07, 0.04, 0x1a1c22, 0, -0.01, 0.07) // 장갑 소맷부리
+    box(h, 0.07, 0.07, 0.32, SLEEVE, 0.0, -0.045, 0.24).rotation.x = -0.2
+    return h
+  }
+  const handR = makeHand(1)
+  const handL = makeHand(-1)
   parts.handR = handR
   parts.handL = handL
   if (id === 'pistol') {
-    box(g, 0.055, 0.05, 0.26, 0x30343c, 0, -0.025, -0.1) // 프레임
+    // 프레임 + 방아쇠울 + 손잡이
+    box(g, 0.05, 0.034, 0.25, POLY, 0, -0.03, -0.1)
+    box(g, 0.05, 0.02, 0.06, GM, 0, -0.055, -0.2) // 레일
+    box(g, 0.012, 0.03, 0.07, POLY, 0, -0.075, -0.02) // 방아쇠울 앞
+    box(g, 0.012, 0.012, 0.06, POLY, 0, -0.09, -0.05)
+    box(g, 0.01, 0.014, 0.008, STEEL, 0, -0.06, -0.035) // 방아쇠
+    const grip = box(g, 0.052, 0.12, 0.07, GRIPT, 0, -0.095, 0.025)
+    grip.rotation.x = 0.15
+    for (let i = 0; i < 5; i++) box(g, 0.056, 0.006, 0.062, 0x101216, 0, -0.06 - i * 0.018, 0.022 + i * 0.0025).rotation.x = 0.15 // 그립 홈
+    box(g, 0.056, 0.018, 0.074, GM, 0, -0.158, 0.04).rotation.x = 0.15 // 탄창 입구
+    // 슬라이드 (뒤로 움직인다)
     parts.slide = pivot(g, 0, 0.03, -0.1)
-    box(parts.slide, 0.06, 0.05, 0.27, metal, 0, 0, 0)
-    box(parts.slide, 0.012, 0.014, 0.012, 0xffffff, 0, 0.032, -0.12) // 가늠쇠
-    box(g, 0.055, 0.12, 0.07, dark, 0, -0.095, 0.02).rotation.x = 0.15 // 손잡이
+    box(parts.slide, 0.056, 0.044, 0.27, GM, 0, 0, 0)
+    box(parts.slide, 0.058, 0.01, 0.27, STEEL, 0, 0.02, 0) // 윗면 광택
+    for (let i = 0; i < 4; i++) box(parts.slide, 0.06, 0.036, 0.005, 0x15171b, 0, 0, 0.09 + i * 0.014) // 뒤쪽 세레이션
+    for (let i = 0; i < 3; i++) box(parts.slide, 0.06, 0.036, 0.005, 0x15171b, 0, 0, -0.06 - i * 0.014) // 앞쪽 세레이션
+    box(parts.slide, 0.009, 0.014, 0.012, 0xffffff, 0, 0.032, -0.125) // 앞 가늠쇠(흰 점)
+    box(parts.slide, 0.034, 0.012, 0.012, 0x15171b, 0, 0.03, 0.12) // 뒤 가늠자
+    box(parts.slide, 0.006, 0.01, 0.014, 0xffffff, -0.008, 0.032, 0.12)
+    box(parts.slide, 0.006, 0.01, 0.014, 0xffffff, 0.008, 0.032, 0.12)
+    box(parts.slide, 0.004, 0.03, 0.06, 0x070809, 0.029, 0.004, -0.01) // 탄피 배출구
+    cyl(parts.slide, 0.012, 0.03, STEEL, 0, 0.0, -0.145, 14) // 총구 쪽 총열 끝
+    // 탄창
     parts.mag = pivot(g, 0, -0.17, 0.03)
-    box(parts.mag, 0.045, 0.07, 0.055, 0x15171b, 0, 0, 0)
-    muzzleZ = -0.26
+    box(parts.mag, 0.044, 0.07, 0.056, 0x1a1c20, 0, 0.005, 0)
+    box(parts.mag, 0.05, 0.012, 0.064, GM, 0, -0.035, 0.002) // 바닥판
+    box(parts.mag, 0.01, 0.07, 0.004, 0x888b92, 0.023, 0.005, 0) // 잔탄 창
+    muzzleZ = -0.27
     parts.baseR = [0.0, -0.1, 0.03]
     parts.baseL = [-0.04, -0.125, 0.03]
     parts.eject = [0.04, 0.04, -0.1]
   } else if (id === 'rifle') {
-    box(g, 0.07, 0.09, 0.42, dark, 0, 0, -0.12) // 리시버
-    box(g, 0.06, 0.06, 0.24, 0x30343c, 0, -0.005, -0.42) // 핸드가드
-    box(g, 0.025, 0.025, 0.2, metal, 0, 0.01, -0.63) // 총열
-    box(g, 0.055, 0.1, 0.2, 0x6a4a2a, 0, -0.01, 0.2) // 개머리판
-    box(g, 0.03, 0.045, 0.12, metal, 0, 0.07, -0.18) // 조준경
-    box(g, 0.045, 0.1, 0.05, dark, 0, -0.1, 0.04).rotation.x = 0.25 // 권총 손잡이
+    // 하부 리시버 + 권총 손잡이 + 방아쇠울
+    box(g, 0.062, 0.07, 0.3, GM, 0, -0.03, -0.06)
+    const pg = box(g, 0.046, 0.11, 0.05, GRIPT, 0, -0.105, 0.035)
+    pg.rotation.x = 0.3
+    for (let i = 0; i < 4; i++) box(g, 0.05, 0.006, 0.044, 0x101216, 0, -0.08 - i * 0.02, 0.028 + i * 0.006).rotation.x = 0.3
+    box(g, 0.01, 0.032, 0.07, GM, 0, -0.078, -0.07) // 방아쇠울
+    box(g, 0.01, 0.012, 0.07, GM, 0, -0.092, -0.03)
+    box(g, 0.01, 0.022, 0.012, STEEL, 0, -0.065, -0.045) // 방아쇠
+    // 상부 리시버 + 피카티니 레일 + 가늠자
+    box(g, 0.066, 0.058, 0.42, GM, 0, 0.022, -0.12)
+    box(g, 0.004, 0.032, 0.09, 0x070809, 0.034, 0.018, -0.08) // 탄피 배출구
+    box(g, 0.056, 0.008, 0.4, GM, 0, 0.057, -0.12)
+    for (let i = 0; i < 14; i++) box(g, 0.058, 0.006, 0.011, STEEL, 0, 0.064, -0.31 + i * 0.027) // 레일 홈
+    // 레드닷 사이트
+    box(g, 0.04, 0.01, 0.07, GM, 0, 0.07, -0.17)
+    box(g, 0.006, 0.026, 0.07, GM, -0.016, 0.086, -0.17) // 홀로 사이트 틀(투명 창)
+    box(g, 0.006, 0.026, 0.07, GM, 0.016, 0.086, -0.17)
+    box(g, 0.038, 0.006, 0.07, GM, 0, 0.101, -0.17)
+    box(g, 0.026, 0.022, 0.004, new THREE.MeshBasicMaterial({ color: 0x5ab8ff, transparent: true, opacity: 0.3, depthWrite: false }), 0, 0.087, -0.2)
+    box(g, 0.004, 0.004, 0.004, new THREE.MeshBasicMaterial({ color: 0xff2a2a }), 0, 0.087, -0.198)
+    // 핸드가드(환기구) + 가스블록 + 총열 + 소염기
+    box(g, 0.056, 0.056, 0.26, GM, 0, 0.012, -0.44)
+    for (let i = 0; i < 5; i++) { box(g, 0.058, 0.012, 0.03, 0x0d0e10, 0, 0.012, -0.34 - i * 0.045); box(g, 0.012, 0.03, 0.03, 0x0d0e10, 0.029, 0.012, -0.34 - i * 0.045) }
+    box(g, 0.056, 0.008, 0.25, GM, 0, 0.044, -0.44)
+    cyl(g, 0.013, 0.14, STEEL, 0, 0.014, -0.62, 12) // 총열
+    box(g, 0.03, 0.034, 0.03, GM, 0, 0.03, -0.575) // 가스블록
+    box(g, 0.006, 0.03, 0.006, STEEL, 0, 0.055, -0.57) // 앞 가늠쇠
+    cyl(g, 0.02, 0.07, GM, 0, 0.014, -0.7, 14) // 소염기
+    for (let i = 0; i < 3; i++) box(g, 0.044, 0.006, 0.008, 0x0a0b0d, 0, 0.014, -0.69 - i * 0.02)
+    // 개머리판: 완충관 + 스톡 + 볼패드
+    cyl(g, 0.022, 0.2, GM, 0, 0.01, 0.2, 10)
+    box(g, 0.05, 0.085, 0.19, POLY, 0, -0.012, 0.25)
+    box(g, 0.054, 0.02, 0.1, GRIPT, 0, 0.04, 0.24) // 볼패드
+    box(g, 0.056, 0.098, 0.014, 0x101216, 0, -0.012, 0.35) // 어깨 패드
+    // 탄창 (살짝 휘어진 모양)
     parts.mag = pivot(g, 0, -0.1, -0.15)
     box(parts.mag, 0.05, 0.17, 0.07, 0x15171b, 0, -0.06, 0).rotation.x = -0.12
-    parts.bolt = box(g, 0.03, 0.03, 0.06, 0xb0b6c2, 0.05, 0.03, -0.05) // 장전 손잡이
+    for (let i = 0; i < 4; i++) box(parts.mag, 0.054, 0.006, 0.072, 0x23262d, 0, -0.025 - i * 0.032, 0).rotation.x = -0.12
+    box(parts.mag, 0.054, 0.014, 0.076, GM, 0, -0.152, 0.018).rotation.x = -0.12
+    // 장전 손잡이
+    parts.bolt = pivot(g, 0.05, 0.03, -0.05)
+    box(parts.bolt, 0.03, 0.022, 0.05, STEEL, 0, 0, 0)
+    box(parts.bolt, 0.016, 0.018, 0.022, 0x15171b, 0.014, 0, 0.018)
     muzzleZ = -0.74
     parts.baseR = [0.0, -0.09, 0.06]
     parts.baseL = [0.0, -0.07, -0.42]
     parts.eject = [0.05, 0.03, -0.08]
   } else {
-    box(g, 0.075, 0.09, 0.26, 0x3a2a18, 0, -0.005, -0.04) // 리시버
-    box(g, 0.06, 0.1, 0.26, 0x5a3d20, 0, -0.02, 0.22).rotation.x = 0.08 // 개머리판
-    parts.barrel = pivot(g, 0, 0.02, -0.17) // 꺾이는(접히는) 총열
-    box(parts.barrel, 0.045, 0.045, 0.52, metal, 0, 0.012, -0.26)
-    box(parts.barrel, 0.04, 0.04, 0.42, 0x3c4048, 0, -0.04, -0.22)
-    parts.pump = pivot(parts.barrel, 0, -0.045, -0.24) // 펌프 손잡이 (앞뒤로 슬라이드)
-    box(parts.pump, 0.07, 0.06, 0.17, 0x6a4a2a, 0, 0, 0)
-    // 장전용 탄환 (재장전 때 한 발씩 들어간다)
+    // 리시버 + 장전구 + 방아쇠울 + 목재 개머리판(나뭇결 두 톤) + 고무 패드
+    box(g, 0.074, 0.088, 0.27, GM, 0, -0.005, -0.04)
+    box(g, 0.078, 0.014, 0.27, STEEL, 0, 0.044, -0.04) // 윗면 광택
+    box(g, 0.004, 0.034, 0.08, 0x070809, 0.038, 0.0, -0.06) // 탄피 배출구
+    box(g, 0.075, 0.02, 0.07, 0x0a0b0d, 0, -0.056, -0.07) // 장전구
+    box(g, 0.012, 0.038, 0.09, GM, 0, -0.08, -0.03) // 방아쇠울
+    box(g, 0.012, 0.012, 0.1, GM, 0, -0.1, 0.01)
+    box(g, 0.01, 0.026, 0.012, STEEL, 0, -0.068, -0.02) // 방아쇠
+    const stock = pivot(g, 0, -0.025, 0.3)
+    stock.rotation.x = 0.08
+    for (let i = 0; i < 6; i++) box(stock, 0.052, 0.014, 0.27, i % 2 ? WOOD : WOOD2, 0, 0.035 - i * 0.014, 0) // 나뭇결
+    box(stock, 0.054, 0.086, 0.02, mat(0x16181c), 0, 0, 0.145) // 고무 패드
+    box(stock, 0.054, 0.016, 0.05, WOOD, 0, 0.046, -0.11) // 볼 라이저
+    // 사이드 새들: 옆구리의 예비 탄환 3발
+    for (let i = 0; i < 3; i++) { cyl(g, 0.014, 0.06, 0xd33a2a, 0.044, 0.008 - i * 0.0, -0.06 + i * 0.032, 10).rotation.set(Math.PI / 2, 0, 0); box(g, 0.014, 0.014, 0.014, BRASS, 0.044, 0.008, -0.06 + i * 0.032 + 0.0) }
+    // 꺾이는 총열 + 탄창 튜브 + 앞 가늠쇠 + 펌프
+    parts.barrel = pivot(g, 0, 0.02, -0.17)
+    cyl(parts.barrel, 0.0215, 0.56, GM, 0, 0.012, -0.29, 14)
+    cyl(parts.barrel, 0.017, 0.4, STEEL, 0, -0.034, -0.23, 12)
+    box(parts.barrel, 0.008, 0.012, 0.01, new THREE.MeshBasicMaterial({ color: 0xffd23f }), 0, 0.04, -0.55) // 구슬 가늠쇠
+    box(parts.barrel, 0.01, 0.012, 0.3, GM, 0, 0.037, -0.4) // 벤트 리브
+    box(parts.barrel, 0.05, 0.05, 0.02, GM, 0, -0.012, -0.43) // 총열 고정 밴드
+    cyl(parts.barrel, 0.026, 0.04, STEEL, 0, 0.012, -0.585, 14) // 총구 쪽 링
+    parts.pump = pivot(parts.barrel, 0, -0.045, -0.24)
+    box(parts.pump, 0.068, 0.056, 0.18, WOOD, 0, 0, 0)
+    for (let i = 0; i < 7; i++) box(parts.pump, 0.072, 0.02, 0.008, 0x3a2410, 0, -0.012, -0.075 + i * 0.025) // 그립 홈
+    box(parts.pump, 0.07, 0.012, 0.19, GM, 0, 0.03, 0)
     parts.shell = pivot(g, 0, 0, 0)
-    const sh = box(parts.shell, 0.03, 0.03, 0.07, 0xd33a2a, 0, 0, 0)
-    box(parts.shell, 0.031, 0.031, 0.02, 0xd9a441, 0, 0, 0.03)
-    void sh
+    cyl(parts.shell, 0.015, 0.06, 0xd33a2a, 0, 0, 0, 10)
+    cyl(parts.shell, 0.0155, 0.018, BRASS, 0, 0, 0.03, 10)
     parts.shell.visible = false
     muzzleZ = -0.8
     parts.baseR = [0.0, -0.075, 0.04]
     parts.baseL = [0.0, -0.075, -0.4]
     parts.eject = [0.04, 0.03, -0.1]
   }
-  const flash = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.95 }))
-  flash.rotation.x = -Math.PI / 2
-  flash.position.set(0, 0.02, muzzleZ - 0.08)
+  // 총구 화염: 십자로 겹친 뾰족한 뿔 + 밝은 심지
+  const flash = new THREE.Group()
+  const fmat = new THREE.MeshBasicMaterial({ color: 0xffc860, transparent: true, opacity: 0.95, depthWrite: false })
+  for (let i = 0; i < 3; i++) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.035, id === 'shotgun' ? 0.3 : 0.2, 5), fmat)
+    cone.rotation.x = -Math.PI / 2
+    cone.rotation.z = (i / 3) * Math.PI
+    cone.position.z = -0.08
+    flash.add(cone)
+  }
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }))
+  flash.add(core)
+  flash.position.set(0, 0.02, muzzleZ - 0.03)
   flash.visible = false
   g.add(flash)
   g.userData = { flash, muzzleZ, parts }
