@@ -190,8 +190,26 @@ const ROOM_SOLIDS = {
   pot: { x: 684, y: 158, w: 32, h: 18 },
 }
 
+// ---- 상점 안 ----
+const SHOP_MOKA = { x: 390, y: 190 }
+const SHOP_SOLIDS = [
+  { x: 236, y: 196, w: 308, h: 30 }, // 카운터
+  { x: 40, y: 118, w: 150, h: 40 }, // 왼쪽 진열대
+  { x: 580, y: 118, w: 150, h: 40 }, // 오른쪽 진열대
+  { x: 70, y: 292, w: 150, h: 34 }, // 왼쪽 전시 탁자 (가구 샘플)
+  { x: 548, y: 292, w: 150, h: 34 }, // 오른쪽 전시 탁자
+]
+const SHOP_SHELF_TEXT = [
+  { x: 115, y: 150, name: '왼쪽 진열대', text: '꿀 병, 빵, 말린 과일이 가지런히 놓여 있다. "비매품" 팻말이 붙어 있다. 모카가 먹으려고 둔 거란다.' },
+  { x: 655, y: 150, name: '오른쪽 진열대', text: '화분과 도자기 인형이 가득하다. 이 섬에서 만든 건 하나도 없고 전부 모카의 취미라고 한다.' },
+]
+
 function roomBlocked(x, y) {
   const hb = 9
+  if (state.room === 'shop') {
+    for (const r of SHOP_SOLIDS) if (x + hb > r.x && x - hb < r.x + r.w && y + 2 > r.y && y - 6 < r.y + r.h) return true
+    return false
+  }
   const rects = [BED]
   if (state.furniture.has('shelf')) rects.push(ROOM_SOLIDS.shelf)
   if (state.furniture.has('lamp')) rects.push(ROOM_SOLIDS.lamp)
@@ -209,6 +227,33 @@ function enterHouse() {
   player.facing = 'up'
   player.act = null
   player.fish = null
+  sfx.click()
+}
+
+function enterShop() {
+  if (state.tod < SHOP_OPEN || state.tod >= SHOP_CLOSE) {
+    say('모카', '지금은 문을 닫았어요. 아침 7시부터 저녁 8시까지 열어요!')
+    sfx.bad()
+    return
+  }
+  state.room = 'shop'
+  player.x = ROOM_DOOR_X
+  player.y = ROOM_BOUNDS.maxY - 14
+  player.facing = 'up'
+  player.act = null
+  player.fish = null
+  sfx.click()
+  say('모카', '어서 오세요! 구경하시다가 카운터에서 말 걸어 주세요.')
+}
+
+function exitShop() {
+  const b = world.buildings[1]
+  state.room = 'outside'
+  state.shopOpen = false
+  player.x = footX(b.door.c)
+  player.y = footY(b.door.r) + 4
+  player.facing = 'down'
+  snapCamera()
   sfx.click()
 }
 
@@ -807,6 +852,7 @@ function sleep(auto) {
   }
   player.act = null
   player.fish = null
+  if (state.room === 'shop') state.room = 'outside'
   if (state.room === 'house') exitHouse()
   else {
     const b = world.buildings[0]
@@ -955,6 +1001,12 @@ const held = (names) => names.some((k) => heldKeys.has(k))
 const SIGN_TEXT = '← 서쪽 마을·꽃밭   ↑ 광장   ↓ 부두 낚시터'
 
 function findNearbyAction() {
+  if (state.room === 'shop') {
+    if (player.y < 300 && dist(player.x, player.y, SHOP_MOKA.x, SHOP_MOKA.y + 36) < 110) return { type: 'counter', label: '상점 열기 (사고팔기)' }
+    for (const sh of SHOP_SHELF_TEXT) if (dist(player.x, player.y, sh.x, sh.y) < 64) return { type: 'shelf', obj: sh, label: '진열대 구경' }
+    for (const [i, x] of [[0, 145], [1, 623]]) if (dist(player.x, player.y, x, 340) < 70) return { type: 'table', obj: i, label: '전시된 가구 구경' }
+    return null
+  }
   if (state.room === 'house') {
     if (dist(player.x, player.y, BED_SPOT.x, BED_SPOT.y) < 54) return { type: 'bed', label: '잠자기 (다음날로)' }
     return null
@@ -970,6 +1022,8 @@ function findNearbyAction() {
   }
   const b0 = world.buildings[0]
   if (tileOf(px) === b0.door.c && tileOf(py) === b0.door.r) return { type: 'door', label: '집에 들어가기' }
+  const b1 = world.buildings[1]
+  if (tileOf(px) === b1.door.c && tileOf(py) === b1.door.r) return { type: 'shopdoor', label: '상점에 들어가기' }
   for (const t of world.trees) if (treeActive(t)) consider({ type: 'tree', obj: t, label: t.hasFruit ? '과일 따기' : '나무 베기' }, dist(px, py, t.x, t.y), 46)
   for (const f of world.flowers) if (!f.picked) consider({ type: 'flower', obj: f, label: '꽃 따기' }, dist(px, py, f.x, f.y), 30, -4)
   for (const n of npcs) {
@@ -1015,6 +1069,13 @@ function doInteract(a) {
   } else if (a.type === 'mailbox') say('우편함', '편지는 없어요. 섬에는 우체부가 없으니까요.')
   else if (a.type === 'sign') say('표지판', SIGN_TEXT)
   else if (a.type === 'door') enterHouse()
+  else if (a.type === 'shopdoor') enterShop()
+  else if (a.type === 'counter') openShop()
+  else if (a.type === 'shelf') say(a.obj.name, a.obj.text)
+  else if (a.type === 'table') {
+    const owned = FURNITURE.filter((f) => state.furniture.has(f.id)).length
+    say('전시 탁자', `집 꾸미기용 가구 샘플이 놓여 있다. (보유 ${owned}/${FURNITURE.length}) 사려면 카운터에서 모카에게 말 걸어 보자.`)
+  }
   else if (a.type === 'bed') sleep(false)
   else if (a.type === 'fish') {
     const spot = fishingSpot()
@@ -1146,8 +1207,16 @@ function updatePlayer(dt) {
     }
   }
 
-  if (state.room === 'house') {
-    if (player.y >= ROOM_BOUNDS.maxY + 4 && Math.abs(player.x - ROOM_DOOR_X) < 30) exitHouse()
+  if (state.room === 'house' || state.room === 'shop') {
+    if (player.y >= ROOM_BOUNDS.maxY + 4 && Math.abs(player.x - ROOM_DOOR_X) < 30) {
+      if (state.room === 'shop') exitShop()
+      else exitHouse()
+    }
+    return
+  }
+  const sd = world.buildings[1].door
+  if (dy < 0 && tileOf(player.x) === sd.c && tileOf(player.y) === sd.r) {
+    enterShop()
     return
   }
   const hd = world.buildings[0].door
@@ -1174,6 +1243,11 @@ function updateWorld(dt) {
   else if (state.tod >= 24) state.tod = 23.99
   if (state.shopOpen && (state.tod >= SHOP_CLOSE)) {
     state.shopOpen = false
+    say('모카', '이제 문 닫을 시간이에요. 내일 또 오세요!')
+  }
+  if (state.room === 'shop' && state.tod >= SHOP_CLOSE) {
+    state.shopOpen = false
+    exitShop()
     say('모카', '이제 문 닫을 시간이에요. 내일 또 오세요!')
   }
   for (const n of npcs) updateNpc(n, dt)
@@ -1772,6 +1846,261 @@ function drawHouse(t) {
   }
 }
 
+// 상점 내부: 차양, 진열대, 시세 칠판, 카운터(모카), 가구 샘플 탁자
+function drawShopInterior(t) {
+  const { ox, oy, w, h } = ROOM
+  const night = skyTint(state.tod)
+  ctx.fillStyle = '#2a2018'
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H)
+  ctx.save()
+  ctx.translate(ox, oy)
+  const WALL_H = 4 * TILE
+
+  // 뒷벽 + 아래쪽 초록 판자
+  const wallG = ctx.createLinearGradient(0, 0, 0, WALL_H)
+  wallG.addColorStop(0, '#f8ecd0')
+  wallG.addColorStop(1, '#efdcb2')
+  ctx.fillStyle = wallG
+  ctx.fillRect(0, 0, w, WALL_H)
+  ctx.fillStyle = '#4f9a62'
+  ctx.fillRect(0, WALL_H - 44, w, 44)
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)'
+  ctx.lineWidth = 1
+  for (let x = 12; x < w; x += 24) {
+    ctx.beginPath()
+    ctx.moveTo(x, WALL_H - 44)
+    ctx.lineTo(x, WALL_H)
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#e6d2a0'
+  ctx.fillRect(0, WALL_H - 48, w, 5)
+  ctx.fillStyle = 'rgba(0,0,0,0.15)'
+  ctx.fillRect(0, WALL_H, w, 6)
+
+  // 바닥: 초록/크림 체크
+  for (let r = 4; r < 14; r++) {
+    for (let c = 0; c < 24; c++) {
+      ctx.fillStyle = (c + r) % 2 ? '#e8dcb8' : '#cfe0b4'
+      ctx.fillRect(c * TILE, r * TILE, TILE, TILE)
+    }
+  }
+  ctx.fillStyle = '#8a6a44'
+  ctx.fillRect(0, 0, 14, h)
+  ctx.fillRect(w - 14, 0, 14, h)
+
+  // 줄무늬 차양(스캘럽)
+  for (let i = 0; i < 24; i++) {
+    ctx.fillStyle = i % 2 ? '#fdf6e4' : '#3f8a52'
+    ctx.beginPath()
+    ctx.moveTo(i * 32, 0)
+    ctx.lineTo(i * 32 + 32, 0)
+    ctx.lineTo(i * 32 + 32, 14)
+    ctx.arc(i * 32 + 16, 14, 16, 0, Math.PI)
+    ctx.closePath()
+    ctx.fill()
+  }
+
+  // 창문 두 개(하늘 색은 시간대 반영)
+  const dayK = 1 - night.night
+  for (const wx of [60, 640]) {
+    ctx.fillStyle = '#6a4222'
+    ctx.fillRect(wx - 5, 40, 74, 62)
+    const sk = ctx.createLinearGradient(0, 45, 0, 97)
+    sk.addColorStop(0, night.night > 0.5 ? '#16204a' : night.night > 0.15 ? '#c86a58' : '#7ec8f0')
+    sk.addColorStop(1, night.night > 0.5 ? '#2a3a70' : night.night > 0.15 ? '#ffb07a' : '#cdeeff')
+    ctx.fillStyle = sk
+    ctx.fillRect(wx, 45, 64, 52)
+    ctx.fillStyle = '#6a4222'
+    ctx.fillRect(wx + 30, 45, 4, 52)
+    ctx.fillRect(wx, 69, 64, 4)
+    if (dayK > 0.4) {
+      ctx.fillStyle = 'rgba(255,243,168,0.9)'
+      ctx.beginPath()
+      ctx.arc(wx + 16, 58, 6, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // 시세 칠판
+  ctx.fillStyle = '#6a4222'
+  ctx.fillRect(300, 36, 168, 92)
+  ctx.fillStyle = '#2f4a3a'
+  ctx.fillRect(305, 41, 158, 82)
+  ctx.fillStyle = '#f4efd8'
+  ctx.font = 'bold 12px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('오늘의 매입 시세', 384, 58)
+  ctx.font = '11px sans-serif'
+  ctx.textAlign = 'left'
+  ITEMS.forEach((k, i) => {
+    const col = i < 3 ? 0 : 1
+    const row = i < 3 ? i : i - 3
+    ctx.fillStyle = ITEM_COLOR[k]
+    ctx.fillRect(314 + col * 76, 70 + row * 16, 8, 8)
+    ctx.fillStyle = '#f4efd8'
+    ctx.fillText(`${ITEM_LABEL[k]} ${SELL_PRICE[k]}`, 326 + col * 76, 78 + row * 16)
+  })
+
+  // 진열 선반(벽에 붙은 것): 병/빵/화분
+  const shelfUnit = (x0, kind) => {
+    ctx.fillStyle = '#8a5a2e'
+    ctx.fillRect(x0, 90, 150, 70)
+    ctx.fillStyle = '#6a4220'
+    for (const y of [90, 114, 138]) ctx.fillRect(x0, y, 150, 4)
+    ctx.fillRect(x0, 90, 4, 70)
+    ctx.fillRect(x0 + 146, 90, 4, 70)
+    for (let i = 0; i < 6; i++) {
+      for (const [row, yy] of [[0, 112], [1, 136]]) {
+        const bx = x0 + 10 + i * 23
+        if (kind === 'food') {
+          ctx.fillStyle = row === 0 ? ['#e8b050', '#d98a3a', '#f2d070'][i % 3] : ['#e8452e', '#c4553f', '#f2c94c'][i % 3]
+          if (row === 0) {
+            ctx.beginPath()
+            ctx.ellipse(bx + 8, yy - 6, 9, 6, 0, 0, Math.PI * 2)
+            ctx.fill()
+          } else {
+            ctx.fillRect(bx + 1, yy - 12, 14, 12)
+            ctx.fillStyle = 'rgba(255,255,255,0.35)'
+            ctx.fillRect(bx + 3, yy - 10, 3, 8)
+          }
+        } else if (row === 0) {
+          ctx.fillStyle = '#c4553f'
+          ctx.fillRect(bx + 3, yy - 8, 10, 8)
+          ctx.fillStyle = ['#4caf6a', '#6ac47a', '#3a9a5a'][i % 3]
+          ctx.beginPath()
+          ctx.arc(bx + 8, yy - 12, 7, 0, Math.PI * 2)
+          ctx.fill()
+        } else {
+          ctx.fillStyle = ['#e8e0f0', '#cfe4f2', '#f6d6d6'][i % 3]
+          ctx.beginPath()
+          ctx.ellipse(bx + 8, yy - 7, 6, 8, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+    }
+  }
+  shelfUnit(40, 'food')
+  shelfUnit(580, 'deco')
+
+  // 매달린 등불
+  for (const lx of [200, 568]) {
+    ctx.strokeStyle = '#4a3a2a'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(lx, 14)
+    ctx.lineTo(lx, 40)
+    ctx.stroke()
+    ctx.fillStyle = '#f6dc8a'
+    ctx.beginPath()
+    ctx.roundRect(lx - 9, 40, 18, 22, 6)
+    ctx.fill()
+    ctx.strokeStyle = '#8a6a30'
+    ctx.stroke()
+  }
+
+  // 입구 러그
+  ctx.fillStyle = '#3f8a52'
+  ctx.beginPath()
+  ctx.roundRect(ROOM_DOOR_X - 56, h - 70, 112, 52, 10)
+  ctx.fill()
+  ctx.fillStyle = '#fdf6e4'
+  ctx.beginPath()
+  ctx.roundRect(ROOM_DOOR_X - 46, h - 62, 92, 36, 8)
+  ctx.fill()
+  ctx.fillStyle = '#3f8a52'
+  ctx.font = 'bold 12px sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('어서 오세요', ROOM_DOOR_X, h - 40)
+
+  // 전시 탁자(가구 샘플) — 가구 5종, 가진 것은 '보유' 표시
+  const table = (x0, items) => {
+    ctx.fillStyle = 'rgba(0,0,0,0.18)'
+    ctx.fillRect(x0 + 4, 322, 150, 10)
+    ctx.fillStyle = '#a06a34'
+    ctx.beginPath()
+    ctx.roundRect(x0, 292, 150, 34, 6)
+    ctx.fill()
+    ctx.fillStyle = '#c28a50'
+    ctx.fillRect(x0 + 4, 296, 142, 10)
+    items.forEach((f, i) => {
+      const fx = x0 + 22 + i * 50
+      ctx.fillStyle = f.color
+      ctx.beginPath()
+      ctx.roundRect(fx - 12, 272, 24, 24, 5)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(255,255,255,0.3)'
+      ctx.fillRect(fx - 9, 275, 18, 5)
+      const own = state.furniture.has(f.id)
+      ctx.fillStyle = own ? '#2f6a40' : '#fdf6e4'
+      ctx.fillRect(fx - 18, 306, 36, 14)
+      ctx.fillStyle = own ? '#d8f4dc' : '#5a3a18'
+      ctx.font = 'bold 9px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(own ? '보유' : `${f.price}벨`, fx, 316)
+    })
+  }
+  table(70, FURNITURE.slice(0, 3))
+  table(548, FURNITURE.slice(3))
+
+  // y-정렬: 모카, 카운터, 플레이어
+  const stuff = []
+  stuff.push({ y: SHOP_MOKA.y, f: () => {
+    drawPerson(ctx, SHOP_MOKA.x, SHOP_MOKA.y + 8, LOOKS.moka, { facing: 'down', t, pose: Math.sin(t * 0.7) > 0.95 ? { type: 'wave', p: 0 } : null })
+  } })
+  stuff.push({ y: 226, f: () => {
+    const c = SHOP_SOLIDS[0]
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'
+    ctx.fillRect(c.x + 4, c.y + c.h - 2, c.w, 10)
+    ctx.fillStyle = '#8a5a2e'
+    ctx.beginPath()
+    ctx.roundRect(c.x, c.y, c.w, c.h, 6)
+    ctx.fill()
+    ctx.fillStyle = '#c28a50'
+    ctx.fillRect(c.x, c.y - 6, c.w, 14)
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'
+    ctx.fillRect(c.x + 4, c.y - 4, c.w - 8, 3)
+    ctx.fillStyle = '#6a4220'
+    for (let x = c.x + 20; x < c.x + c.w - 10; x += 36) ctx.fillRect(x, c.y + 10, 2, 16)
+    // 계산대 + 저울 + 병
+    ctx.fillStyle = '#5a6a7a'
+    ctx.fillRect(c.x + 36, c.y - 24, 44, 20)
+    ctx.fillStyle = '#e8f0d8'
+    ctx.fillRect(c.x + 42, c.y - 21, 32, 8)
+    ctx.fillStyle = '#ffd96a'
+    ctx.fillRect(c.x + 46, c.y - 9, 24, 4)
+    ctx.fillStyle = '#c9ced6'
+    ctx.beginPath()
+    ctx.arc(c.x + 230, c.y - 8, 12, 0, Math.PI, true)
+    ctx.fill()
+    ctx.fillRect(c.x + 228, c.y - 8, 4, 8)
+    ctx.fillStyle = '#e8b050'
+    ctx.beginPath()
+    ctx.roundRect(c.x + 160, c.y - 16, 14, 18, 3)
+    ctx.fill()
+    ctx.fillStyle = '#c4553f'
+    ctx.fillRect(c.x + 160, c.y - 20, 14, 5)
+  } })
+  stuff.push({ y: player.y, f: () => drawPlayerSprite(t) })
+  stuff.sort((a, b) => a.y - b.y)
+  for (const o of stuff) o.f()
+
+  // 출입문 표시
+  ctx.fillStyle = '#4a2f1a'
+  ctx.fillRect(ROOM_DOOR_X - 30, h - 8, 60, 8)
+  ctx.fillStyle = '#d9b76a'
+  ctx.fillRect(ROOM_DOOR_X - 24, h - 6, 48, 6)
+  ctx.restore()
+
+  // 따뜻한 조명 / 밤 어두움
+  ctx.globalCompositeOperation = 'lighter'
+  for (const lx of [200, 568]) drawGlow(ctx, ox + lx, oy + 52, 130, night.night > 0.2 ? 0.45 : 0.18)
+  ctx.globalCompositeOperation = 'source-over'
+  if (night.night > 0.2) {
+    ctx.fillStyle = `rgba(20,24,70,${night.night * 0.2})`
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H)
+  }
+}
+
 function drawHud() {
   ctx.textBaseline = 'alphabetic'
   const task = state.task
@@ -1839,7 +2168,7 @@ function drawMinimap(t) {
 function drawPrompt(a) {
   if (state.shopOpen || !a || toastTimer > TOAST_DURATION - 0.15) return
   let label = `[스페이스] ${a.label}`
-  if (a.type === 'door') label = `[스페이스/↑] ${a.label}`
+  if (a.type === 'door' || a.type === 'shopdoor') label = `[스페이스/↑] ${a.label}`
   ctx.font = 'bold 12px sans-serif'
   const hasGift = a.type === 'npc' && state.inv.flower > 0
   const full = hasGift ? `${label}  ·  [G] 꽃 선물` : label
@@ -2088,6 +2417,7 @@ function render(t) {
   if (state.phase === 'title') return drawTitle()
   if (state.phase === 'intro') return drawIntro()
   if (state.room === 'outside') drawOutside(t, skyTint(state.tod))
+  else if (state.room === 'shop') drawShopInterior(t)
   else drawHouse(t)
   const nearby = findNearbyAction()
   drawFishingHint()
@@ -2114,7 +2444,7 @@ function saveGame() {
   if (state.phase !== 'play') return
   try {
     const outside = state.room === 'outside'
-    const b = world.buildings[0]
+    const b = world.buildings[state.room === 'shop' ? 1 : 0]
     const pos = outside ? { x: player.x, y: player.y } : { x: footX(b.door.c), y: footY(b.door.r) + 4 }
     localStorage.setItem(
       SAVE_KEY,
@@ -2165,3 +2495,5 @@ function loop(time) {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+window.__island = { state, player, world, enterShop, exitShop, TILE }
