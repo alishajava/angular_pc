@@ -112,6 +112,11 @@ jobs:
       - run: npm run build -- --base=/angular_pc/f1/
         working-directory: f1-racing
       - run: mkdir -p dist/f1 && cp -r f1-racing/dist/. dist/f1/
+      - run: npm ci
+        working-directory: f1-racing-3d
+      - run: npm run build -- --base=/angular_pc/f1-3d/
+        working-directory: f1-racing-3d
+      - run: mkdir -p dist/f1-3d && cp -r f1-racing-3d/dist/. dist/f1-3d/
       - run: mkdir -p dist/todo && cp app-todo/index.html dist/todo/
       - run: mkdir -p dist/budget && cp app-budget/index.html dist/budget/
       - run: mkdir -p dist/timer && cp app-timer/index.html dist/timer/
