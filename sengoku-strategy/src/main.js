@@ -402,181 +402,142 @@ function breakPactPenalty(attackerId, defenderId) {
 }
 
 // ---------- Combat ----------
-// ---------- Tactical battle grid ----------
-const GRID_COLS = 8
-const GRID_ROWS = 5
+// ---------- Tactical battle (규칙은 battle.js, 여기는 입력 · 연출 · 화면) ----------
 const TILE_W = 80
 const TILE_H = 62
 const GRID_X0 = MAP_X0 + (MAP_W - GRID_COLS * TILE_W) / 2
 const GRID_Y0 = MAP_Y0 + 50
-const MOVE_RANGE = { spear: 2, bow: 2, cavalry: 3 }
-const ATTACK_RANGE = { spear: 1, bow: 2, cavalry: 1 }
-const UNIT_ICON_LABEL = { spear: '창', bow: '궁', cavalry: '기' }
-
-function gridDistance(a, b) {
-  return Math.max(Math.abs(a.gx - b.gx), Math.abs(a.gy - b.gy))
-}
-
-function squadStartRows(n) {
-  if (n <= 1) return [2]
-  if (n === 2) return [1, 3]
-  return [1, 2, 3]
-}
-
-function buildSquads(side, troops, gx) {
-  const types = ['spear', 'bow', 'cavalry'].filter((t) => troops[t] > 0)
-  const rows = squadStartRows(types.length)
-  return types.map((t, i) => ({
-    id: `${side}_${t}`,
-    side,
-    type: t,
-    count: troops[t],
-    gx,
-    gy: rows[i],
-    acted: false,
-  }))
-}
-
-function squadAt(b, gx, gy) {
-  return b.squads.find((s) => s.count > 0 && s.gx === gx && s.gy === gy)
-}
-
-function computeMoveRange(b, squad) {
-  const range = MOVE_RANGE[squad.type]
-  const tiles = []
-  for (let x = 0; x < GRID_COLS; x++) {
-    for (let y = 0; y < GRID_ROWS; y++) {
-      const d = Math.max(Math.abs(x - squad.gx), Math.abs(y - squad.gy))
-      if (d > range) continue
-      const occupied = b.squads.some((s) => s.count > 0 && s.id !== squad.id && s.gx === x && s.gy === y)
-      if (occupied) continue
-      tiles.push({ x, y })
-    }
-  }
-  return tiles
-}
-
-function computeAttackable(b, squad) {
-  const range = ATTACK_RANGE[squad.type]
-  const enemySide = squad.side === 'attacker' ? 'defender' : 'attacker'
-  return b.squads.filter((s) => s.side === enemySide && s.count > 0 && gridDistance(s, squad) <= range)
-}
-
-function selectSquad(b, squad) {
-  b.selectedSquadId = squad.id
-  b.mode = 'moving'
-  b.moveRangeTiles = computeMoveRange(b, squad)
-  // 이미 사거리 안에 적이 있으면 이동하지 않고도 바로 공격할 수 있다
-  b.attackableIds = computeAttackable(b, squad).map((t) => t.id)
-}
-
-function deselectBattle(b) {
-  b.selectedSquadId = null
-  b.mode = 'select'
-  b.moveRangeTiles = []
-  b.attackableIds = []
-}
-
-function moveSelectedSquadTo(b, x, y) {
-  const squad = b.squads.find((s) => s.id === b.selectedSquadId)
-  if (!squad) return
-  if (x !== squad.gx || y !== squad.gy) playMoveSound()
-  squad.gx = x
-  squad.gy = y
-  const targets = computeAttackable(b, squad)
-  if (targets.length > 0) {
-    b.mode = 'targeting'
-    b.attackableIds = targets.map((t) => t.id)
-  } else {
-    squad.acted = true
-    deselectBattle(b)
-  }
-}
+const REGION_BATTLE_MULT = { plain: 1.12, coast: 1.2, mountain: 1.4 } // 수비측 지형 이점
+let battleFx = [] // 화살 · 불꽃 · 충격파
+let battleHover = null
 
 function tileCenter(gx, gy) {
   return { x: GRID_X0 + gx * TILE_W + TILE_W / 2, y: GRID_Y0 + gy * TILE_H + TILE_H / 2 }
 }
-
-function resolveSquadAttack(b, attackerSquad, defenderSquad) {
-  const attGeneral = region(attackerSquad.side === 'attacker' ? b.fromId : b.toId).general
-  const defGeneral = region(defenderSquad.side === 'attacker' ? b.fromId : b.toId).general
-  const terrainMult = TERRAIN_DEFENSE_MULT[region(b.toId).terrain]
-  const atkTerrainMult = attackerSquad.side === 'defender' ? terrainMult : 1
-  const defTerrainMult = defenderSquad.side === 'defender' ? terrainMult : 1
-
-  const ranged = attackerSquad.type === 'bow' && gridDistance(attackerSquad, defenderSquad) >= 2
-  const counterBonus = UNIT_COUNTER[attackerSquad.type] === defenderSquad.type ? 1.35 : 1
-  const counterBonusBack = UNIT_COUNTER[defenderSquad.type] === attackerSquad.type ? 1.35 : 1
-
-  const atkPower =
-    attackerSquad.count * UNIT_BASE_POWER[attackerSquad.type] * (1 + attGeneral.lead / 220) * atkTerrainMult * counterBonus
-  const defPower =
-    defenderSquad.count * UNIT_BASE_POWER[defenderSquad.type] * (1 + defGeneral.lead / 220) * defTerrainMult * counterBonusBack
-
-  const K = 0.1
-  const lossToDefender = Math.min(defenderSquad.count, Math.round(atkPower * K))
-  const lossToAttacker = ranged ? 0 : Math.min(attackerSquad.count, Math.round(defPower * K * 0.55))
-
-  defenderSquad.count -= lossToDefender
-  attackerSquad.count -= lossToAttacker
-
-  const defPos = tileCenter(defenderSquad.gx, defenderSquad.gy)
-  spawnFloatingText(`-${lossToDefender}`, defPos.x, defPos.y, '#ff6b6b')
-  if (lossToAttacker > 0) {
-    const atkPos = tileCenter(attackerSquad.gx, attackerSquad.gy)
-    spawnFloatingText(`-${lossToAttacker}`, atkPos.x, atkPos.y, '#ffcf6b')
-  }
-  playClashSound(ranged)
+function squadPos(sq) {
+  const l = sq.lunge ? Math.sin((sq.lunge.t / sq.lunge.dur) * Math.PI) : 0
+  return { x: sq.rx + (sq.lunge ? sq.lunge.dx * l : 0), y: sq.ry + (sq.lunge ? sq.lunge.dy * l : 0) }
 }
-
-function attackTarget(b, targetId) {
-  const squad = b.squads.find((s) => s.id === b.selectedSquadId)
-  const target = b.squads.find((s) => s.id === targetId)
-  if (!squad || !target) return
-  resolveSquadAttack(b, squad, target)
-  squad.acted = true
+function initBattleVisuals(b) {
+  for (const sq of b.squads) {
+    const c = tileCenter(sq.gx, sq.gy)
+    sq.rx = c.x
+    sq.ry = c.y
+    sq.lunge = null
+    sq.flash = 0
+  }
+  b.steps = []
+  b.stepTimer = 0
+  b.shake = 0
+  b.banner = { text: '전투 개시!', t: 1.3 }
+  battleFx = []
+  battleHover = null
+}
+const selectedSquad = (b) => b.squads.find((sq) => sq.id === b.selectedSquadId)
+function deselectBattle(b) {
+  b.selectedSquadId = null
+  b.mode = 'select'
+  b.reachTiles = []
+  b.attackableIds = []
+  b.tactic = null
+}
+function selectSquad(b, sq) {
+  b.selectedSquadId = sq.id
+  b.attackableIds = targetsFrom(b, sq, sq.gx, sq.gy).map((t) => t.id)
+  if (sq.moved) {
+    // 이미 이동했으면 공격만 가능
+    b.mode = 'targeting'
+    b.reachTiles = []
+    if (!b.attackableIds.length) { sq.acted = true; deselectBattle(b) }
+    return
+  }
+  b.mode = 'moving'
+  b.reachTiles = reach(b, sq)
+}
+function moveSquad(b, sq, tile) {
+  if (tile.x !== sq.gx || tile.y !== sq.gy) playMoveSound()
+  sq.gx = tile.x
+  sq.gy = tile.y
+  sq.movedDist = tile.steps
+  sq.moved = true
+}
+function floatAt(sq, text, color, dy = 0) {
+  const p = squadPos(sq)
+  spawnFloatingText(text, p.x, p.y + dy, color)
+}
+function showBattleEvents(b, events) {
+  events.forEach((ev, i) => {
+    const sq = ev.squad
+    const p = squadPos(sq)
+    if (ev.type === 'burn') { spawnFloatingText(`🔥 -${ev.loss}`, p.x, p.y - 10, '#ff9a4a'); battleFx.push({ k: 'fire', x: p.x, y: p.y, t: 0, dur: 0.9 }) }
+    else if (ev.type === 'fire') { spawnFloatingText(`🔥 -${ev.loss}`, p.x, p.y - 10, '#ff9a4a'); battleFx.push({ k: 'fire', x: p.x, y: p.y, t: 0, dur: 1.1 }); sq.flash = 0.4 }
+    else if (ev.type === 'wiped') { spawnFloatingText('전멸!', p.x, p.y - 28 - i * 4, '#ffffff'); battleFx.push({ k: 'ring', x: p.x, y: p.y, t: 0, dur: 0.6, color: '#ffffff' }); b.shake = Math.max(b.shake, 0.3) }
+    else if (ev.type === 'routed') { spawnFloatingText('패주!', p.x, p.y - 28, '#ffd36b'); battleFx.push({ k: 'ring', x: p.x, y: p.y, t: 0, dur: 0.6, color: '#ffd36b' }) }
+    else if (ev.type === 'inspire') { spawnFloatingText('사기 고양!', p.x, p.y - 28, '#9fe08a'); battleFx.push({ k: 'ring', x: p.x, y: p.y, t: 0, dur: 0.7, color: '#9fe08a' }) }
+    else if (ev.type === 'phalanx') { spawnFloatingText('방진!', p.x, p.y - 28, '#8ac8ff'); battleFx.push({ k: 'ring', x: p.x, y: p.y, t: 0, dur: 0.7, color: '#8ac8ff' }) }
+  })
+}
+function doAttack(b, A, D, moved) {
+  const r = applyAttack(b, A, D, { moved })
+  const ap = tileCenter(A.gx, A.gy)
+  const dp = tileCenter(D.gx, D.gy)
+  if (r.ranged) battleFx.push({ k: 'arrow', x: ap.x, y: ap.y, tx: dp.x, ty: dp.y, t: 0, dur: 0.3 })
+  else A.lunge = { t: 0, dur: 0.3, dx: (dp.x - ap.x) * 0.5, dy: (dp.y - ap.y) * 0.5 }
+  D.flash = 0.35
+  spawnFloatingText(`-${r.loss}`, dp.x, dp.y, '#ff6b6b')
+  r.mods.filter((m) => /돌격|후방|측면|상성 우위|창벽/.test(m)).slice(0, 2).forEach((m, i) => spawnFloatingText(m, dp.x, dp.y - 24 - i * 14, '#ffe36a'))
+  if (r.ret > 0) spawnFloatingText(`반격 -${r.ret}`, ap.x, ap.y, '#ffcf6b')
+  playClashSound(r.ranged)
+  if (r.charge || r.loss >= D.dBefore * 0.35) b.shake = Math.max(b.shake, 0.22)
+  showBattleEvents(b, r.events)
+  checkOutcome(b)
+  return r
+}
+function useTactic(b, side, id, target) {
+  const events = applyTactic(b, side, id, target)
+  playNoiseBurst({ duration: 0.4, filterFreqFrom: 1800, filterFreqTo: 200, gain: 0.2 })
+  b.banner = { text: `${TACTICS[id].icon} ${TACTICS[id].name}!`, t: 0.9 }
+  showBattleEvents(b, events)
+  checkOutcome(b)
+}
+function startTactic(b, id) {
+  if (!b || b.side !== 'player' || b.resolved) return
+  if (b.tacticUsed.attacker) return say('전술은 한 턴에 한 번만 쓸 수 있습니다.')
+  if (b.tp.attacker < TACTICS[id].cost) return say(`전술 포인트가 부족합니다 (필요 ${TACTICS[id].cost}, 보유 ${b.tp.attacker}).`)
+  if (!tacticTargets(b, 'attacker', id).length) return say('쓸 수 있는 대상이 없습니다.')
   deselectBattle(b)
-  checkBattleOutcome(b)
-}
-
-function checkBattleOutcome(b) {
-  if (b.resolved) return
-  const attackerAlive = b.squads.some((s) => s.side === 'attacker' && s.count > 0)
-  const defenderAlive = b.squads.some((s) => s.side === 'defender' && s.count > 0)
-  if (!defenderAlive) {
-    b.resolved = true
-    b.outcome = 'attacker'
-  } else if (!attackerAlive) {
-    b.resolved = true
-    b.outcome = 'defender'
-  }
+  b.mode = 'tactic'
+  b.tactic = id
 }
 
 function handleBattleGridClick(b, gx, gy) {
-  if (b.mode === 'select') {
-    const squad = squadAt(b, gx, gy)
-    if (squad && squad.side === 'attacker' && !squad.acted) selectSquad(b, squad)
+  const here = squadAt(b, gx, gy)
+  if (b.mode === 'tactic') {
+    if (here && tacticTargets(b, 'attacker', b.tactic).includes(here)) { useTactic(b, 'attacker', b.tactic, here); deselectBattle(b) } else deselectBattle(b)
     return
   }
+  if (b.mode === 'select') {
+    if (here && here.side === 'attacker' && !here.acted) selectSquad(b, here)
+    return
+  }
+  const sel = selectedSquad(b)
+  if (!sel) return deselectBattle(b)
   if (b.mode === 'moving') {
-    const inPlaceTarget = squadAt(b, gx, gy)
-    if (inPlaceTarget && b.attackableIds.includes(inPlaceTarget.id)) {
-      attackTarget(b, inPlaceTarget.id)
+    if (here && here.side === 'defender' && b.attackableIds.includes(here.id)) { doAttack(b, sel, here, 0); deselectBattle(b); return }
+    const tile = b.reachTiles.find((t) => t.x === gx && t.y === gy)
+    if (tile) {
+      moveSquad(b, sel, tile)
+      const targets = targetsFrom(b, sel, sel.gx, sel.gy)
+      if (targets.length) { b.mode = 'targeting'; b.reachTiles = []; b.attackableIds = targets.map((t) => t.id) } else { sel.acted = true; deselectBattle(b) }
       return
     }
-    const inRange = b.moveRangeTiles.some((t) => t.x === gx && t.y === gy)
-    if (inRange) {
-      moveSelectedSquadTo(b, gx, gy)
-      return
-    }
-    const squad = squadAt(b, gx, gy)
-    if (squad && squad.side === 'attacker' && !squad.acted) selectSquad(b, squad)
+    if (here && here.side === 'attacker' && !here.acted) selectSquad(b, here)
     else deselectBattle(b)
     return
   }
   if (b.mode === 'targeting') {
-    const target = squadAt(b, gx, gy)
-    if (target && b.attackableIds.includes(target.id)) attackTarget(b, target.id)
+    if (here && b.attackableIds.includes(here.id)) { doAttack(b, sel, here, sel.movedDist); deselectBattle(b) }
+    else if (here && here.side === 'attacker' && !here.acted && here !== sel) selectSquad(b, here)
     else deselectBattle(b)
   }
 }
@@ -585,62 +546,75 @@ function endPlayerBattleTurn(b) {
   if (b.resolved || b.side !== 'player') return
   deselectBattle(b)
   b.side = 'enemy'
-  runEnemyBattleTurn(b)
+  beginEnemyTurn(b)
 }
-
-function runEnemyBattleTurn(b) {
-  const enemySquads = b.squads.filter((s) => s.side === 'defender' && s.count > 0)
-  for (const squad of enemySquads) {
-    if (b.resolved) break
-    const targets = b.squads.filter((s) => s.side === 'attacker' && s.count > 0)
-    if (targets.length === 0) break
-
-    let nearest = targets[0]
-    let nearestDist = gridDistance(squad, nearest)
-    for (const t of targets) {
-      const d = gridDistance(squad, t)
-      if (d < nearestDist) {
-        nearest = t
-        nearestDist = d
-      }
-    }
-
-    const range = MOVE_RANGE[squad.type]
-    let bestTile = { x: squad.gx, y: squad.gy }
-    let bestDist = nearestDist
-    for (let x = 0; x < GRID_COLS; x++) {
-      for (let y = 0; y < GRID_ROWS; y++) {
-        const d = Math.max(Math.abs(x - squad.gx), Math.abs(y - squad.gy))
-        if (d === 0 || d > range) continue
-        if (squadAt(b, x, y)) continue
-        const dist = Math.max(Math.abs(x - nearest.gx), Math.abs(y - nearest.gy))
-        if (dist < bestDist) {
-          bestDist = dist
-          bestTile = { x, y }
-        }
-      }
-    }
-    squad.gx = bestTile.x
-    squad.gy = bestTile.y
-
-    if (gridDistance(squad, nearest) <= ATTACK_RANGE[squad.type]) {
-      resolveSquadAttack(b, squad, nearest)
-      checkBattleOutcome(b)
-    }
-    squad.acted = true
-  }
-
-  if (!b.resolved) {
-    b.squads.forEach((s) => {
-      s.acted = false
+// 적 턴: 한 부대씩 움직이고 때리는 것을 보여 준다
+function beginEnemyTurn(b) {
+  b.banner = { text: '적군의 턴', t: 1.0 }
+  showBattleEvents(b, startSideTurn(b, 'defender'))
+  checkOutcome(b)
+  b.steps = []
+  b.steps.push({ wait: 0.9, fn: () => {} })
+  b.steps.push({
+    wait: 0.8,
+    fn: () => {
+      const t = aiTactic(b, 'defender')
+      if (t) useTactic(b, 'defender', t.id, t.target)
+    },
+  })
+  const ids = sideSquads(b, 'defender').sort((a, c) => c.count - a.count).map((sq) => sq.id)
+  for (const id of ids) {
+    b.steps.push({
+      wait: 0.5,
+      fn: () => {
+        const sq = b.squads.find((x) => x.id === id)
+        if (!sq || !isActive(sq)) return
+        sq.plan = aiPlanSquad(b, sq)
+        moveSquad(b, sq, sq.plan.tile)
+      },
     })
-    b.turn += 1
-    b.side = 'player'
-    if (b.turn > b.maxTurns) {
-      b.resolved = true
-      b.outcome = 'defender'
-    }
+    b.steps.push({
+      wait: 0.75,
+      fn: () => {
+        const sq = b.squads.find((x) => x.id === id)
+        if (!sq || !isActive(sq)) return
+        const options = targetsFrom(b, sq, sq.gx, sq.gy)
+        const plan = sq.plan && sq.plan.target
+        const tg = plan && isActive(plan) && options.includes(plan) ? plan : options.sort((a, c) => a.count - c.count)[0]
+        if (tg) doAttack(b, sq, tg, sq.movedDist)
+        sq.acted = true
+      },
+    })
   }
+  b.steps.push({ wait: 0.1, fn: () => endEnemyTurn(b) })
+}
+function endEnemyTurn(b) {
+  if (b.resolved) return
+  b.turn += 1
+  if (b.turn > b.maxTurns) { b.resolved = true; b.outcome = 'defender'; return }
+  b.side = 'player'
+  b.banner = { text: `아군의 턴 ${b.turn}/${b.maxTurns}`, t: 1.1 }
+  showBattleEvents(b, startSideTurn(b, 'attacker'))
+  checkOutcome(b)
+}
+function updateBattle(dt) {
+  const b = state.battle
+  if (!b) return
+  for (const sq of b.squads) {
+    const c = tileCenter(sq.gx, sq.gy)
+    const k = Math.min(1, dt * 9)
+    sq.rx += (c.x - sq.rx) * k
+    sq.ry += (c.y - sq.ry) * k
+    if (sq.lunge) { sq.lunge.t += dt; if (sq.lunge.t >= sq.lunge.dur) sq.lunge = null }
+    if (sq.flash > 0) sq.flash = Math.max(0, sq.flash - dt)
+  }
+  battleFx = battleFx.filter((f) => (f.t += dt) < f.dur)
+  if (b.banner) { b.banner.t -= dt; if (b.banner.t <= 0) b.banner = null }
+  b.shake = Math.max(0, b.shake - dt)
+  if (b.steps && b.steps.length && !b.resolved) {
+    b.stepTimer -= dt
+    if (b.stepTimer <= 0) { const st = b.steps.shift(); st.fn(); b.stepTimer = st.wait }
+  } else if (b.resolved) b.steps = []
 }
 
 function sidePower(troops, general, terrainMult, tacticId, isAmbushSuccess) {
@@ -673,30 +647,13 @@ function counterMultiplier(attackTroops, defendTroops) {
 function startBattle(fromId, toId, sentTroops) {
   const from = region(fromId)
   const to = region(toId)
-  const attackerOwner = from.owner
-  const defenderOwner = to.owner
-
-  const squads = [
-    ...buildSquads('attacker', sentTroops, 0),
-    ...buildSquads('defender', { spear: to.spear, bow: to.bow, cavalry: to.cavalry }, GRID_COLS - 1),
-  ]
-
-  state.battle = {
-    fromId,
-    toId,
-    attackerOwner,
-    defenderOwner,
-    turn: 1,
-    maxTurns: 8,
-    side: 'player',
-    squads,
-    selectedSquadId: null,
-    mode: 'select',
-    moveRangeTiles: [],
-    attackableIds: [],
-    resolved: false,
-    outcome: null, // 'attacker' | 'defender'
-  }
+  const b = createBattle({
+    fromId, toId, attackerOwner: from.owner, defenderOwner: to.owner,
+    attackerTroops: sentTroops, defenderTroops: { spear: to.spear, bow: to.bow, cavalry: to.cavalry },
+    terrain: to.terrain, leadAtt: from.general.lead, leadDef: to.general.lead, regionMult: REGION_BATTLE_MULT[to.terrain] || 1.1,
+  })
+  initBattleVisuals(b)
+  state.battle = b
   state.phase = 'battle'
 }
 
@@ -720,9 +677,11 @@ function finishBattle() {
   const defenderTroops = { spear: 0, bow: 0, cavalry: 0 }
   for (const s of b.squads) {
     if (s.count <= 0) continue
-    if (s.side === 'attacker') attackerTroops[s.type] += s.count
-    else defenderTroops[s.type] += s.count
+    const n = s.fled ? Math.round(s.count * 0.6) : s.count // 패주한 부대는 병력 일부만 수습한다
+    if (s.side === 'attacker') attackerTroops[s.type] += n
+    else defenderTroops[s.type] += n
   }
+  const battleSummary = `아군 손실 ${b.stats.lost.attacker} · 적 손실 ${b.stats.lost.defender}${b.stats.routed.defender ? ` · 패주 ${b.stats.routed.defender}부대` : ''}`
 
   if (b.outcome === 'attacker') {
     to.owner = from.owner
@@ -748,6 +707,7 @@ function finishBattle() {
     say(`${region(b.toId).name} 공략에 실패했습니다. 살아남은 병력을 물렸습니다.`)
     playDefeatSound()
   }
+  state.toast = `${state.toast || ''} (${battleSummary})`
   state.battle = null
   state.phase = 'map'
   state.selectedRegionId = null
@@ -1070,6 +1030,11 @@ function breakPactIfNeeded(a, b) {
 }
 
 // ---------- Input ----------
+import {
+  GRID_COLS, GRID_ROWS, TILE, TACTICS, UNIT_NAME, cheb, createBattle, isActive, squadAt, sideSquads, reach, targetsFrom, calcAttack, applyAttack,
+  tacticTargets, canUseTactic, applyTactic, startSideTurn, checkOutcome, aiTactic, aiPlanSquad, attackRange,
+} from './battle.js'
+
 const canvas = document.getElementById('game')
 canvas.width = CANVAS_W
 canvas.height = CANVAS_H
@@ -1117,10 +1082,14 @@ function bottomButtons() {
     list.push({ id: 'cancel_force', label: '취소', x: 496, y: y0, w: 90, h: 30 })
   }
   if (state.phase === 'battle' && state.battle && !state.battle.resolved && state.battle.side === 'player') {
-    list.push({ id: 'end_battle_turn', label: '턴 종료', x: 16, y: y0 + 70, w: 110, h: 30 })
+    const bb = state.battle
+    ;['fire', 'inspire', 'phalanx'].forEach((id, i) => {
+      list.push({ id: `tactic_${id}`, label: `${TACTICS[id].icon} ${TACTICS[id].name} (${TACTICS[id].cost})`, x: 16 + i * 132, y: y0 + 62, w: 124, h: 34, tactic: id, off: !canUseTactic(bb, 'attacker', id) })
+    })
+    list.push({ id: 'end_battle_turn', label: '턴 종료', x: CANVAS_W - 130, y: y0 + 62, w: 114, h: 34 })
   }
   if (state.phase === 'battle' && state.battle && state.battle.resolved) {
-    list.push({ id: 'close_battle', label: '계속 ▶', x: 16, y: y0 + 70, w: 110, h: 30 })
+    list.push({ id: 'close_battle', label: '계속 ▶', x: 16, y: y0 + 62, w: 110, h: 34 })
   }
   if (state.phase === 'map') {
     list.push({ id: 'end_turn', label: `턴 종료 (${SEASON_NAMES[state.season]} ${state.year}년)`, x: CANVAS_W - 200, y: BOTTOM_Y0 + 8, w: 184, h: 30 })
@@ -1154,6 +1123,8 @@ function handleBottomClick(id) {
   else if (id === 'cancel_force') {
     state.pendingAttack = null
     state.phase = 'map'
+  } else if (id.startsWith('tactic_')) {
+    startTactic(state.battle, id.slice(7))
   } else if (id === 'end_battle_turn') {
     endPlayerBattleTurn(state.battle)
   } else if (id === 'close_battle') {
@@ -1182,6 +1153,19 @@ function rankingRowAt(mx, my) {
   return null
 }
 
+canvas.addEventListener('mousemove', (e) => {
+  if (state.phase !== 'battle' || !state.battle) { battleHover = null; return }
+  const rect = canvas.getBoundingClientRect()
+  const mx = ((e.clientX - rect.left) * canvas.width) / rect.width
+  const my = ((e.clientY - rect.top) * canvas.height) / rect.height
+  const gx = Math.floor((mx - GRID_X0) / TILE_W)
+  const gy = Math.floor((my - GRID_Y0) / TILE_H)
+  battleHover = gx >= 0 && gx < GRID_COLS && gy >= 0 && gy < GRID_ROWS ? { gx, gy } : null
+})
+canvas.addEventListener('mouseleave', () => { battleHover = null })
+canvas.addEventListener('contextmenu', (e) => {
+  if (state.phase === 'battle' && state.battle) { e.preventDefault(); deselectBattle(state.battle) }
+})
 canvas.addEventListener('click', (e) => {
   ensureAudio()
   const rect = canvas.getBoundingClientRect()
@@ -1243,6 +1227,7 @@ canvas.addEventListener('click', (e) => {
 })
 
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.phase === 'battle' && state.battle) deselectBattle(state.battle)
   if (e.key.toLowerCase() === 'r') {
     state = makeInitialState()
   }
@@ -2271,7 +2256,7 @@ function drawNobori(type, col, t, f) {
 }
 
 function drawSquadToken(b, squad) {
-  const p = tileCenter(squad.gx, squad.gy)
+  const p = squadPos(squad)
   const owner = squad.side === 'attacker' ? b.attackerOwner : b.defenderOwner
   const color = factionColor(owner)
   const isSelected = squad.id === b.selectedSquadId
@@ -2325,21 +2310,40 @@ function drawSquadToken(b, squad) {
 
 // 병종 이름 + 병력 표지 (모든 부대 그림 위에 마지막으로 그린다)
 function drawSquadLabel(b, squad) {
-  const p = tileCenter(squad.gx, squad.gy)
+  const p = squadPos(squad)
   const color = factionColor(squad.side === 'attacker' ? b.attackerOwner : b.defenderOwner)
-  const label = `${UNIT_LABEL[squad.type]} ${squad.count}`
+  const label = `${UNIT_NAME[squad.type]} ${squad.count}`
   ctx.font = 'bold 10px sans-serif'
   const lw = ctx.measureText(label).width + 12
-  ctx.fillStyle = 'rgba(20,14,8,0.85)'
+  ctx.fillStyle = 'rgba(20,14,8,0.88)'
   ctx.beginPath()
-  ctx.roundRect(p.x - lw / 2, p.y + 19, lw, 13, 6)
+  ctx.roundRect(p.x - lw / 2, p.y + 17, lw, 13, 6)
   ctx.fill()
   ctx.strokeStyle = color
   ctx.lineWidth = 1.4
   ctx.stroke()
   ctx.fillStyle = '#fff'
   ctx.textAlign = 'center'
-  ctx.fillText(label, p.x, p.y + 29)
+  ctx.fillText(label, p.x, p.y + 27)
+  // 병력(초록) · 사기(주황) 막대
+  const bw = 54
+  const x0 = p.x - bw / 2
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'
+  ctx.fillRect(x0 - 1, p.y + 31, bw + 2, 7)
+  ctx.fillStyle = squad.count / squad.max < 0.35 ? '#ff6a5a' : '#6ad27a'
+  ctx.fillRect(x0, p.y + 32, bw * Math.max(0, squad.count / squad.max), 2.5)
+  ctx.fillStyle = squad.morale < 35 ? '#ff6a5a' : '#ffb24a'
+  ctx.fillRect(x0, p.y + 35, bw * Math.max(0, Math.min(1, squad.morale / 100)), 2.5)
+  // 상태 아이콘
+  let ix = p.x + lw / 2 + 4
+  ctx.font = '11px sans-serif'
+  ctx.textAlign = 'left'
+  for (const [on, icon] of [[squad.burn, '🔥'], [squad.buff, '📣'], [squad.brace, '🛡️']]) {
+    if (!on) continue
+    ctx.fillText(icon, ix, p.y + 28)
+    ix += 14
+  }
+  ctx.textAlign = 'center'
 }
 
 function drawFloatingTexts() {
@@ -2353,11 +2357,169 @@ function drawFloatingTexts() {
   ctx.globalAlpha = 1
 }
 
+function drawTileArt(kind, x, y, w, h, t) {
+  if (kind === 'plain') return
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x + 1, y + 1, w - 2, h - 2)
+  ctx.clip()
+  if (kind === 'forest') {
+    ctx.fillStyle = 'rgba(40,110,50,0.55)'
+    ctx.fillRect(x, y, w, h)
+    for (const [fx, fy, s] of [[0.22, 0.55, 1], [0.5, 0.35, 1.2], [0.76, 0.6, 1], [0.38, 0.78, 0.8], [0.66, 0.82, 0.8]]) {
+      const cx = x + w * fx, cy = y + h * fy
+      ctx.fillStyle = '#5a3a1c'
+      ctx.fillRect(cx - 2, cy + 4 * s, 4, 8 * s)
+      ctx.fillStyle = '#2f8a44'
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 14 * s)
+      ctx.lineTo(cx + 10 * s, cy + 6 * s)
+      ctx.lineTo(cx - 10 * s, cy + 6 * s)
+      ctx.closePath()
+      ctx.fill()
+      ctx.fillStyle = '#3aa655'
+      ctx.beginPath()
+      ctx.moveTo(cx, cy - 20 * s)
+      ctx.lineTo(cx + 7 * s, cy - 4 * s)
+      ctx.lineTo(cx - 7 * s, cy - 4 * s)
+      ctx.closePath()
+      ctx.fill()
+    }
+  } else if (kind === 'hill') {
+    ctx.fillStyle = 'rgba(150,110,60,0.5)'
+    ctx.fillRect(x, y, w, h)
+    ctx.fillStyle = '#9a7a46'
+    ctx.beginPath()
+    ctx.ellipse(x + w * 0.5, y + h * 0.78, w * 0.46, h * 0.5, 0, Math.PI, 0)
+    ctx.fill()
+    ctx.fillStyle = '#b8955a'
+    ctx.beginPath()
+    ctx.ellipse(x + w * 0.4, y + h * 0.8, w * 0.28, h * 0.32, 0, Math.PI, 0)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(60,40,20,0.5)'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.ellipse(x + w * 0.5, y + h * 0.78, w * 0.46, h * 0.5, 0, Math.PI, 0)
+    ctx.stroke()
+  } else if (kind === 'rock') {
+    ctx.fillStyle = 'rgba(70,70,76,0.75)'
+    ctx.fillRect(x, y, w, h)
+    for (const [fx, fy, s, c] of [[0.34, 0.6, 1, '#8a8a94'], [0.64, 0.5, 1.2, '#9a9aa4'], [0.5, 0.78, 0.8, '#76767e']]) {
+      const cx = x + w * fx, cy = y + h * fy
+      ctx.fillStyle = c
+      ctx.beginPath()
+      ctx.moveTo(cx - 14 * s, cy + 10 * s)
+      ctx.lineTo(cx - 8 * s, cy - 8 * s)
+      ctx.lineTo(cx + 6 * s, cy - 12 * s)
+      ctx.lineTo(cx + 15 * s, cy + 4 * s)
+      ctx.lineTo(cx + 8 * s, cy + 12 * s)
+      ctx.closePath()
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(20,20,24,0.6)'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+    }
+  } else if (kind === 'water') {
+    ctx.fillStyle = 'rgba(40,100,170,0.7)'
+    ctx.fillRect(x, y, w, h)
+    ctx.strokeStyle = 'rgba(200,230,255,0.55)'
+    ctx.lineWidth = 2
+    for (let r = 0; r < 3; r++) {
+      ctx.beginPath()
+      for (let i = 0; i <= w; i += 6) {
+        const yy = y + h * (0.25 + r * 0.25) + Math.sin(i * 0.15 + t * 2 + r) * 3
+        i ? ctx.lineTo(x + i, yy) : ctx.moveTo(x + i, yy)
+      }
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
+// 마우스를 올린 곳에 보여 줄 미리보기(예상 피해)와 정보
+function battleTooltip(b) {
+  if (!battleHover || b.resolved) return null
+  const { gx, gy } = battleHover
+  if (gx < 0 || gy < 0 || gx >= GRID_COLS || gy >= GRID_ROWS) return null
+  const here = squadAt(b, gx, gy)
+  const sel = selectedSquad(b)
+  if ((b.mode === 'moving' || b.mode === 'targeting') && sel) {
+    if (here && here.side === 'defender' && b.attackableIds.includes(here.id)) {
+      const r = calcAttack(b, sel, here, { from: { x: sel.gx, y: sel.gy }, moved: sel.movedDist })
+      return { title: `⚔ ${UNIT_NAME[here.type]} 공격`, lines: [`예상 피해 -${r.loss}${r.loss >= here.count ? ' (전멸!)' : ''}`, r.ranged ? '원거리 공격: 반격 없음' : `반격 -${r.ret}`, ...(r.mods.length ? [r.mods.join(' · ')] : [])] }
+    }
+    if (b.mode === 'moving') {
+      const tile = b.reachTiles.find((t) => t.x === gx && t.y === gy)
+      if (tile) {
+        const tg = targetsFrom(b, sel, tile.x, tile.y)
+        const lines = [`${TILE[b.tiles[gy][gx]].name} · 이동 ${tile.steps}칸`]
+        for (const t of tg.slice(0, 2)) {
+          const r = calcAttack(b, sel, t, { from: tile, moved: tile.steps })
+          lines.push(`→ ${UNIT_NAME[t.type]}: -${r.loss} / 반격 -${r.ret}${r.mods.length ? ` (${r.mods.slice(0, 2).join(', ')})` : ''}`)
+        }
+        if (!tg.length) lines.push('이 칸에서는 공격할 수 없음')
+        return { title: '이동', lines }
+      }
+    }
+  }
+  if (b.mode === 'tactic' && here && tacticTargets(b, 'attacker', b.tactic).includes(here)) {
+    const t = TACTICS[b.tactic]
+    const lines = [t.desc]
+    if (b.tactic === 'fire') lines.push(`예상 피해 약 -${Math.round((here.count * 0.12 + 3) * (b.tiles[gy][gx] === 'forest' ? 1.7 : 1))}${b.tiles[gy][gx] === 'forest' ? ' (숲이라 불길이 번집니다!)' : ''}`)
+    return { title: `${t.icon} ${t.name}`, lines }
+  }
+  if (here) {
+    return { title: `${here.side === 'attacker' ? '아군' : '적'} ${UNIT_NAME[here.type]}`, lines: [`병력 ${here.count}/${here.max} · 사기 ${Math.round(here.morale)}`, `지형: ${TILE[b.tiles[gy][gx]].name}${here.burn ? ' · 화염' : ''}${here.brace ? ' · 방진' : ''}${here.buff ? ' · 고무' : ''}`] }
+  }
+  const tk = TILE[b.tiles[gy][gx]]
+  const info = { plain: '평지: 특별한 효과 없음', forest: '숲: 받는 피해 -20% · 이동 2칸 소모 · 화공에 약함', hill: '언덕: 받는 피해 -13% · 궁병 사거리 +1', rock: '바위: 통과할 수 없음', water: '강: 통과할 수 없음' }[b.tiles[gy][gx]]
+  return { title: tk.name, lines: [info] }
+}
+function drawBattleTooltip(b) {
+  const tip = battleTooltip(b)
+  if (!tip || !battleHover) return
+  ctx.font = '12px sans-serif'
+  const w = Math.max(190, ...tip.lines.map((l) => Math.min(380, ctx.measureText(l).width + 24)), ctx.measureText(tip.title).width + 24)
+  const lines = []
+  for (const l of tip.lines) {
+    // 긴 줄은 나눈다
+    let cur = ''
+    for (const ch of l) {
+      if (ctx.measureText(cur + ch).width > w - 22) { lines.push(cur); cur = ch } else cur += ch
+    }
+    lines.push(cur)
+  }
+  const h = 30 + lines.length * 17
+  const c = tileCenter(battleHover.gx, battleHover.gy)
+  let x = c.x + 44
+  let y = c.y - h / 2
+  if (x + w > MAP_X0 + MAP_W - 6) x = c.x - 44 - w
+  y = Math.max(MAP_Y0 + 4, Math.min(MAP_Y0 + MAP_H - h - 4, y))
+  ctx.fillStyle = 'rgba(12,8,4,0.94)'
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 8)
+  ctx.fill()
+  ctx.strokeStyle = '#d9b26a'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#ffe9b8'
+  ctx.font = 'bold 13px sans-serif'
+  ctx.fillText(tip.title, x + 10, y + 19)
+  ctx.font = '12px sans-serif'
+  ctx.fillStyle = '#e8dcc4'
+  lines.forEach((l, i) => ctx.fillText(l, x + 10, y + 38 + i * 17))
+  ctx.textAlign = 'center'
+}
+
 function drawBattleScene() {
   const b = state.battle
   const from = region(b.fromId)
   const to = region(b.toId)
+  const t = performance.now() / 1000
 
+  ctx.save()
+  if (b.shake > 0) ctx.translate((Math.random() - 0.5) * 7 * b.shake * 3, (Math.random() - 0.5) * 7 * b.shake * 3)
   const grad = ctx.createLinearGradient(MAP_X0, MAP_Y0, MAP_X0, MAP_Y0 + MAP_H)
   grad.addColorStop(0, '#3a2a1c')
   grad.addColorStop(1, '#1c140d')
@@ -2371,10 +2533,20 @@ function drawBattleScene() {
   ctx.fillStyle = '#ffe9b8'
   ctx.font = 'bold 15px sans-serif'
   ctx.fillText(`${from.name} vs ${to.name} (${TERRAIN_LABEL[to.terrain]})`, MAP_X0 + MAP_W / 2, MAP_Y0 + 22)
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'
   ctx.font = '12px sans-serif'
   ctx.fillText(`${b.turn} / ${b.maxTurns}턴 · ${b.side === 'player' ? '아군 턴' : '적군 턴'}`, MAP_X0 + MAP_W / 2, MAP_Y0 + 42)
 
+  // 지형 타일
+  for (let y = 0; y < GRID_ROWS; y++) {
+    for (let x = 0; x < GRID_COLS; x++) {
+      const px = GRID_X0 + x * TILE_W
+      const py = GRID_Y0 + y * TILE_H
+      ctx.fillStyle = (x + y) % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)'
+      ctx.fillRect(px, py, TILE_W, TILE_H)
+      drawTileArt(b.tiles[y][x], px, py, TILE_W, TILE_H, t)
+    }
+  }
   ctx.strokeStyle = 'rgba(255,255,255,0.12)'
   ctx.lineWidth = 1
   for (let x = 0; x <= GRID_COLS; x++) {
@@ -2390,10 +2562,19 @@ function drawBattleScene() {
     ctx.stroke()
   }
 
-  if (b.mode === 'moving') {
-    ctx.fillStyle = 'rgba(95, 170, 255, 0.28)'
-    for (const t of b.moveRangeTiles) {
-      ctx.fillRect(GRID_X0 + t.x * TILE_W + 2, GRID_Y0 + t.y * TILE_H + 2, TILE_W - 4, TILE_H - 4)
+  const sel = selectedSquad(b)
+  if (b.mode === 'moving' && sel) {
+    for (const tl of b.reachTiles) {
+      ctx.fillStyle = 'rgba(95, 170, 255, 0.28)'
+      ctx.fillRect(GRID_X0 + tl.x * TILE_W + 2, GRID_Y0 + tl.y * TILE_H + 2, TILE_W - 4, TILE_H - 4)
+      // 이 칸에서 공격할 수 있는 적이 있으면 표시
+      if (targetsFrom(b, sel, tl.x, tl.y).length) {
+        ctx.fillStyle = '#ff7a5a'
+        ctx.font = '13px sans-serif'
+        ctx.textAlign = 'right'
+        ctx.fillText('⚔', GRID_X0 + tl.x * TILE_W + TILE_W - 5, GRID_Y0 + tl.y * TILE_H + 15)
+        ctx.textAlign = 'center'
+      }
     }
   }
   if (b.mode === 'targeting' || b.mode === 'moving') {
@@ -2403,53 +2584,166 @@ function drawBattleScene() {
       ctx.fillRect(GRID_X0 + sq.gx * TILE_W + 2, GRID_Y0 + sq.gy * TILE_H + 2, TILE_W - 4, TILE_H - 4)
     }
   }
+  if (b.mode === 'tactic') {
+    ctx.fillStyle = b.tactic === 'fire' ? 'rgba(255, 120, 40, 0.34)' : 'rgba(120, 255, 160, 0.28)'
+    for (const sq of tacticTargets(b, 'attacker', b.tactic)) ctx.fillRect(GRID_X0 + sq.gx * TILE_W + 2, GRID_Y0 + sq.gy * TILE_H + 2, TILE_W - 4, TILE_H - 4)
+  }
+  if (sel) {
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 2
+    ctx.strokeRect(GRID_X0 + sel.gx * TILE_W + 2, GRID_Y0 + sel.gy * TILE_H + 2, TILE_W - 4, TILE_H - 4)
+  }
+  // 호버 칸 윤곽
+  if (battleHover && !b.resolved && b.side === 'player') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.4)'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(GRID_X0 + battleHover.gx * TILE_W + 1, GRID_Y0 + battleHover.gy * TILE_H + 1, TILE_W - 2, TILE_H - 2)
+  }
 
-  const alive = b.squads.filter((sq) => sq.count > 0).sort((a, c) => a.gy - c.gy)
+  const alive = b.squads.filter(isActive).sort((a, c) => a.ry - c.ry)
   for (const sq of alive) drawSquadToken(b, sq)
+  // 피격 섬광
+  for (const sq of alive) {
+    if (sq.flash > 0) {
+      const p = squadPos(sq)
+      ctx.fillStyle = `rgba(255,255,255,${Math.min(0.6, sq.flash * 1.6)})`
+      ctx.beginPath()
+      ctx.ellipse(p.x - 2, p.y - 4, 34, 30, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
   for (const sq of alive) drawSquadLabel(b, sq)
 
+  // 화살 · 불꽃 · 충격파
+  for (const f of battleFx) {
+    const k = f.t / f.dur
+    if (f.k === 'arrow') {
+      for (let i = 0; i < 4; i++) {
+        const kk = Math.min(1, Math.max(0, k * 1.2 - i * 0.08))
+        const x = f.x + (f.tx - f.x) * kk
+        const y = f.y + (f.ty - f.y) * kk - Math.sin(kk * Math.PI) * 26
+        const ang = Math.atan2(f.ty - f.y - Math.cos(kk * Math.PI) * 26 * Math.PI * 0, f.tx - f.x)
+        ctx.save()
+        ctx.translate(x, y - i * 3)
+        ctx.rotate(ang)
+        ctx.strokeStyle = '#f1e2b0'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(-10, 0)
+        ctx.lineTo(4, 0)
+        ctx.stroke()
+        ctx.fillStyle = '#e6edf2'
+        ctx.beginPath()
+        ctx.moveTo(8, 0)
+        ctx.lineTo(3, -3)
+        ctx.lineTo(3, 3)
+        ctx.closePath()
+        ctx.fill()
+        ctx.restore()
+      }
+    } else if (f.k === 'fire') {
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2 + f.t * 3
+        const r = 8 + (i % 3) * 7
+        const x = f.x + Math.cos(a) * r
+        const y = f.y + 8 - k * 38 - (i % 4) * 5 + Math.sin(a) * 6
+        ctx.globalAlpha = Math.max(0, 1 - k)
+        ctx.fillStyle = i % 2 ? '#ff8a2a' : '#ffd36a'
+        ctx.beginPath()
+        ctx.arc(x, y, 6 - k * 3, 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.globalAlpha = 1
+    } else if (f.k === 'ring') {
+      ctx.globalAlpha = 1 - k
+      ctx.strokeStyle = f.color
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(f.x, f.y, 14 + k * 34, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.globalAlpha = 1
+    }
+  }
+
   drawFloatingTexts()
+  ctx.restore()
+  drawBattleTooltip(b)
+
+  // 턴 배너
+  if (b.banner) {
+    const a = Math.min(1, b.banner.t * 2.5, (1.4 - Math.max(0, 1.4 - b.banner.t)) * 3)
+    ctx.globalAlpha = Math.max(0, Math.min(1, b.banner.t * 3))
+    ctx.fillStyle = 'rgba(10,6,2,0.7)'
+    ctx.fillRect(MAP_X0, MAP_Y0 + MAP_H / 2 - 28, MAP_W, 56)
+    ctx.fillStyle = b.side === 'enemy' ? '#ff9a8a' : '#ffe9b8'
+    ctx.font = 'bold 28px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(b.banner.text, MAP_X0 + MAP_W / 2, MAP_Y0 + MAP_H / 2 + 10)
+    ctx.globalAlpha = 1
+    void a
+  }
+  if (b.resolved) {
+    ctx.fillStyle = 'rgba(10,6,2,0.55)'
+    ctx.fillRect(MAP_X0, MAP_Y0 + MAP_H / 2 - 34, MAP_W, 68)
+    ctx.fillStyle = b.outcome === 'attacker' ? '#9fe08a' : '#ff9f9f'
+    ctx.font = 'bold 32px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(b.outcome === 'attacker' ? '승  리' : '패  배', MAP_X0 + MAP_W / 2, MAP_Y0 + MAP_H / 2 + 11)
+  }
 }
 
 function drawBattlePanel() {
   const b = state.battle
+  ctx.textAlign = 'left'
   ctx.fillStyle = '#fff'
   ctx.font = 'bold 13px sans-serif'
-  ctx.textAlign = 'left'
-  ctx.fillText(
-    `${region(b.fromId).name} 공격군 vs ${region(b.toId).name} 수비군 - ${b.turn}/${b.maxTurns}턴`,
-    16,
-    BOTTOM_Y0 + 2,
-  )
+  ctx.fillText(`${region(b.fromId).name} 공격군 vs ${region(b.toId).name} 수비군 - ${b.turn}/${b.maxTurns}턴`, 16, BOTTOM_Y0 + 2)
 
+  // 안내 / 선택한 부대 정보
   ctx.font = '11px sans-serif'
-  ctx.fillStyle = 'rgba(255,255,255,0.65)'
+  ctx.fillStyle = 'rgba(255,255,255,0.7)'
   let hint = ''
+  const sel = selectedSquad(b)
   if (b.resolved) hint = ''
   else if (b.side !== 'player') hint = '적군이 행동 중입니다...'
-  else if (b.mode === 'select') hint = '병력을 클릭해 이동·공격하세요 (창은 기병에, 기병은 궁병에, 궁병은 창병에 강함)'
-  else if (b.mode === 'moving') hint = '이동할 칸(파란 칸)을 클릭하거나, 사거리 안의 적(빨간 칸)을 눌러 제자리에서 바로 공격하세요. 궁병은 사거리 2, 나머지는 사거리 1'
-  else if (b.mode === 'targeting') hint = '공격할 적(빨간 칸)을 클릭하세요'
+  else if (b.mode === 'select') hint = '부대를 클릭해 이동·공격하세요. 마우스를 올리면 예상 피해가 보입니다.'
+  else if (b.mode === 'moving') hint = '파란 칸으로 이동(⚔ 표시 칸에서는 공격 가능)하거나, 사거리 안의 적(빨간 칸)을 눌러 제자리 공격!'
+  else if (b.mode === 'targeting') hint = '공격할 적(빨간 칸)을 클릭하세요. 다른 곳을 누르면 취소됩니다.'
+  else if (b.mode === 'tactic') hint = `${TACTICS[b.tactic].icon} ${TACTICS[b.tactic].name}: ${TACTICS[b.tactic].desc} — 대상을 클릭하세요.`
   ctx.fillText(hint, 16, BOTTOM_Y0 + 20)
-
+  if (sel && !b.resolved) {
+    ctx.fillStyle = '#ffe9b8'
+    ctx.fillText(`선택: ${UNIT_NAME[sel.type]} ${sel.count}/${sel.max}명 · 사기 ${Math.round(sel.morale)} · ${TILE[b.tiles[sel.gy][sel.gx]].name}${sel.burn ? ' · 화염' : ''}${sel.buff ? ' · 고무' : ''}${sel.brace ? ' · 방진' : ''}`, 16, BOTTOM_Y0 + 38)
+  } else if (!b.resolved && b.side === 'player') {
+    ctx.fillStyle = 'rgba(255,233,184,0.8)'
+    ctx.fillText(`전술 포인트 ${'●'.repeat(b.tp.attacker)}${'○'.repeat(Math.max(0, 5 - b.tp.attacker))} (턴마다 +1) · 전술은 한 턴에 한 번`, 16, BOTTOM_Y0 + 38)
+  }
   if (b.resolved) {
     ctx.fillStyle = b.outcome === 'attacker' ? '#9fe08a' : '#ff9f9f'
     ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(b.outcome === 'attacker' ? '승리! 영지를 점령했습니다.' : '패배... 병력을 물렸습니다.', 16, BOTTOM_Y0 + 40)
+    ctx.fillText(b.outcome === 'attacker' ? '승리! 영지를 점령했습니다.' : '패배... 병력을 물렸습니다.', 16, BOTTOM_Y0 + 38)
   }
 
   for (const btn of bottomButtons()) {
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'
+    const active = btn.tactic && b.mode === 'tactic' && b.tactic === btn.tactic
+    ctx.fillStyle = active ? 'rgba(255,200,90,0.45)' : btn.off ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.14)'
     ctx.beginPath()
     ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 5)
     ctx.fill()
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)'
+    ctx.strokeStyle = active ? '#ffd36b' : btn.off ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.35)'
+    ctx.lineWidth = active ? 2 : 1
     ctx.stroke()
-    ctx.fillStyle = '#fff'
+    ctx.fillStyle = btn.off ? 'rgba(255,255,255,0.35)' : '#fff'
     ctx.font = '12px sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 4)
   }
+  // 도움말 (지형 · 보너스)
+  ctx.textAlign = 'left'
+  ctx.font = '11px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'
+  ctx.fillText('지형: 🌲숲(받는 피해 -20% · 이동 2칸) ⛰언덕(피해 -13% · 궁병 사거리+1) · 바위/강은 통과 불가', 16, BOTTOM_Y0 + 118)
+  ctx.fillText('보너스: 측면 +15% · 후방 +30% · 기병 2칸 이상 돌격 +35%(창벽에는 막힘) · 인접 아군 지원 +8% · 사기가 0이면 패주', 16, BOTTOM_Y0 + 134)
 }
 
 function drawToast() {
@@ -2948,10 +3242,15 @@ function render() {
   if (state.phase === 'turnStart') drawAdvisorScene()
 }
 
+let lastLoopT = performance.now()
 function loop() {
+  const now = performance.now()
+  const dt = Math.min(0.05, (now - lastLoopT) / 1000)
+  lastLoopT = now
+  if (state.phase === 'battle') updateBattle(dt)
   render()
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
 
-window.__sg = { get state() { return state }, startBattle, region }
+window.__sg = { get state() { return state }, startBattle, region, handleBattleGridClick, endPlayerBattleTurn, startTactic, updateBattle, ai: { aiPlanSquad, aiTactic, sideSquads, reach, targetsFrom, canUseTactic, tacticTargets } }
