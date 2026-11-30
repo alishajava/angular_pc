@@ -1,5 +1,6 @@
 import { sfx, unlockSfx, toggleMute, setMood, _bgmDebug } from './sfx.js'
 import { EXTRA_STAGES, COMMON_EVENTS, CLUB_EPILOGUE } from './story2.js'
+import { initCG, playCG, openGallery, cgCount } from './cg.js'
 
 const MAX_DAYS = 16
 const GOOD_ENDING_THRESHOLD = 12
@@ -563,6 +564,16 @@ function applyBackground(el, id) {
   el.innerHTML = bg.decor
 }
 
+// --- 이벤트 CG 연결 ---
+const STAGE_CG = {
+  daeun: { 1: 'daeun1', 2: 'daeun2' },
+  seojun: { 1: 'seojun1', 2: 'seojun2' },
+  ria: { 1: 'ria1', 2: 'ria2' },
+  eunseo: { 1: 'eunseo1', 2: 'eunseo2' },
+  haram: { 1: 'haram1', 2: 'haram2' },
+}
+const COMMON_CG = { c3: 'camp', c4: 'rainday', c5: 'fest' }
+
 // --- Story data -----------------------------------------------------
 
 const CHARACTERS = [
@@ -881,6 +892,7 @@ function render() {
         <div class="subtitle">16일간의 선택이 엔딩을 결정합니다 — 폐부 위기에 놓인 동아리를 지켜라</div>
         <button class="primary-btn" id="start-btn">시작하기</button>
         ${readSave() ? `<button class="primary-btn" id="continue-btn" style="margin-top:.6rem;background:#fff;color:#c1507a;border:2px solid #e8a0bd">이어하기 · ${readSave().day}일차</button>` : ''}
+        <button class="primary-btn" id="gallery-btn" style="margin-top:.6rem;background:#fff;color:#7a4ad0;border:2px solid #c9b0f0">🖼 CG 갤러리 · ${cgCount()}</button>
         <div class="hint">여러 장소를 돌아다니다 보면 우연히 누군가와 마주치게 됩니다. 매일 누가 어디 있을지는 달라져요. 선택에 따라 호감도가 달라집니다.</div>
       </div>
     `
@@ -891,6 +903,7 @@ function render() {
       enterDay()
       render()
     }
+    document.getElementById('gallery-btn').onclick = () => openGallery()
     const cont = document.getElementById('continue-btn')
     if (cont) cont.onclick = () => {
       const d = readSave()
@@ -985,9 +998,12 @@ function render() {
         ch.affection += choice.delta
         state.lastChoiceGood = choice.delta >= 3
         if (state.lastChoiceGood) sfx.good()
+        // 핵심 장면에서 좋은 선택을 하면 이벤트 CG가 열린다
+        const cgId = state.lastChoiceGood ? STAGE_CG[ch.id] && STAGE_CG[ch.id][ch.stage] : null
         if (ch.stage < ch.stages.length) ch.stage += 1
         state.pendingResponse = choice.response
-        render()
+        if (cgId) playCG(cgId, { onDone: () => render() })
+        else render()
       }
     })
     return
@@ -1057,7 +1073,8 @@ function render() {
         }
         sfx.good()
         state.pendingResponse = c.response
-        render()
+        if (COMMON_CG[ev.id]) playCG(COMMON_CG[ev.id], { onDone: () => render() })
+        else render()
       }
     })
     return
@@ -1071,6 +1088,12 @@ function render() {
     const clubKey = state.club >= 11 ? 'saved' : state.club >= 7 ? 'barely' : 'closed'
     const ending = (isGood ? best.goodEnding : spread >= 3 ? FRIEND_ENDING : nearMissEnding(best)) + CLUB_EPILOGUE[clubKey]
     const bg = isGood ? best.endingBg : 'clubroom'
+    // 엔딩 CG를 먼저 보여 준 뒤 엔딩 텍스트로 넘어간다
+    if (!state.endingCgDone) {
+      state.endingCgDone = true
+      const cgId = isGood ? `end_${best.id}` : clubKey === 'saved' ? 'end_club' : null
+      if (cgId) { playCG(cgId, { onDone: () => render() }); return }
+    }
     app.innerHTML = `
       <div class="vn-bg" id="bg"></div>
       ${isGood ? `<div class="vn-portrait happy">${renderPortrait(best, 'happy')}</div>${reactionFx(true)}` : ''}
@@ -1102,6 +1125,10 @@ render = function () {
   setMood(SCREEN_MOOD[state.screen] || 'day')
 }
 window.__datingAudio = _bgmDebug
+
+initCG({ portraits: PORTRAIT_IMAGES, backgrounds: BACKGROUNDS, sfx })
+window.__cg = { playCG, openGallery }
+window.__dating = { get state() { return state }, render: () => render() }
 
 render()
 
