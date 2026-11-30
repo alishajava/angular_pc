@@ -466,6 +466,8 @@ function selectSquad(b, squad) {
   b.selectedSquadId = squad.id
   b.mode = 'moving'
   b.moveRangeTiles = computeMoveRange(b, squad)
+  // 이미 사거리 안에 적이 있으면 이동하지 않고도 바로 공격할 수 있다
+  b.attackableIds = computeAttackable(b, squad).map((t) => t.id)
 }
 
 function deselectBattle(b) {
@@ -557,6 +559,11 @@ function handleBattleGridClick(b, gx, gy) {
     return
   }
   if (b.mode === 'moving') {
+    const inPlaceTarget = squadAt(b, gx, gy)
+    if (inPlaceTarget && b.attackableIds.includes(inPlaceTarget.id)) {
+      attackTarget(b, inPlaceTarget.id)
+      return
+    }
     const inRange = b.moveRangeTiles.some((t) => t.x === gx && t.y === gy)
     if (inRange) {
       moveSelectedSquadTo(b, gx, gy)
@@ -2389,7 +2396,7 @@ function drawBattleScene() {
       ctx.fillRect(GRID_X0 + t.x * TILE_W + 2, GRID_Y0 + t.y * TILE_H + 2, TILE_W - 4, TILE_H - 4)
     }
   }
-  if (b.mode === 'targeting') {
+  if (b.mode === 'targeting' || b.mode === 'moving') {
     ctx.fillStyle = 'rgba(255, 70, 70, 0.3)'
     for (const sq of b.squads) {
       if (!b.attackableIds.includes(sq.id)) continue
@@ -2421,7 +2428,7 @@ function drawBattlePanel() {
   if (b.resolved) hint = ''
   else if (b.side !== 'player') hint = '적군이 행동 중입니다...'
   else if (b.mode === 'select') hint = '병력을 클릭해 이동·공격하세요 (창은 기병에, 기병은 궁병에, 궁병은 창병에 강함)'
-  else if (b.mode === 'moving') hint = '이동할 칸을 클릭하세요. 궁병은 사거리 2, 나머지는 사거리 1'
+  else if (b.mode === 'moving') hint = '이동할 칸(파란 칸)을 클릭하거나, 사거리 안의 적(빨간 칸)을 눌러 제자리에서 바로 공격하세요. 궁병은 사거리 2, 나머지는 사거리 1'
   else if (b.mode === 'targeting') hint = '공격할 적(빨간 칸)을 클릭하세요'
   ctx.fillText(hint, 16, BOTTOM_Y0 + 20)
 
