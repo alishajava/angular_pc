@@ -406,9 +406,9 @@ function breakPactPenalty(attackerId, defenderId) {
 const GRID_COLS = 8
 const GRID_ROWS = 5
 const TILE_W = 80
-const TILE_H = 54
+const TILE_H = 62
 const GRID_X0 = MAP_X0 + (MAP_W - GRID_COLS * TILE_W) / 2
-const GRID_Y0 = MAP_Y0 + 70
+const GRID_Y0 = MAP_Y0 + 50
 const MOVE_RANGE = { spear: 2, bow: 2, cavalry: 3 }
 const ATTACK_RANGE = { spear: 1, bow: 2, cavalry: 1 }
 const UNIT_ICON_LABEL = { spear: '창', bow: '궁', cavalry: '기' }
@@ -1975,33 +1975,364 @@ function drawBottomPanel() {
   }
 }
 
+// ---------- 전투 부대 그림: 병종마다 다른 모양의 군대 대형 ----------
+const SKIN = '#e8c9a0'
+const tint = (hex, k) => {
+  const n = parseInt(hex.slice(1), 16)
+  const f = (v) => Math.max(0, Math.min(255, Math.round(v * k)))
+  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`
+}
+// 대형 슬롯 (타일 중심 기준, 앞줄이 먼저 채워진다). x는 바라보는 방향 쪽이 +
+const FORM_SLOTS = {
+  spear: [[12, 0], [12, -14], [12, 14], [-5, 0], [-5, -14], [-5, 14], [-22, 0], [-22, -14], [-22, 14]],
+  bow: [[10, -14], [10, 0], [10, 14], [-9, -14], [-9, 0], [-9, 14]],
+  cavalry: [[12, 0], [-8, -11], [-8, 11]],
+}
+function formationCount(type, count) {
+  if (type === 'spear') return Math.max(2, Math.min(9, Math.ceil(count / 4)))
+  if (type === 'bow') return Math.max(2, Math.min(6, Math.ceil(count / 3)))
+  return Math.max(1, Math.min(3, Math.ceil(count / 3)))
+}
+
+// 발끝이 (0,0), 바라보는 방향이 f(+1/-1)
+function drawSpearman(f, col, t, i, moving) {
+  const step = moving ? Math.sin(t * 9 + i) * 1.6 : 0
+  ctx.fillStyle = '#2a2118'
+  ctx.fillRect(-3, -5, 2.2, 5 + step * 0.3)
+  ctx.fillRect(1, -5, 2.2, 5 - step * 0.3)
+  // 몸통(갑옷 + 진영 색 하오리)
+  ctx.fillStyle = tint(col, 0.85)
+  ctx.fillRect(-4, -12, 8, 8)
+  ctx.fillStyle = '#3a2e22'
+  ctx.fillRect(-4, -6, 8, 2)
+  ctx.fillStyle = col
+  ctx.fillRect(-4, -12, 3, 6)
+  // 머리 + 진갓사(원뿔 모자)
+  ctx.fillStyle = SKIN
+  ctx.beginPath()
+  ctx.arc(0, -15, 3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#3a2e22'
+  ctx.beginPath()
+  ctx.moveTo(-7, -14)
+  ctx.lineTo(0, -23)
+  ctx.lineTo(7, -14)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = '#c9a85c'
+  ctx.lineWidth = 0.8
+  ctx.beginPath()
+  ctx.moveTo(-7, -14)
+  ctx.lineTo(7, -14)
+  ctx.stroke()
+  // 긴 창 (나가에야리)
+  const bob = Math.sin(t * 2 + i) * 1.2
+  ctx.strokeStyle = '#6a4a2a'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(-f * 5, -2)
+  ctx.lineTo(f * 13, -30 + bob)
+  ctx.stroke()
+  ctx.fillStyle = '#e6edf2'
+  ctx.beginPath()
+  ctx.moveTo(f * 13, -30 + bob)
+  ctx.lineTo(f * 11.2, -24 + bob)
+  ctx.lineTo(f * 15.4, -25 + bob)
+  ctx.closePath()
+  ctx.fill()
+}
+
+function drawArcher(f, col, t, i, moving) {
+  const step = moving ? Math.sin(t * 9 + i) * 1.6 : 0
+  ctx.fillStyle = '#2a2118'
+  ctx.fillRect(-3, -5, 2.2, 5 + step * 0.3)
+  ctx.fillRect(1, -5, 2.2, 5 - step * 0.3)
+  ctx.fillStyle = tint(col, 1.15)
+  ctx.fillRect(-4, -12, 8, 8)
+  ctx.fillStyle = '#3a2e22'
+  ctx.fillRect(-4, -6, 8, 2)
+  // 등의 화살통
+  ctx.save()
+  ctx.translate(-f * 5, -11)
+  ctx.rotate(-f * 0.4)
+  ctx.fillStyle = '#5a3a22'
+  ctx.fillRect(-1.5, -7, 3, 11)
+  ctx.strokeStyle = '#e8e0c8'
+  ctx.lineWidth = 0.8
+  for (const dx of [-1, 0, 1]) {
+    ctx.beginPath()
+    ctx.moveTo(dx, -7)
+    ctx.lineTo(dx * 1.3, -10)
+    ctx.stroke()
+  }
+  ctx.restore()
+  // 머리 + 에보시
+  ctx.fillStyle = SKIN
+  ctx.beginPath()
+  ctx.arc(0, -15, 3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#17141a'
+  ctx.beginPath()
+  ctx.moveTo(-3.4, -16)
+  ctx.quadraticCurveTo(0, -23, 3.4, -16)
+  ctx.closePath()
+  ctx.fill()
+  // 활: 시위를 당기는 동작 (주기적으로 쏜다)
+  const draw = 0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.3)
+  const bx = f * 8
+  ctx.strokeStyle = '#6a4a2a'
+  ctx.lineWidth = 1.6
+  ctx.beginPath()
+  ctx.moveTo(bx, -25)
+  ctx.quadraticCurveTo(bx + f * 7, -13, bx, -1)
+  ctx.stroke()
+  const nockX = bx - f * (2 + draw * 4)
+  ctx.strokeStyle = 'rgba(240,236,220,0.9)'
+  ctx.lineWidth = 0.7
+  ctx.beginPath()
+  ctx.moveTo(bx, -25)
+  ctx.lineTo(nockX, -13)
+  ctx.lineTo(bx, -1)
+  ctx.stroke()
+  // 화살
+  ctx.strokeStyle = '#d8d0b0'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(nockX, -13)
+  ctx.lineTo(bx + f * 9, -13)
+  ctx.stroke()
+  ctx.fillStyle = '#e6edf2'
+  ctx.beginPath()
+  ctx.moveTo(bx + f * 11, -13)
+  ctx.lineTo(bx + f * 8, -14.6)
+  ctx.lineTo(bx + f * 8, -11.4)
+  ctx.closePath()
+  ctx.fill()
+}
+
+function drawHorseman(f, col, t, i, moving) {
+  const coats = ['#7a4a2a', '#d8d2c4', '#2e2622', '#9a6a3a']
+  const coat = coats[i % coats.length]
+  const gallop = t * (moving ? 10 : 4) + i
+  // 다리 (달리는 동작)
+  ctx.strokeStyle = tint(coat, 0.7)
+  ctx.lineWidth = 2
+  for (const [lx, ph] of [[-9, 0], [-5, 1.6], [6, 3.2], [10, 4.8]]) {
+    const sw = Math.sin(gallop + ph) * 3
+    ctx.beginPath()
+    ctx.moveTo(f * lx, -8)
+    ctx.lineTo(f * (lx + sw), 0)
+    ctx.stroke()
+  }
+  // 꼬리 + 몸통 + 목/머리
+  ctx.strokeStyle = tint(coat, 0.55)
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(-f * 11, -13)
+  ctx.quadraticCurveTo(-f * 17, -11 + Math.sin(gallop) * 2, -f * 15, -4)
+  ctx.stroke()
+  ctx.fillStyle = coat
+  ctx.beginPath()
+  ctx.ellipse(0, -12, 11, 6, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(f * 7, -15)
+  ctx.lineTo(f * 15, -24)
+  ctx.lineTo(f * 18, -21)
+  ctx.lineTo(f * 10, -8)
+  ctx.closePath()
+  ctx.fill()
+  ctx.beginPath()
+  ctx.ellipse(f * 18, -21, 4, 2.6, f * 0.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = tint(col, 0.9)
+  ctx.fillRect(-5, -18, 10, 4) // 안장 덮개(진영 색)
+  // 무사: 갑옷 + 투구(뿔 장식)
+  ctx.fillStyle = tint(col, 1.05)
+  ctx.fillRect(-3.5, -29, 7, 11)
+  ctx.fillStyle = '#2a2118'
+  ctx.fillRect(-3.5, -22, 7, 2)
+  ctx.fillStyle = SKIN
+  ctx.beginPath()
+  ctx.arc(0, -32, 3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#2a2118'
+  ctx.beginPath()
+  ctx.arc(0, -33, 3.6, Math.PI, 0)
+  ctx.fill()
+  ctx.strokeStyle = '#e8c860'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(-1.5, -36)
+  ctx.lineTo(-4.5, -41)
+  ctx.moveTo(1.5, -36)
+  ctx.lineTo(4.5, -41)
+  ctx.stroke()
+  // 등의 사시모노(작은 깃발)
+  const wave = Math.sin(gallop * 0.8) * 2
+  ctx.strokeStyle = '#2a2118'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(-f * 4, -18)
+  ctx.lineTo(-f * 4, -44)
+  ctx.stroke()
+  ctx.fillStyle = col
+  ctx.beginPath()
+  ctx.moveTo(-f * 4, -44)
+  ctx.lineTo(-f * (4 + 9) + wave * f, -42)
+  ctx.lineTo(-f * (4 + 9) + wave * f, -34)
+  ctx.lineTo(-f * 4, -35)
+  ctx.closePath()
+  ctx.fill()
+  // 랜스
+  ctx.strokeStyle = '#6a4a2a'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(-f * 3, -22)
+  ctx.lineTo(f * 24, -33)
+  ctx.stroke()
+  ctx.fillStyle = '#e6edf2'
+  ctx.beginPath()
+  ctx.moveTo(f * 27, -34)
+  ctx.lineTo(f * 22, -35.5)
+  ctx.lineTo(f * 22.5, -31)
+  ctx.closePath()
+  ctx.fill()
+}
+
+// 부대 깃발(노보리): 진영 색 바탕 + 병종 문양
+function drawNobori(type, col, t, f) {
+  const px = -f * 30
+  ctx.strokeStyle = '#2a2118'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(px, 12)
+  ctx.lineTo(px, -38)
+  ctx.stroke()
+  const w = Math.sin(t * 3.2) * 1.8
+  ctx.fillStyle = col
+  ctx.beginPath()
+  ctx.moveTo(px, -38)
+  ctx.lineTo(px + f * 12 + w, -36)
+  ctx.lineTo(px + f * 12 + w * 1.3, -14)
+  ctx.lineTo(px, -15)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  // 문양
+  ctx.save()
+  ctx.translate(px + f * 6 + w * 0.6, -26)
+  ctx.scale(f, 1)
+  ctx.strokeStyle = '#fff'
+  ctx.fillStyle = '#fff'
+  ctx.lineWidth = 1.4
+  if (type === 'spear') {
+    ctx.beginPath()
+    ctx.moveTo(0, 8)
+    ctx.lineTo(0, -5)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0, -9)
+    ctx.lineTo(-2.5, -4)
+    ctx.lineTo(2.5, -4)
+    ctx.closePath()
+    ctx.fill()
+  } else if (type === 'bow') {
+    ctx.beginPath()
+    ctx.arc(-2, 0, 7, -1.1, 1.1)
+    ctx.stroke()
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    ctx.moveTo(-2 + Math.cos(-1.1) * 7, Math.sin(-1.1) * 7)
+    ctx.lineTo(-2 + Math.cos(1.1) * 7, Math.sin(1.1) * 7)
+    ctx.stroke()
+  } else {
+    ctx.beginPath()
+    ctx.moveTo(-4, 5)
+    ctx.lineTo(0, -4)
+    ctx.lineTo(4, 5)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(-4, 0)
+    ctx.lineTo(0, -9)
+    ctx.lineTo(4, 0)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
 function drawSquadToken(b, squad) {
   const p = tileCenter(squad.gx, squad.gy)
-  const color = squad.side === 'attacker' ? factionColor(b.attackerOwner) : factionColor(b.defenderOwner)
+  const owner = squad.side === 'attacker' ? b.attackerOwner : b.defenderOwner
+  const color = factionColor(owner)
   const isSelected = squad.id === b.selectedSquadId
   const isAttackable = b.attackableIds.includes(squad.id)
+  const f = squad.side === 'attacker' ? 1 : -1
+  const t = performance.now() / 1000
+  const moving = isSelected && b.mode === 'moving'
+  const n = formationCount(squad.type, squad.count)
+  const slots = FORM_SLOTS[squad.type].slice(0, n)
 
+  ctx.save()
+  ctx.translate(p.x, p.y + 12)
+  if (squad.acted) ctx.globalAlpha = 0.5
+
+  // 바닥 그림자 + 선택/공격 표시 고리
+  ctx.fillStyle = 'rgba(0,0,0,0.32)'
   ctx.beginPath()
-  ctx.arc(p.x, p.y, 20, 0, Math.PI * 2)
-  ctx.fillStyle = color
+  ctx.ellipse(-2 * f, 3, 34, 10, 0, 0, Math.PI * 2)
   ctx.fill()
-  ctx.lineWidth = isSelected ? 3.5 : isAttackable ? 3 : 2
-  ctx.strokeStyle = isAttackable ? '#ff5a5a' : isSelected ? '#fff' : '#2a2017'
-  ctx.stroke()
-
-  ctx.textAlign = 'center'
-  ctx.fillStyle = '#fff'
-  ctx.font = 'bold 12px sans-serif'
-  ctx.fillText(UNIT_ICON_LABEL[squad.type], p.x, p.y - 2)
-  ctx.font = 'bold 10px sans-serif'
-  ctx.fillText(`${squad.count}`, p.x, p.y + 11)
-
-  if (squad.acted) {
-    ctx.fillStyle = 'rgba(0,0,0,0.45)'
+  if (isSelected || isAttackable) {
+    ctx.strokeStyle = isAttackable ? `rgba(255,90,90,${0.6 + 0.3 * Math.sin(t * 6)})` : '#ffffff'
+    ctx.lineWidth = isAttackable ? 3 : 2.4
     ctx.beginPath()
-    ctx.arc(p.x, p.y, 20, 0, Math.PI * 2)
-    ctx.fill()
+    ctx.ellipse(-2 * f, 3, 36, 12, 0, 0, Math.PI * 2)
+    ctx.stroke()
   }
+
+  drawNobori(squad.type, color, t, f)
+
+  // 뒤쪽(위쪽) 병사부터 그려서 겹침이 자연스럽게
+  const order = slots.map((s, i) => ({ s, i })).sort((a, c) => a.s[1] - c.s[1])
+  for (const { s, i } of order) {
+    ctx.save()
+    ctx.translate(s[0] * f, s[1] * 0.8 + (squad.type === 'cavalry' ? 4 : 0))
+    const bob = Math.abs(Math.sin(t * (moving ? 8 : 2.2) + i * 1.9)) * (moving ? 2 : 0.7)
+    ctx.translate(0, -bob)
+    if (squad.type === 'spear') {
+      ctx.scale(1.2, 1.2)
+      drawSpearman(f, color, t, i, moving)
+    } else if (squad.type === 'bow') {
+      ctx.scale(1.2, 1.2)
+      drawArcher(f, color, t, i, moving)
+    } else {
+      ctx.scale(0.8, 0.8)
+      drawHorseman(f, color, t, i, moving)
+    }
+    ctx.restore()
+  }
+  ctx.restore()
+}
+
+// 병종 이름 + 병력 표지 (모든 부대 그림 위에 마지막으로 그린다)
+function drawSquadLabel(b, squad) {
+  const p = tileCenter(squad.gx, squad.gy)
+  const color = factionColor(squad.side === 'attacker' ? b.attackerOwner : b.defenderOwner)
+  const label = `${UNIT_LABEL[squad.type]} ${squad.count}`
+  ctx.font = 'bold 10px sans-serif'
+  const lw = ctx.measureText(label).width + 12
+  ctx.fillStyle = 'rgba(20,14,8,0.85)'
+  ctx.beginPath()
+  ctx.roundRect(p.x - lw / 2, p.y + 19, lw, 13, 6)
+  ctx.fill()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.4
+  ctx.stroke()
+  ctx.fillStyle = '#fff'
+  ctx.textAlign = 'center'
+  ctx.fillText(label, p.x, p.y + 29)
 }
 
 function drawFloatingTexts() {
@@ -2066,10 +2397,9 @@ function drawBattleScene() {
     }
   }
 
-  for (const sq of b.squads) {
-    if (sq.count <= 0) continue
-    drawSquadToken(b, sq)
-  }
+  const alive = b.squads.filter((sq) => sq.count > 0).sort((a, c) => a.gy - c.gy)
+  for (const sq of alive) drawSquadToken(b, sq)
+  for (const sq of alive) drawSquadLabel(b, sq)
 
   drawFloatingTexts()
 }
@@ -2616,3 +2946,5 @@ function loop() {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+window.__sg = { get state() { return state }, startBattle, region }
