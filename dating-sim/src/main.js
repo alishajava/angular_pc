@@ -1,4 +1,4 @@
-import { sfx, unlockSfx, toggleMute } from './sfx.js'
+import { sfx, unlockSfx, toggleMute, setMood, _bgmDebug } from './sfx.js'
 import { EXTRA_STAGES, COMMON_EVENTS, CLUB_EPILOGUE } from './story2.js'
 
 const MAX_DAYS = 16
@@ -1093,6 +1093,15 @@ function render() {
     return
   }
 }
+
+// 화면에 맞는 배경음악 분위기 (타이틀 / 필드 산책 / 대화 / 엔딩)
+const SCREEN_MOOD = { title: 'title', day: 'day', scene: 'scene', common: 'scene', ending: 'ending' }
+const _renderBase = render
+render = function () {
+  _renderBase()
+  setMood(SCREEN_MOOD[state.screen] || 'day')
+}
+window.__datingAudio = _bgmDebug
 
 render()
 
