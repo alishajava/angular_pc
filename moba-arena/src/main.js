@@ -136,7 +136,8 @@ $('shopClose').onclick = () => toggleShop(false)
 
 // ---------- 입력 ----------
 function worldMouse() { mouse.wx = (mouse.x - W / 2) / Z + cam.x; mouse.wy = (mouse.y - H / 2) / Z + cam.y }
-window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; worldMouse() })
+let lastMouseMove = 0
+window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; lastMouseMove = performance.now(); worldMouse() })
 window.addEventListener('contextmenu', (e) => e.preventDefault())
 function enemyAt(wx, wy) {
   if (!G) return null
@@ -176,6 +177,57 @@ canvas.addEventListener('mousedown', (e) => {
   }
 })
 function addClickFx(x, y, color) { clickFx.push({ x, y, t: performance.now(), color }) }
+// ---------- 키보드 조작 ----------
+// 방향키: 항상 이동 · Space: 가까운 적 공격 · 1 2 3 4: 스킬 · 5 6: 점멸/회복 · Tab: WASD 이동 모드(켜면 W A S D 가 이동)
+const KB_KEY = 'moba-kbmode-v1'
+let kbMode = false
+try { kbMode = localStorage.getItem(KB_KEY) === '1' } catch { /* noop */ }
+const held = {}
+let kbMoving = false
+let lastKb = 0
+const MOVE_ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
+const MOVE_WASD = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }
+const NUM_SKILL = { 1: 'Q', 2: 'W', 3: 'E', 4: 'R', 5: 'D', 6: 'F' }
+const skillLabel = (key) => (kbMode ? { Q: '1', W: '2', E: '3', R: '4' }[key] || key : key)
+// 스킬 조준: 마우스를 쓰고 있으면 커서, 키보드로 움직이는 중이면 가까운 적 챔피언(없으면 바라보는 방향)
+function aimWorld() {
+  const p = G.player
+  const kbActive = performance.now() - lastKb < 2500 && performance.now() - lastMouseMove > 600
+  if (!kbActive) return { x: mouse.wx, y: mouse.wy }
+  const e = G.nearestEnemyChamp(p, 1150) || G.findTarget(p, 900, 'champ')
+  if (e) return { x: e.x, y: e.y }
+  return { x: p.x + Math.cos(p.face) * 600, y: p.y + Math.sin(p.face) * 600 }
+}
+function autoAttack(p) {
+  const t = G.findTarget(p, p.range + 350, 'champ')
+  if (!t) { toast('가까운 적이 없어요', 0.8); return }
+  G.setAttack(p, t)
+  addClickFx(t.x, t.y, '#ff4a4a')
+}
+function castKey(p, key, e) {
+  if (e && e.ctrlKey) { if (key !== 'D' && key !== 'F' && G.levelSkill(p, key)) sfx.click(); return }
+  if (p.dead) return
+  const a = aimWorld()
+  if (!G.cast(p, key, a.x, a.y) && key !== 'D' && key !== 'F') { if (p.skills[key] > 0 && p.cd[key] <= 0 && p.mp < G.skillDef(p, key).cost[p.skills[key] - 1]) toast('마나가 부족해요', 0.8) }
+}
+function updateKeyboardMove(p) {
+  let dx = 0, dy = 0
+  for (const k in held) {
+    if (!held[k]) continue
+    const v = MOVE_ARROWS[k] || (kbMode ? MOVE_WASD[k] : null)
+    if (v) { dx += v[0]; dy += v[1] }
+  }
+  if (dx || dy) {
+    if (p.dead) return
+    const l = Math.hypot(dx, dy)
+    G.setMove(p, p.x + (dx / l) * 280, p.y + (dy / l) * 280)
+    kbMoving = true
+    lastKb = performance.now()
+  } else if (kbMoving) {
+    kbMoving = false
+    if (p.order && p.order.type === 'move') G.stop(p)
+  }
+}
 window.addEventListener('keydown', (e) => {
   unlock()
   const k = e.key.toLowerCase()
@@ -186,22 +238,31 @@ window.addEventListener('keydown', (e) => {
   }
   if (!running || !G || paused || G.winner !== null) return
   const p = G.player
+  if (e.key === 'Tab') {
+    e.preventDefault()
+    kbMode = !kbMode
+    try { localStorage.setItem(KB_KEY, kbMode ? '1' : '0') } catch { /* noop */ }
+    for (const h in held) held[h] = false
+    toast(kbMode ? 'WASD 이동 모드 켬 — 스킬은 1 2 3 4 (점멸 5 · 회복 6)' : 'WASD 이동 모드 끔 — 스킬은 Q W E R', 2)
+    return
+  }
+  if (shopOpen()) { if (k === 'p') { toggleShop(); e.preventDefault() } return }
+  if (MOVE_ARROWS[e.key]) { e.preventDefault(); held[e.key] = true; return }
+  if (kbMode && MOVE_WASD[k] && !e.ctrlKey) { e.preventDefault(); held[k] = true; return }
   if (k === 'm') { toast(toggleMute() ? '소리 끔' : '소리 켬', 0.8); return }
   if (k === 'p') { toggleShop(); e.preventDefault(); return }
   if (k === 'b') { if (G.startRecall(p)) { sfx.recall(); toast('귀환 중… (움직이거나 맞으면 취소)', 1.4) } e.preventDefault(); return }
-  if (k === 's') { G.stop(p); return }
-  if (k === 'a') { amove = true; return }
-  if (['q', 'w', 'e', 'r'].includes(k)) {
-    e.preventDefault()
-    const key = k.toUpperCase()
-    if (e.ctrlKey) { if (G.levelSkill(p, key)) sfx.click(); return }
-    if (p.dead) return
-    if (!G.cast(p, key, mouse.wx, mouse.wy)) { if (p.skills[key] > 0 && p.cd[key] <= 0 && p.mp < G.skillDef(p, key).cost[p.skills[key] - 1]) toast('마나가 부족해요', 0.8) }
-    return
-  }
-  if (k === 'd' || k === 'f') { if (!p.dead) G.cast(p, k.toUpperCase(), mouse.wx, mouse.wy); e.preventDefault() }
+  if (e.code === 'Space') { e.preventDefault(); lastKb = performance.now(); if (!p.dead) autoAttack(p); return }
+  if (NUM_SKILL[e.key]) { e.preventDefault(); lastKb = performance.now(); castKey(p, NUM_SKILL[e.key], e); return }
+  if (!kbMode && k === 's') { G.stop(p); return }
+  if (!kbMode && k === 'a') { amove = true; return }
+  if (!kbMode && ['q', 'w', 'e', 'r'].includes(k)) { e.preventDefault(); castKey(p, k.toUpperCase(), e); return }
+  if (kbMode && ['q', 'e', 'r'].includes(k)) { e.preventDefault(); castKey(p, k.toUpperCase(), e); return }
+  if (!kbMode && (k === 'd' || k === 'f')) { castKey(p, k.toUpperCase(), e); e.preventDefault(); return }
+  if (kbMode && k === 'f') { castKey(p, 'F', e); e.preventDefault() }
 })
-window.addEventListener('blur', () => { if (running && G && G.winner === null && !paused) setPaused(true) })
+window.addEventListener('keyup', (e) => { delete held[e.key]; delete held[e.key.toLowerCase()] })
+window.addEventListener('blur', () => { for (const h in held) delete held[h]; if (running && G && G.winner === null && !paused) setPaused(true) })
 
 // ---------- 배경 (한 번만 그려 둔다) ----------
 let bg = null
@@ -524,6 +585,9 @@ function drawHud() {
     ctx.font = '13px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(c.champ.emoji, cx, 29)
     ctx.globalAlpha = 1
   }
+  // 조작 안내
+  ctx.textAlign = 'left'; ctx.font = '12px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.75)'
+  ctx.fillText(`⌨ 이동: ${kbMode ? 'WASD / 방향키' : '우클릭 / 방향키'} · Space: 가까운 적 공격 · Tab: WASD 모드 ${kbMode ? '켬(스킬 1 2 3 4)' : '끔'}`, 12, 22)
   // 알림 피드
   ctx.textAlign = 'right'
   ctx.font = 'bold 13px sans-serif'
@@ -603,7 +667,7 @@ function drawHud() {
       ctx.save(); roundRect(x, y, sz, sz, 10); ctx.clip(); ctx.fill(); ctx.restore()
       ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.fillText(cd >= 10 ? Math.ceil(cd) : cd.toFixed(1), x + sz / 2, y + sz / 2)
     } else if (rank > 0 && p.mp < def.cost[rank - 1]) { ctx.fillStyle = 'rgba(30,60,160,0.5)'; roundRect(x, y, sz, sz, 10); ctx.fill() }
-    ctx.fillStyle = '#ffe36a'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(key, x + 5, y + 10)
+    ctx.fillStyle = '#ffe36a'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(skillLabel(key), x + 5, y + 10)
     // 랭크 점
     for (let r = 0; r < (key === 'R' ? 3 : 5); r++) { ctx.fillStyle = r < rank ? '#ffe36a' : '#33465f'; ctx.fillRect(x + 6 + r * 10, y + sz + 3, 7, 4) }
     // 레벨업 버튼
@@ -687,6 +751,7 @@ function frame(now) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on') }
   if (running && G) {
     if (!paused) {
+      if (!shopOpen()) updateKeyboardMove(G.player)
       G.update(dt)
       if (shopOpen()) updateShopLive()
     }
