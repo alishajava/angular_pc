@@ -22,30 +22,32 @@ const HEAD_OPTIONS = [
 const faceIcon = (shape) => `<svg viewBox="0 0 40 44" width="34" height="38" aria-hidden="true"><g fill="#fff5f2" stroke="#7a5560" stroke-width="2">${shape}</g><g fill="#5a3a4a"><circle cx="14" cy="22" r="2.2"/><circle cx="26" cy="22" r="2.2"/></g><path d="M16.5 29 q3.5 3 7 0" fill="none" stroke="#c0607a" stroke-width="1.6" stroke-linecap="round"/></svg>`
 const FACE_OPTIONS = [
   { key: 'round', icon: faceIcon('<ellipse cx="20" cy="22" rx="16" ry="15"/>'), label: '동그란 얼굴', desc: '볼이 통통하고 포근한 기본 얼굴형', stats: { charm: 6, chore: 2, precision: 0, speed: 0, durability: 0 } },
-  { key: 'oval', icon: faceIcon('<ellipse cx="20" cy="23" rx="13" ry="18"/>'), label: '갸름한 계란형', desc: '턱선이 부드럽게 흐르는 단아한 얼굴형', stats: { precision: 6, charm: 4, speed: 2, chore: 0, durability: 0 } },
-  { key: 'heart', icon: faceIcon('<path d="M4 18 C4 4 36 4 36 18 C36 28 26 34 20 42 C14 34 4 28 4 18Z"/>'), label: '하트형', desc: '이마는 넓고 턱은 뾰족한 사랑스러운 얼굴형', stats: { charm: 10, speed: 2, chore: 0, precision: 0, durability: 0 } },
+  { key: 'oval', icon: faceIcon('<ellipse cx="20" cy="23" rx="14.5" ry="17"/>'), label: '갸름한 계란형', desc: '턱선이 부드럽게 흐르는 단아한 얼굴형', stats: { precision: 6, charm: 4, speed: 2, chore: 0, durability: 0 } },
+  { key: 'heart', icon: faceIcon('<path d="M5 18 C5 5 35 5 35 18 C35 28 29 34 24 37 Q20 39 16 37 C11 34 5 28 5 18Z"/>'), label: '하트형', desc: '이마는 넓고 턱은 둥글게 모이는 사랑스러운 얼굴형', stats: { charm: 10, speed: 2, chore: 0, precision: 0, durability: 0 } },
   { key: 'square', icon: faceIcon('<rect x="5" y="7" width="30" height="30" rx="7"/>'), label: '라운드 스퀘어', desc: '각진 윤곽의 믿음직한 메카닉 얼굴형', stats: { durability: 8, precision: 4, chore: 2, charm: 0, speed: 0 } },
-  { key: 'chubby', icon: faceIcon('<ellipse cx="20" cy="24" rx="19" ry="13"/>'), label: '말랑 동안형', desc: '옆으로 넓고 말랑한 아기 같은 얼굴형', stats: { charm: 8, chore: 4, speed: 0, precision: 0, durability: 2 } },
+  { key: 'chubby', icon: faceIcon('<ellipse cx="20" cy="24" rx="18" ry="14"/>'), label: '말랑 동안형', desc: '옆으로 넓고 말랑한 아기 같은 얼굴형', stats: { charm: 8, chore: 4, speed: 0, precision: 0, durability: 2 } },
 ]
 // 얼굴형별 치수: 얼굴 반폭, 귀 위치, 볼터치 위치
 const FACE_SHAPE = {
   round: { earX: 39, blush: 26 },
-  oval: { earX: 33, blush: 21 },
+  oval: { earX: 35, blush: 22 },
   heart: { earX: 40, blush: 26 },
   square: { earX: 38, blush: 25 },
-  chubby: { earX: 46, blush: 30 },
+  chubby: { earX: 45, blush: 29 },
 }
 function facePath(ctx, key, cx, cy) {
   ctx.beginPath()
-  if (key === 'oval') ctx.ellipse(cx, cy + 9, 29, 39, 0, 0, Math.PI * 2)
+  if (key === 'oval') ctx.ellipse(cx, cy + 8, 32, 37, 0, 0, Math.PI * 2)
   else if (key === 'heart') {
-    ctx.moveTo(cx - 38, cy - 2)
-    ctx.bezierCurveTo(cx - 38, cy + 20, cx - 12, cy + 36, cx, cy + 48)
-    ctx.bezierCurveTo(cx + 12, cy + 36, cx + 38, cy + 20, cx + 38, cy - 2)
-    ctx.bezierCurveTo(cx + 37, cy - 32, cx - 37, cy - 32, cx - 37, cy - 2)
+    // 이마는 넓고 턱은 둥글게 모인다 (뾰족하지 않게)
+    ctx.moveTo(cx - 37, cy - 3)
+    ctx.bezierCurveTo(cx - 37, cy + 14, cx - 28, cy + 30, cx - 12, cy + 38)
+    ctx.quadraticCurveTo(cx, cy + 43, cx + 12, cy + 38)
+    ctx.bezierCurveTo(cx + 28, cy + 30, cx + 37, cy + 14, cx + 37, cy - 3)
+    ctx.bezierCurveTo(cx + 36, cy - 32, cx - 36, cy - 32, cx - 37, cy - 3)
     ctx.closePath()
-  } else if (key === 'square') roundRectPath(ctx, cx - 36, cy - 24, 72, 66, 15)
-  else if (key === 'chubby') ctx.ellipse(cx, cy + 10, 43, 30, 0, 0, Math.PI * 2)
+  } else if (key === 'square') roundRectPath(ctx, cx - 36, cy - 25, 72, 66, 20)
+  else if (key === 'chubby') ctx.ellipse(cx, cy + 9, 42, 32, 0, 0, Math.PI * 2)
   else ctx.ellipse(cx, cy + 6, 36, 33, 0, 0, Math.PI * 2)
 }
 const ARM_OPTIONS = [
