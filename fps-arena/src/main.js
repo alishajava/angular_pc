@@ -77,7 +77,7 @@ $('best').textContent = best.score ? `최고 기록: ${best.score}점 (웨이브
 const P = {
   x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true,
   health: 100, maxHealth: 100, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
-  ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
+  grenades: 2, throwCd: 0, throwAnim: 0, shake: 0, ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
 }
 const RADIUS = 0.38
 const EYE = 1.65
@@ -128,10 +128,14 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit2') selectWeapon(1)
   if (e.code === 'Digit3') selectWeapon(2)
   if (e.code === 'KeyR') startReload()
+  if (e.code === 'KeyG') gAiming = true
   if (e.code === 'Space') e.preventDefault()
 })
-window.addEventListener('keyup', (e) => { keys[e.code] = false })
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; if (state === 'playing') pause() })
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false
+  if (e.code === 'KeyG' && gAiming) { gAiming = false; hideTrajectory(); throwGrenade() }
+})
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; gAiming = false; hideTrajectory(); if (state === 'playing') pause() })
 window.addEventListener('mousedown', (e) => { if (e.button === 0) mouseDown = true })
 window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false })
 window.addEventListener('contextmenu', (e) => e.preventDefault())
@@ -306,12 +310,220 @@ function hurtEnemy(e, dmg, head, at) {
   } else sfx.hit(head)
 }
 
+// ---------- 수류탄 ----------
+// G를 누르고 있으면 던질 궤적이 보이고, 떼면 던진다. 바닥·벽·상자에 튕기다가 2.4초 뒤 폭발한다.
+const GREN_MAX = 5
+const GREN_FUSE = 2.4
+const GREN_R = 7.5 // 폭발 반경
+let gAiming = false
+const grenades = []
+const blasts = []
+const gGeo = new THREE.SphereGeometry(0.1, 12, 10)
+const gMat = new THREE.MeshLambertMaterial({ color: 0x4d5f33 })
+const gLeverMat = new THREE.MeshLambertMaterial({ color: 0x8a8f8a })
+const blastLight = new THREE.PointLight(0xffa040, 0, 26)
+scene.add(blastLight)
+let blastLightT = 0
+function makeGrenadeMesh() {
+  const g = new THREE.Group()
+  g.add(new THREE.Mesh(gGeo, gMat))
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.05, 8), gLeverMat)
+  top.position.y = 0.11
+  g.add(top)
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 12), gLeverMat)
+  ring.position.set(0.05, 0.13, 0)
+  g.add(ring)
+  return g
+}
+function throwVector(out) {
+  const cp = Math.cos(P.pitch + 0.17), sp = Math.sin(P.pitch + 0.17) // 살짝 위로 던진다
+  out.set(-Math.sin(P.yaw) * cp, sp, -Math.cos(P.yaw) * cp)
+  return out
+}
+// 한 걸음 진행. 바닥/상자/벽에 닿으면 튕긴다. 튕겼으면 충격 속도를 돌려준다.
+function stepGrenade(g, dt) {
+  const R = 0.1
+  g.vy -= 22 * dt
+  g.x += g.vx * dt
+  g.y += g.vy * dt
+  g.z += g.vz * dt
+  let impact = 0
+  // 상자·벽 (박스 안으로 파고들면 가장 얕게 파고든 면으로 밀어내며 반사)
+  for (const b of colliders) {
+    if (g.x + R <= b.minX || g.x - R >= b.maxX || g.z + R <= b.minZ || g.z - R >= b.maxZ || g.y + R <= b.minY || g.y - R >= b.maxY) continue
+    const pen = [g.x + R - b.minX, b.maxX - (g.x - R), g.y + R - b.minY, b.maxY - (g.y - R), g.z + R - b.minZ, b.maxZ - (g.z - R)]
+    let k = 0
+    for (let i = 1; i < 6; i++) if (pen[i] < pen[k]) k = i
+    const e = 0.45
+    if (k === 0) { g.x = b.minX - R; impact = Math.max(impact, Math.abs(g.vx)); g.vx = -Math.abs(g.vx) * e; g.vz *= 0.8 }
+    else if (k === 1) { g.x = b.maxX + R; impact = Math.max(impact, Math.abs(g.vx)); g.vx = Math.abs(g.vx) * e; g.vz *= 0.8 }
+    else if (k === 2) { g.y = b.minY - R; impact = Math.max(impact, Math.abs(g.vy)); g.vy = -Math.abs(g.vy) * e }
+    else if (k === 3) { g.y = b.maxY + R; impact = Math.max(impact, Math.abs(g.vy)); g.vy = Math.abs(g.vy) * e; g.vx *= 0.82; g.vz *= 0.82 }
+    else if (k === 4) { g.z = b.minZ - R; impact = Math.max(impact, Math.abs(g.vz)); g.vz = -Math.abs(g.vz) * e; g.vx *= 0.8 }
+    else { g.z = b.maxZ + R; impact = Math.max(impact, Math.abs(g.vz)); g.vz = Math.abs(g.vz) * e; g.vx *= 0.8 }
+  }
+  // 바닥
+  if (g.y < R) {
+    g.y = R
+    impact = Math.max(impact, Math.abs(g.vy))
+    g.vy = Math.abs(g.vy) < 1.4 ? 0 : -g.vy * 0.42
+    g.vx *= 0.78
+    g.vz *= 0.78
+  }
+  if (g.y <= R + 0.01 && g.vy === 0) { const f = Math.max(0, 1 - 3.2 * dt); g.vx *= f; g.vz *= f }
+  return impact
+}
+function throwGrenade() {
+  if (state !== 'playing' || P.grenades <= 0 || P.throwCd > 0 || P.swapT > 0) return
+  P.grenades--
+  P.throwCd = 0.9
+  P.throwAnim = 0.4
+  sfx.throwG()
+  const d = throwVector(new THREE.Vector3())
+  const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw)
+  const mesh = makeGrenadeMesh()
+  scene.add(mesh)
+  grenades.push({
+    mesh, x: P.x + d.x * 0.6 + rx * 0.2, y: P.y + eyeH() - 0.12 + d.y * 0.6, z: P.z + d.z * 0.6 + rz * 0.2,
+    vx: d.x * 17 + P.vx * 0.6, vy: d.y * 17 + 1.2, vz: d.z * 17 + P.vz * 0.6,
+    fuse: GREN_FUSE, spin: Math.random() * 6, bounceCd: 0, beepT: 0,
+  })
+}
+// 궤적 미리보기
+const trajGeo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 40 }, () => new THREE.Vector3()))
+const trajLine = new THREE.Line(trajGeo, new THREE.LineBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.85, depthWrite: false }))
+trajLine.frustumCulled = false
+trajLine.visible = false
+scene.add(trajLine)
+const trajMark = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.65, 24), new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }))
+trajMark.rotation.x = -Math.PI / 2
+trajMark.visible = false
+scene.add(trajMark)
+function hideTrajectory() { trajLine.visible = false; trajMark.visible = false }
+function updateTrajectory() {
+  if (!gAiming || state !== 'playing' || P.grenades <= 0) { hideTrajectory(); return }
+  const d = throwVector(new THREE.Vector3())
+  const rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw)
+  const g = { x: P.x + d.x * 0.6 + rx * 0.2, y: P.y + eyeH() - 0.12 + d.y * 0.6, z: P.z + d.z * 0.6 + rz * 0.2, vx: d.x * 17 + P.vx * 0.6, vy: d.y * 17 + 1.2, vz: d.z * 17 + P.vz * 0.6 }
+  const a = trajGeo.attributes.position
+  let n = 0
+  let landed = false
+  for (let i = 0; i < 40; i++) {
+    a.setXYZ(i, g.x, g.y, g.z)
+    n = i
+    if (landed) continue
+    if (stepGrenade(g, 1 / 24) > 2) landed = true
+  }
+  a.needsUpdate = true
+  trajGeo.setDrawRange(0, n + 1)
+  trajLine.visible = true
+  trajMark.position.set(g.x, 0.04, g.z)
+  trajMark.visible = true
+}
+function explodeGrenade(g) {
+  scene.remove(g.mesh)
+  const cx = g.x, cy = Math.max(0.3, g.y), cz = g.z
+  const eye = { x: P.x, y: P.y + eyeH() - 0.2, z: P.z }
+  const pd = Math.hypot(eye.x - cx, eye.y - cy, eye.z - cz)
+  sfx.boom(clamp(1.15 - pd / 55, 0.35, 1))
+  // 불꽃 · 연기 · 파편
+  for (let i = 0; i < 9; i++) fx.puffAt(cx + (Math.random() - 0.5) * 1.4, cy + Math.random() * 0.8, cz + (Math.random() - 0.5) * 1.4, 'fire')
+  for (let i = 0; i < 12; i++) fx.puffAt(cx + (Math.random() - 0.5) * 2, cy + Math.random() * 1.2, cz + (Math.random() - 0.5) * 2, 'smoke')
+  for (let i = 0; i < 38; i++) {
+    const a = Math.random() * Math.PI * 2
+    const sp = 5 + Math.random() * 11
+    fx.chip(cx, cy, cz, Math.cos(a) * sp, 3 + Math.random() * 9, Math.sin(a) * sp, i % 3 === 0 ? 0xffa030 : i % 3 === 1 ? 0x4a4a4f : 0x8a7a5a, 0.09, 0.09, 0.09, 0.9 + Math.random() * 0.5)
+  }
+  // 충격파 구
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffd07a, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }))
+  flash.position.set(cx, cy, cz)
+  scene.add(flash)
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), new THREE.MeshBasicMaterial({ color: 0xffe9b0, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }))
+  ring.rotation.x = -Math.PI / 2
+  ring.position.set(cx, 0.06, cz)
+  scene.add(ring)
+  blasts.push({ flash, ring, life: 0.5, max: 0.5 })
+  blastLight.position.set(cx, cy + 0.5, cz)
+  blastLight.intensity = 16
+  blastLightT = 0.35
+  // 적 피해: 거리에 따라 줄어들고, 엄폐물이 막으면 크게 줄어든다
+  const k0 = kills
+  for (const e of enemies) {
+    if (e.dead) continue
+    const ey = 1.0 * e.def.scale
+    const dx = e.x - cx, dy = ey - cy, dz = e.z - cz
+    const d = Math.hypot(dx, dy, dz)
+    if (d > GREN_R) continue
+    const blocked = d > 0.6 && rayWorld(colliders, cx, cy, cz, dx / d, dy / d, dz / d, d) < d - 0.5
+    const dmg = (25 + 175 * Math.pow(1 - d / GREN_R, 1.3)) * (blocked ? 0.35 : 1)
+    hurtEnemy(e, dmg, false, { x: e.x, y: ey, z: e.z })
+    // 폭풍에 밀려난다
+    if (!e.dead) { e.x += (dx / (d || 1)) * 0.9; e.z += (dz / (d || 1)) * 0.9 }
+  }
+  const n = kills - k0
+  if (n >= 2) { const bonus = n * 50; score += bonus; toastMsg(`수류탄 ${n}킬!`, `연속 처치 보너스 +${bonus}`, 1.6) }
+  else if (n === 1) toastSmall('수류탄 처치!')
+  // 내 피해: 가까울수록 크다 (자폭 주의)
+  if (pd < 6.5 && state === 'playing') {
+    const blocked = rayWorld(colliders, cx, cy, cz, (eye.x - cx) / pd, (eye.y - cy) / pd, (eye.z - cz) / pd, pd) < pd - 0.5
+    const dmg = (12 + 78 * Math.pow(1 - pd / 6.5, 1.2)) * (blocked ? 0.35 : 1)
+    if (dmg > 1) { damagePlayer(dmg, cx, cz); toastSmall('수류탄 피해!') }
+  }
+  P.shake = Math.max(P.shake, clamp(1.1 - pd / 22, 0, 1))
+}
+function updateGrenades(dt) {
+  P.throwCd = Math.max(0, P.throwCd - dt)
+  P.throwAnim = Math.max(0, P.throwAnim - dt)
+  for (const g of grenades) {
+    const sub = 3
+    for (let i = 0; i < sub; i++) {
+      const imp = stepGrenade(g, dt / sub)
+      if (imp > 2 && g.bounceCd <= 0) { sfx.bounceG(clamp(imp / 12, 0.3, 1) * clamp(1.1 - Math.hypot(g.x - P.x, g.z - P.z) / 45, 0.2, 1)); g.bounceCd = 0.12 }
+    }
+    g.bounceCd -= dt
+    g.fuse -= dt
+    g.spin += dt * (Math.hypot(g.vx, g.vz) + 2)
+    g.mesh.position.set(g.x, g.y, g.z)
+    g.mesh.rotation.set(g.spin, g.spin * 0.7, 0)
+    // 터지기 직전엔 삑삑 소리
+    g.beepT -= dt
+    if (g.fuse < 0.9 && g.beepT <= 0) { g.beepT = 0.18; sfx.beep() }
+    if (g.fuse <= 0) g.dead = true
+  }
+  for (const g of grenades) if (g.dead) explodeGrenade(g)
+  for (let i = grenades.length - 1; i >= 0; i--) if (grenades[i].dead) grenades.splice(i, 1)
+}
+function updateBlasts(dt) {
+  for (let i = blasts.length - 1; i >= 0; i--) {
+    const b = blasts[i]
+    b.life -= dt
+    const k = 1 - Math.max(0, b.life) / b.max
+    b.flash.scale.setScalar(0.6 + k * 4.2)
+    b.flash.material.opacity = 0.9 * (1 - k)
+    b.ring.scale.setScalar(1 + k * 8)
+    b.ring.material.opacity = 0.8 * (1 - k)
+    if (b.life <= 0) { scene.remove(b.flash); scene.remove(b.ring); b.flash.geometry.dispose(); b.ring.geometry.dispose(); blasts.splice(i, 1) }
+  }
+  if (blastLightT > 0) { blastLightT -= dt; blastLight.intensity = Math.max(0, (blastLightT / 0.35) * 16) }
+  P.shake = Math.max(0, P.shake - dt * 1.6)
+}
+function clearGrenades() {
+  for (const g of grenades) scene.remove(g.mesh)
+  grenades.length = 0
+  for (const b of blasts) { scene.remove(b.flash); scene.remove(b.ring) }
+  blasts.length = 0
+  blastLight.intensity = 0
+  hideTrajectory()
+  gAiming = false
+}
+
 // ---------- 픽업 ----------
 function dropPickup(x, z) {
-  const type = Math.random() < 0.55 ? 'health' : 'ammo'
+  const r0 = Math.random()
+  const type = r0 < 0.42 ? 'health' : r0 < 0.82 ? 'ammo' : 'gren'
   const g = new THREE.Group()
   const mk = (w, h, d, c, px = 0, py = 0, pz = 0, em = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: em })); m.position.set(px, py, pz); g.add(m) }
-  if (type === 'health') { mk(0.5, 0.5, 0.5, 0xf2f2f2, 0, 0, 0, 0.15); mk(0.34, 0.1, 0.52, 0xe03a3a, 0, 0, 0, 0.6); mk(0.1, 0.34, 0.52, 0xe03a3a, 0, 0, 0, 0.6) } else { mk(0.5, 0.34, 0.34, 0x6a5a2a, 0, 0, 0, 0.1); mk(0.1, 0.36, 0.36, 0xffd23f, -0.12, 0, 0, 0.7); mk(0.1, 0.36, 0.36, 0xffd23f, 0.12, 0, 0, 0.7) }
+  if (type === 'gren') { mk(0.3, 0.3, 0.3, 0x4d5f33, 0, 0, 0, 0.25); mk(0.12, 0.1, 0.12, 0x9aa09a, 0, 0.19, 0, 0.3); mk(0.34, 0.06, 0.34, 0xff8a2a, 0, 0, 0, 0.9) } else if (type === 'health') { mk(0.5, 0.5, 0.5, 0xf2f2f2, 0, 0, 0, 0.15); mk(0.34, 0.1, 0.52, 0xe03a3a, 0, 0, 0, 0.6); mk(0.1, 0.34, 0.52, 0xe03a3a, 0, 0, 0, 0.6) } else { mk(0.5, 0.34, 0.34, 0x6a5a2a, 0, 0, 0, 0.1); mk(0.1, 0.36, 0.36, 0xffd23f, -0.12, 0, 0, 0.7); mk(0.1, 0.36, 0.36, 0xffd23f, 0.12, 0, 0, 0.7) }
   g.position.set(x, 0.6, z)
   scene.add(g)
   pickups.push({ type, g, life: 25, x, z, ph: Math.random() * 6 })
@@ -323,7 +535,11 @@ function updatePickups(dt) {
     p.g.rotation.y += dt * 1.8
     p.g.position.y = 0.6 + Math.sin(p.ph) * 0.12
     if (Math.hypot(p.x - P.x, p.z - P.z) < 1.5 && Math.abs(P.y - 0) < 3) {
-      if (p.type === 'health') {
+      if (p.type === 'gren') {
+        if (P.grenades >= GREN_MAX) continue
+        P.grenades++
+        toastSmall('수류탄 +1')
+      } else if (p.type === 'health') {
         if (P.health >= P.maxHealth) continue
         P.health = Math.min(P.maxHealth, P.health + 30)
         toastSmall('체력 +30')
@@ -418,7 +634,8 @@ function updateWaves(dt) {
       score += bonus
       P.health = Math.min(P.maxHealth, P.health + 25)
       WEAPONS.forEach((w, i) => { P.ammo[i].reserve = Math.min(w.reserveMax, P.ammo[i].reserve + Math.ceil(w.reserveMax * 0.3)) })
-      toastMsg(`웨이브 ${wave} 클리어!`, `보너스 +${bonus} · 체력/탄약 보급`, 3)
+      P.grenades = Math.min(GREN_MAX, P.grenades + 1)
+      toastMsg(`웨이브 ${wave} 클리어!`, `보너스 +${bonus} · 체력/탄약/수류탄 보급`, 3)
       breakT = 6
     } else {
       breakT -= dt
@@ -469,8 +686,9 @@ function startGame() {
   for (const p of pickups) scene.remove(p.g)
   enemies.length = 0
   pickups = []
+  clearGrenades()
   enemyEnv.others = enemies
-  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0 })
+  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, shake: 0 })
   P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
   score = 0
@@ -509,6 +727,8 @@ function updateHUD(dt) {
   $('weapon').textContent = (P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name) + (P.crouch > 0.5 ? '  · 숙임' : '')
   $('mag').textContent = a.mag
   $('res').textContent = a.reserve
+  $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]`
+  $('gren').style.opacity = P.grenades > 0 ? '0.95' : '0.4'
   // 조준선: 퍼짐에 따라 벌어진다
   const gap = 5 + (w.spread + P.bloom + (Math.hypot(P.vx, P.vz) > 1 ? 0.008 : 0)) * 900
   const c = $('cross').children
@@ -555,7 +775,7 @@ function updateHUD(dt) {
     const px = (dx * c - dz * s) * (60 / 45)
     const py = (dx * s + dz * c) * (60 / 45)
     if (Math.hypot(px, py) > 60) continue
-    rg.fillStyle = p.type === 'health' ? '#4be38d' : '#ffd23f'
+    rg.fillStyle = p.type === 'health' ? '#4be38d' : p.type === 'gren' ? '#ff8a2a' : '#ffd23f'
     rg.fillRect(px - 2, py - 2, 4, 4)
   }
   rg.fillStyle = '#7ee8ff'
@@ -644,6 +864,8 @@ function update(dt) {
   enemies = enemies.filter((e) => { if (e.dead && e.deadT > 5) { scene.remove(e.group); return false } return true })
   enemyEnv.others = enemies
   updatePickups(dt)
+  updateGrenades(dt)
+  updateTrajectory()
   updateWaves(dt)
 }
 
@@ -657,6 +879,13 @@ function updateCameraAndViewmodel(dt) {
   } else camera.rotation.z = 0
   camera.rotation.y = P.yaw
   camera.rotation.x = P.pitch
+  if (P.shake > 0) {
+    const s = P.shake * P.shake * 0.12
+    camera.position.x += (Math.random() - 0.5) * s
+    camera.position.y += (Math.random() - 0.5) * s
+    camera.rotation.x += (Math.random() - 0.5) * s * 0.6
+    camera.rotation.z += (Math.random() - 0.5) * s * 0.8
+  }
   // 무기: 반동 · 흔들림 · 교체 모션 + 무기별 부품 애니메이션(슬라이드/펌프/탄창/총열)
   const w = WEAPONS[P.weapon]
   let dip = 0
@@ -671,6 +900,8 @@ function updateCameraAndViewmodel(dt) {
     const at = vmNow.localToWorld(new THREE.Vector3(0, -0.12, 0))
     fx.chip(at.x, at.y, at.z, (Math.random() - 0.5) * 0.8, -0.5, (Math.random() - 0.5) * 0.8, 0x15171b, 0.045, 0.12, 0.06, 1.8)
   }
+  // 수류탄 던지는 동작: 무기를 아래로 내렸다가 올린다
+  if (P.throwAnim > 0) dip += Math.sin((1 - P.throwAnim / 0.4) * Math.PI) * 0.34
   vmHolder.position.set(0.22 + bobX * 0.4, -0.21 + bobY * 0.6 - dip, -0.36 + P.kick * 0.035)
   vmHolder.rotation.set(P.kick * 0.03, 0, 0)
   const targetFov = 78 + (Math.hypot(P.vx, P.vz) > 8 ? 4 : 0)
@@ -687,7 +918,7 @@ function frame(now) {
   else if (state === 'dead') { for (const e of enemies) if (e.dead) updateEnemy(e, dt, enemyEnv) }
   // 트레이서 · 효과
   for (const tr of tracers) { if (tr.life > 0) { tr.life -= dt; tr.line.material.opacity = Math.max(0, tr.life / tr.max); if (tr.life <= 0) tr.line.visible = false } }
-  if (state !== 'paused') fx.update(dt)
+  if (state !== 'paused') { fx.update(dt); updateBlasts(dt) }
   updateCameraAndViewmodel(dt)
   renderer.render(scene, camera)
   if (started) updateHUD(state === 'paused' ? 0 : dt)
@@ -697,4 +928,4 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-window.__fps = { P, rayWorld, colliders, enemyEnv, get state() { return state }, get enemies() { return enemies }, get wave() { return wave }, get score() { return score }, get kills() { return kills }, startGame, spawnEnemy, fire, scene, camera, keys, clearQueue: () => { queue.length = 0 }, setMouse: (v) => { mouseDown = v } }
+window.__fps = { P, rayWorld, colliders, enemyEnv, get state() { return state }, get enemies() { return enemies }, get wave() { return wave }, get score() { return score }, get kills() { return kills }, startGame, spawnEnemy, fire, throwGrenade, grenades, scene, camera, keys, clearQueue: () => { queue.length = 0 }, setMouse: (v) => { mouseDown = v } }

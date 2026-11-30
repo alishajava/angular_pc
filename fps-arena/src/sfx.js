@@ -140,6 +140,20 @@ export const sfx = {
     metal(0.34, 960, 0.28)
     metal(0.35, 1700, 0.12)
   },
+  // 수류탄: 안전핀 → 투척 바람소리 → 바닥 튕김 → 폭발
+  pin: () => { snap(0.0, 0.16); metal(0.05, 2100, 0.14); scrape(0.02, 0.08, 0.08, true) },
+  throwG: () => { noise(0.22, { f0: 500, f1: 2600, vol: 0.16, type: 'bandpass', q: 1.2 }); thunk(0, 0.12, 170) },
+  bounceG: (v = 1) => { metal(0, 1250, 0.2 * v); thunk(0, 0.16 * v, 210) },
+  beep: () => tone(2600, 0.04, { vol: 0.07, type: 'square' }),
+  boom: (near = 1) => {
+    noise(1.0, { f0: 2200, f1: 60, vol: 0.95 * near, type: 'lowpass' })
+    noise(0.28, { f0: 6000, f1: 900, vol: 0.6 * near, type: 'highpass' }) // 파열음
+    tone(78, 0.7, { vol: 0.7 * near, type: 'sine', slide: -52 }) // 묵직한 저음
+    tone(150, 0.35, { vol: 0.4 * near, type: 'sawtooth', slide: -100 })
+    noise(0.7, { f0: 1400, f1: 120, vol: 0.28 * near, type: 'bandpass', q: 0.7, delay: 0.12 }) // 잔향
+    for (let i = 0; i < 5; i++) thunk(0.18 + i * 0.07 + Math.random() * 0.05, 0.1 * near, 130 + Math.random() * 120) // 파편 떨어지는 소리
+    tone(3200, 1.1, { vol: 0.05 * near, type: 'sine', slide: -300, delay: 0.05 }) // 귀 울림
+  },
   enemyShot: (near = 1) => { noise(0.14, { f0: 2400, f1: 300, vol: 0.2 * near, type: 'bandpass', q: 0.8 }); tone(200, 0.1, { vol: 0.1 * near, type: 'square', slide: -100 }) },
   hit: (head) => (head ? (tone(1500, 0.08, { vol: 0.2, type: 'triangle' }), tone(2200, 0.1, { vol: 0.16, type: 'triangle', delay: 0.04 })) : tone(900, 0.05, { vol: 0.15, type: 'triangle' })),
   kill: () => tone(500, 0.18, { vol: 0.18, type: 'triangle', slide: 400 }),
