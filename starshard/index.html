@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>별조각 서바이버</title>
+    <style>
+      :root { --bg: #090b16; --panel: #121830; --line: #2a3566; --gold: #ffd86a; --ink: #f2f5ff; --sub: #9aa8d0; --red: #ff6a7a; }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); color: var(--ink); font-family: 'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif; overflow: hidden; user-select: none; touch-action: none; }
+      canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      button { font: inherit; cursor: pointer; color: var(--ink); background: #1f2a55; border: 1px solid var(--line); border-radius: 10px; padding: 9px 16px; }
+      button:hover:not(:disabled) { background: #2a3870; }
+      button:disabled { opacity: 0.4; cursor: not-allowed; }
+      button.pri { background: linear-gradient(#ffe58a, #e8b83a); color: #2a1c06; font-weight: 800; border: 0; }
+      button.pri:hover { filter: brightness(1.08); background: linear-gradient(#ffe58a, #e8b83a); }
+      .ov { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(5,7,16,0.86); z-index: 10; padding: 12px; overflow: auto; }
+      .ov.on { display: flex; }
+      .box { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; max-width: 980px; width: 100%; max-height: 100%; overflow: auto; }
+      h1 { margin: 0 0 4px; font-size: 2.1rem; letter-spacing: 0.04em; }
+      h1 em { color: var(--gold); font-style: normal; }
+      h2 { margin: 12px 0 6px; font-size: 1.05rem; }
+      .lead { color: var(--sub); margin: 0 0 12px; }
+      .gold { color: var(--gold); font-weight: 800; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 9px; margin: 8px 0 12px; }
+      .card { background: #0e1429; border: 2px solid var(--line); border-radius: 12px; padding: 11px; cursor: pointer; position: relative; }
+      .card:hover { border-color: #5a70c0; }
+      .card.sel { border-color: var(--gold); background: #1a2144; }
+      .card.lock { opacity: 0.55; }
+      .card .em { font-size: 2rem; }
+      .card b { font-size: 1.05rem; } .card small { color: var(--sub); display: block; }
+      .card p { margin: 5px 0 0; font-size: 0.8rem; color: #c5cff0; line-height: 1.4; }
+      .card .lv { position: absolute; right: 8px; top: 8px; font-size: 0.75rem; color: var(--sub); }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+      .help { color: var(--sub); font-size: 0.82rem; line-height: 1.7; margin-top: 12px; }
+      .help b { color: var(--gold); }
+      .choice { display: flex; gap: 14px; align-items: center; background: #0e1429; border: 2px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 8px 0; cursor: pointer; text-align: left; width: 100%; }
+      .choice:hover { border-color: var(--gold); background: #1a2144; }
+      .choice .ic { font-size: 2.3rem; width: 52px; text-align: center; }
+      .choice .nm { font-size: 1.1rem; font-weight: 800; }
+      .choice .tag { font-size: 0.72rem; background: var(--gold); color: #2a1c06; border-radius: 6px; padding: 1px 7px; margin-left: 8px; font-weight: 800; vertical-align: middle; }
+      .choice .tag.ev { background: #ff7ad8; color: #2a0626; }
+      .choice .ds { color: var(--sub); font-size: 0.86rem; margin-top: 2px; }
+      .choice .key { margin-left: auto; color: var(--sub); font-size: 0.8rem; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; }
+      .grid2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+      .meta { background: #0e1429; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; display: flex; gap: 9px; align-items: center; }
+      .meta .ic { font-size: 1.6rem; }
+      .meta small { color: var(--sub); display: block; font-size: 0.74rem; }
+      .meta .pips { color: var(--gold); letter-spacing: 1px; font-size: 0.8rem; }
+      .meta button { margin-left: auto; padding: 6px 10px; font-size: 0.85rem; white-space: nowrap; }
+      table.st { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 0.92rem; }
+      table.st td { padding: 5px 8px; border-bottom: 1px solid #25305a; } table.st td:last-child { text-align: right; color: var(--gold); font-weight: 700; }
+      .ach { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+      .ach span { background: #0e1429; border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; font-size: 0.8rem; color: var(--sub); }
+      .ach span.on { border-color: var(--gold); color: var(--gold); }
+      #toast { position: fixed; left: 50%; top: 12%; transform: translateX(-50%); font-size: 1.6rem; font-weight: 800; color: var(--gold); text-shadow: 0 2px 10px #000; pointer-events: none; opacity: 0; transition: opacity 0.25s; z-index: 5; text-align: center; white-space: nowrap; }
+      #toast.on { opacity: 1; }
+      #joy { position: fixed; width: 130px; height: 130px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); display: none; z-index: 4; pointer-events: none; }
+      #joy i { position: absolute; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,0.3); left: 38px; top: 38px; }
+      #btnPause { position: fixed; right: 10px; top: 10px; z-index: 6; padding: 6px 11px; display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="toast"></div>
+    <div id="joy"><i></i></div>
+    <button id="btnPause">⏸</button>
+
+    <div class="ov on" id="menu">
+      <div class="box">
+        <h1>별조각 <em>서바이버</em></h1>
+        <p class="lead">밤이 내리면 괴물이 몰려옵니다. 움직이기만 하세요 — 공격은 자동! 별조각을 모아 강해지고, 12분을 버텨 일식의 왕을 쓰러뜨리세요.</p>
+        <div class="row" style="justify-content:space-between"><b>캐릭터</b><span>보유 별가루 <span class="gold" id="mGold">0</span> ✨</span></div>
+        <div class="cards" id="chars"></div>
+        <div class="row">
+          <button class="pri" id="btnStart" style="font-size:1.2rem;padding:12px 44px">출격!</button>
+          <button id="btnShop">🛠 영구 강화</button>
+          <button id="btnAch">🏆 업적</button>
+          <button id="btnMute">🔊 소리</button>
+          <label style="color:var(--sub);font-size:0.85rem"><input type="checkbox" id="chkEndless" /> 무한 모드 (최종 보스 후에도 계속)</label>
+        </div>
+        <div class="help"><b>이동</b> 방향키 / WASD / 화면 드래그(가상 조이스틱) · <b>1 2 3</b> 레벨업 선택 · <b>R</b> 다시 뽑기 · <b>Esc</b> 일시정지 · <b>M</b> 소리<br />한 판의 기록·골드는 자동 저장됩니다. 죽어도 모은 별가루로 영구 강화를 사서 더 멀리 가세요.</div>
+        <div class="help" id="best"></div>
+      </div>
+    </div>
+
+    <div class="ov" id="shop">
+      <div class="box">
+        <div class="row" style="justify-content:space-between"><h1 style="font-size:1.5rem;margin:0">🛠 영구 강화</h1><span>보유 별가루 <span class="gold" id="sGold"></span> ✨</span><button id="shopClose">닫기</button></div>
+        <p class="lead" style="margin-top:6px">구매한 강화는 모든 캐릭터에 영구 적용돼요.</p>
+        <div class="grid2" id="metaGrid"></div>
+      </div>
+    </div>
+
+    <div class="ov" id="ach">
+      <div class="box" style="max-width:560px">
+        <div class="row" style="justify-content:space-between"><h1 style="font-size:1.5rem;margin:0">🏆 업적</h1><button id="achClose">닫기</button></div>
+        <div class="ach" id="achList"></div>
+        <h2>누적 기록</h2>
+        <table class="st" id="lifeStats"></table>
+      </div>
+    </div>
+
+    <div class="ov" id="lv">
+      <div class="box" style="max-width:560px">
+        <h1 style="font-size:1.5rem" id="lvTitle">레벨 업!</h1>
+        <div id="lvChoices"></div>
+        <div class="row"><button id="btnReroll">🎲 다시 뽑기 (<span id="rrN">0</span>) [R]</button><span style="color:var(--sub);font-size:0.8rem" id="skipHint"></span></div>
+      </div>
+    </div>
+
+    <div class="ov" id="pause"><div class="box" style="max-width:400px;text-align:center"><h1 style="font-size:1.6rem">일시정지</h1><p class="lead" id="pauseInfo"></p><button class="pri" id="btnResume">계속하기</button> <button id="btnQuit">포기하고 나가기</button></div></div>
+
+    <div class="ov" id="end">
+      <div class="box" style="max-width:520px">
+        <h1 id="endTitle"></h1>
+        <p class="lead" id="endSub"></p>
+        <table class="st" id="endStats"></table>
+        <div class="ach" id="endAch"></div>
+        <div class="row"><button class="pri" id="btnAgain" style="font-size:1.1rem;padding:11px 32px">다시 출격</button><button id="btnToMenu">메뉴 · 강화</button></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
