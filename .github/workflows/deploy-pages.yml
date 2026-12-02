@@ -137,6 +137,13 @@ jobs:
       - run: npm run build -- --base=/angular_pc/starshard/
         working-directory: starshard
       - run: mkdir -p dist/starshard && cp -r starshard/dist/. dist/starshard/
+      - run: npm ci
+        working-directory: engine2d
+      - run: npm test
+        working-directory: engine2d
+      - run: npm run build -- --base=/angular_pc/engine/
+        working-directory: engine2d
+      - run: mkdir -p dist/engine && cp -r engine2d/dist/. dist/engine/
       - run: mkdir -p dist/todo && cp app-todo/index.html dist/todo/
       - run: mkdir -p dist/budget && cp app-budget/index.html dist/budget/
       - run: mkdir -p dist/timer && cp app-timer/index.html dist/timer/
