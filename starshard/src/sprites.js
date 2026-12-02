@@ -143,6 +143,8 @@ export function drawEnemy(ctx, game, e, t) {
       ctx.beginPath(); ctx.moveTo(-r, -r * 0.1); ctx.quadraticCurveTo(-r * 1.6, -r * 0.7 + run * 0.4, -r * 1.7, -r * 0.2); ctx.lineTo(-r * 0.9, r * 0.1); ctx.fill()
       ctx.strokeStyle = col; ctx.lineWidth = 3.5
       ctx.beginPath(); ctx.moveTo(r * 0.6, r * 0.3); ctx.lineTo(r * 0.8 + run, r * 0.95); ctx.moveTo(-r * 0.6, r * 0.3); ctx.lineTo(-r * 0.8 - run, r * 0.95); ctx.moveTo(r * 0.2, r * 0.4); ctx.lineTo(r * 0.1 - run, r * 0.95); ctx.moveTo(-r * 0.2, r * 0.4); ctx.lineTo(-r * 0.1 + run, r * 0.95); ctx.stroke()
+      ctx.fillStyle = flash ? '#fff' : '#e8e8f0'
+      for (let i = 0; i < 5; i++) { const sx = -r * 0.8 + i * r * 0.4; ctx.beginPath(); ctx.moveTo(sx - 4, -r * 0.5); ctx.lineTo(sx, -r * 1.0 - (i % 2) * 3); ctx.lineTo(sx + 4, -r * 0.5); ctx.fill() }
       ctx.fillStyle = '#ffeb66'; ctx.beginPath(); ctx.arc(r * 1.0, -r * 0.2, 2.2, 0, 6.283); ctx.fill()
       ctx.restore()
       if (e.dashT > 0) { ctx.strokeStyle = 'rgba(255,120,120,0.6)'; ctx.lineWidth = 2; for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(-e.dvx * r * 1.8, i * 6); ctx.lineTo(-e.dvx * r * 4.2, i * 6); ctx.stroke() } }

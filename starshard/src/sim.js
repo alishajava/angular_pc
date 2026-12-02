@@ -292,7 +292,7 @@ export class Game {
     const d = ENEMIES[id]
     const t = this.time
     const hpMul = 1 + (t / 60) * 0.15 + Math.pow(t / 60, 2) * 0.006
-    const e = { id: this.nextId++, type: id, x, y, r: d.r, speed: d.speed * (1 + Math.min(0.35, t / 1800)), hp: d.hp * hpMul, maxHp: d.hp * hpMul, dmg: d.dmg * (1 + (t / 60) * 0.05), xp: d.xp, color: d.color, shape: d.shape, dead: false, flash: 0, kx: 0, ky: 0, slow: 0, slowT: 0, behavior: d.behavior, split: d.behavior === 'split', charge: rnd(2, 4), dashT: 0, shootT: rnd(1, 2.5), elite: false, boss: false, ph: Math.random() * 6, fly: FLY.has(id), lane: FLY.has(id) ? 0 : rnd(0, 14) }
+    const e = { id: this.nextId++, type: id, x, y, r: d.r, speed: d.speed * (1 + Math.min(0.35, t / 1800)), hp: d.hp * hpMul, maxHp: d.hp * hpMul, dmg: d.dmg * (1 + (t / 60) * 0.05), xp: d.xp, color: d.color, shape: d.shape, dead: false, flash: 0, kx: 0, ky: 0, slow: 0, slowT: 0, behavior: d.behavior, split: d.behavior === 'split', charge: rnd(2, 4), dashT: 0, shootT: rnd(1, 2.5), elite: false, boss: false, ph: Math.random() * 6, fly: FLY.has(id), stomp: d.stomp !== false, stompT: 0, lane: FLY.has(id) ? 0 : rnd(0, 14) }
     if (!e.fly) e.y = -e.r + e.lane
     this.enemies.push(e)
     return e
@@ -308,7 +308,7 @@ export class Game {
     const side = Math.random() < 0.5 ? -1 : 1
     const fly = def.id !== 'lord'
     const e = this.spawnEnemy('slime', this.p.x + side * (this.halfW + 140), fly ? -190 : 0)
-    Object.assign(e, { type: def.id, name: def.name, boss: true, fly, lane: 0, r: def.r, speed: def.speed, hp: def.hp * (1 + this.time / 3000), maxHp: def.hp * (1 + this.time / 3000), dmg: def.dmg, color: def.color, shape: def.shape, gold: def.gold, final: !!def.final, split: false, behavior: 'boss', t1: 2, t2: 5, t3: 4, charging: 0, telegraph: 0, xp: 0 })
+    Object.assign(e, { type: def.id, name: def.name, boss: true, fly, lane: 0, r: def.r, speed: def.speed, hp: def.hp * (1 + this.time / 3000), maxHp: def.hp * (1 + this.time / 3000), dmg: def.dmg, color: def.color, shape: def.shape, gold: def.gold, final: !!def.final, stomp: false, split: false, behavior: 'boss', t1: 2, t2: 5, t3: 4, charging: 0, telegraph: 0, xp: 0 })
     if (!fly) e.y = -e.r
     this.boss = e
     this.announce = { text: `⚠ ${def.name} 출현!`, t: 3 }
@@ -498,6 +498,7 @@ export class Game {
     for (const e of this.enemies) {
       if (e.dead) continue
       e.flash = Math.max(0, e.flash - dt)
+      e.stompT = Math.max(0, e.stompT - dt)
       if (e.slowT > 0) { e.slowT -= dt; if (e.slowT <= 0) e.slow = 0 }
       if (e.behavior === 'boss') { this.bossAI(e, dt); continue }
       const dxp = p.x - e.x
@@ -538,7 +539,23 @@ export class Game {
     }
   }
   touch(e, p) {
-    if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r - 2) this.hurtPlayer(e.dmg)
+    if (Math.hypot(e.x - p.x, e.y - p.y) >= e.r + p.r - 2) return
+    // 위에서 떨어지며 밟으면 적에게 피해를 주고 튕겨 오른다 (가시·불꽃·보스는 제외: stomp=false)
+    if (e.stomp && p.vy > 40 && p.y + p.r < e.y + e.r * 0.15) {
+      if (e.stompT > 0) return
+      e.stompT = 0.3
+      const dmg = (24 + this.time / 10) * this.might
+      p.vy = -430
+      p.jumps = Math.max(p.jumps, 1)
+      p.onGround = false
+      p.invuln = Math.max(p.invuln, 0.3)
+      this.hurtEnemy(e, dmg, { noCrit: true })
+      this.fx.push({ k: 'ring', x: e.x, y: e.y - e.r, r: 34, life: 0.25, max: 0.25, color: '#fff' })
+      this.burst(e.x, e.y - e.r, '#ffffff', 6, 140)
+      this.emit('stomp')
+      return
+    }
+    this.hurtPlayer(e.dmg)
   }
   bossAI(e, dt) {
     const p = this.p
