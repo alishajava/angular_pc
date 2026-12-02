@@ -276,3 +276,54 @@ export function animateViewModel(vm, id, st) {
     }
   }
 }
+
+// ---- 근접용 칼: 오른손에 쥔 전투용 칼. animateKnife(k) 로 휘두르는 모션 (k: 0~1 진행률, -1 이면 대기 자세)
+export function makeKnife() {
+  const g = new THREE.Group()
+  const box = (parent, w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof m === 'number' ? mat(m) : m); o.position.set(x, y, z); parent.add(o); return o }
+  const arm = new THREE.Group() // 어깨 쪽 축: 이걸 돌려 휘두른다
+  g.add(arm)
+  const hand = new THREE.Group()
+  arm.add(hand)
+  box(hand, 0.08, 0.055, 0.09, GLOVE, 0, 0, 0) // 손바닥(칼자루를 쥔 주먹)
+  for (let i = 0; i < 4; i++) box(hand, 0.016, 0.024, 0.07, 0x23262d, -0.028 + i * 0.019, -0.03, -0.01)
+  box(hand, 0.09, 0.075, 0.04, 0x1a1c22, 0, -0.01, 0.075) // 장갑 소맷부리
+  const sleeve = box(hand, 0.075, 0.075, 0.42, SLEEVE, 0, -0.05, 0.31)
+  sleeve.rotation.x = -0.2
+  const blade = new THREE.Group()
+  hand.add(blade)
+  box(blade, 0.03, 0.012, 0.03, mat(0x3a2a18), 0, 0, -0.01) // 자루 끝
+  const handle = box(blade, 0.034, 0.04, 0.13, mat(0x24272d), 0, 0.0, -0.065) // 자루
+  void handle
+  box(blade, 0.07, 0.016, 0.02, metalMat(0x8a919e, 110), 0, 0, -0.135) // 가드
+  const edge = box(blade, 0.014, 0.05, 0.27, metalMat(0xdfe5ee, 160), 0, 0.0, -0.285) // 칼날
+  box(blade, 0.012, 0.014, 0.06, metalMat(0xdfe5ee, 160), 0, 0.016, -0.43).rotation.x = 0.55 // 칼끝
+  box(blade, 0.016, 0.012, 0.25, metalMat(0x6a7280, 90), 0, -0.024, -0.285) // 칼등 쪽 어두운 면
+  void edge
+  hand.position.set(0.02, -0.06, -0.12)
+  g.userData = { arm, hand, blade }
+  return g
+}
+const lerpv = (a, b, t) => a + (b - a) * t
+export function animateKnife(g, k, bob = 0) {
+  const { hand } = g.userData
+  // 대기 자세: 칼날을 위로 세워 든다
+  const idle = { px: 0.02, py: -0.06 + bob * 0.2, pz: -0.12, rx: 0.9, ry: 0.15, rz: -0.1 }
+  if (k < 0) { hand.position.set(idle.px, idle.py, idle.pz); hand.rotation.set(idle.rx, idle.ry, idle.rz); return }
+  // 휘두르기: 0~0.25 뒤로 젖힘(오른쪽 위) → 0.25~0.6 빠르게 대각선으로 베기(왼쪽 아래) → 0.6~1 복귀
+  const windup = sm(0, 0.25, k)
+  const slash = sm(0.25, 0.6, k)
+  const back = sm(0.6, 1, k)
+  const w = windup * (1 - slash)
+  const s = slash * (1 - back)
+  hand.position.set(
+    lerpv(idle.px, 0.14, w) + (-0.3 * s) * 1,
+    lerpv(idle.py, 0.05, w) - 0.12 * s,
+    lerpv(idle.pz, -0.0, w) - 0.18 * s,
+  )
+  hand.rotation.set(
+    lerpv(idle.rx, 1.2, w) - 1.3 * s,
+    lerpv(idle.ry, -0.2, w) + 0.9 * s,
+    lerpv(idle.rz, -0.9, w) + 1.5 * s,
+  )
+}

@@ -1,7 +1,7 @@
 // FPS 아레나 — 웨이브 서바이벌 (three.js, 1인칭)
 import * as THREE from 'three'
 import { buildArena, HALF, resolveXZ, groundAt, rayWorld } from './world.js'
-import { WEAPONS, makeViewModel, animateViewModel } from './weapons.js'
+import { WEAPONS, makeViewModel, animateViewModel, makeKnife, animateKnife } from './weapons.js'
 import { ETYPES, makeEnemy, setEnemyPos, rayEnemy, updateEnemy } from './enemies.js'
 import { createFx } from './fx.js'
 import { unlockAudio, sfx, toggleMute, isMuted } from './sfx.js'
@@ -77,7 +77,7 @@ $('best').textContent = best.score ? `최고 기록: ${best.score}점 (웨이브
 const P = {
   x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true,
   health: 100, maxHealth: 100, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
-  grenades: 2, throwCd: 0, throwAnim: 0, shake: 0, ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
+  grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0, ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
 }
 const RADIUS = 0.38
 const EYE = 1.65
@@ -91,6 +91,9 @@ vmHolder.scale.setScalar(0.8)
 camera.add(vmHolder)
 const vms = WEAPONS.map((w) => { const g = makeViewModel(w.id); g.visible = false; vmHolder.add(g); return g })
 vms[P.weapon].visible = true
+const knifeVM = makeKnife()
+knifeVM.visible = false
+vmHolder.add(knifeVM)
 const muzzleLight = new THREE.PointLight(0xffc070, 0, 9)
 muzzleLight.position.set(0.1, 0, -0.9)
 camera.add(muzzleLight)
@@ -129,6 +132,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit3') selectWeapon(2)
   if (e.code === 'KeyR') startReload()
   if (e.code === 'KeyG') gAiming = true
+  if (e.code === 'KeyV') melee()
   if (e.code === 'Space') e.preventDefault()
 })
 window.addEventListener('keyup', (e) => {
@@ -136,7 +140,7 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyG' && gAiming) { gAiming = false; hideTrajectory(); throwGrenade() }
 })
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; gAiming = false; hideTrajectory(); if (state === 'playing') pause() })
-window.addEventListener('mousedown', (e) => { if (e.button === 0) mouseDown = true })
+window.addEventListener('mousedown', (e) => { if (e.button === 0) mouseDown = true; if (e.button === 2 && state === 'playing') melee() })
 window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false })
 window.addEventListener('contextmenu', (e) => e.preventDefault())
 window.addEventListener('mousemove', (e) => {
@@ -308,6 +312,75 @@ function hurtEnemy(e, dmg, head, at) {
     toastSmall(`+${gain}${head ? '  헤드샷!' : ''}`)
     if (Math.random() < 0.28) dropPickup(e.x, e.z)
   } else sfx.hit(head)
+}
+
+// ---------- 근접 칼 ----------
+// V 키 / 마우스 우클릭: 칼 휘두르기. 적이 바로 앞(1.7m 이내)에 붙어 있을 때는 좌클릭도 칼로 벤다.
+const MELEE_RANGE = 2.5 // 칼이 닿는 거리 (적 몸통 반경 포함 전 기준)
+const MELEE_AUTO = 1.7 // 이 거리 안에 적이 있으면 좌클릭이 칼 공격으로 바뀐다
+const MELEE_DMG = 58
+const MELEE_TIME = 0.44
+function meleeTarget(range, minDot) {
+  const fx0 = -Math.sin(P.yaw), fz0 = -Math.cos(P.yaw)
+  const oy = P.y + eyeH()
+  let best = null
+  let bd = 1e9
+  for (const e of enemies) {
+    if (e.dead) continue
+    const dx = e.x - P.x, dz = e.z - P.z
+    const d = Math.hypot(dx, dz) - e.hitR
+    if (d > range) continue
+    const dot = d <= 0.2 ? 1 : (dx * fx0 + dz * fz0) / Math.hypot(dx, dz)
+    if (dot < minDot) continue
+    // 벽 너머는 못 벤다 (가슴 높이로 확인)
+    const ty = 1.15 * e.def.scale - oy
+    const L = Math.hypot(dx, ty, dz) || 1
+    if (rayWorld(colliders, P.x, oy, P.z, dx / L, ty / L, dz / L, L) < L - 0.3) continue
+    if (d < bd) { bd = d; best = e }
+  }
+  return best
+}
+function melee() {
+  if (state !== 'playing' || P.meleeCd > 0 || P.meleeT > 0 || P.swapT > 0.16) return
+  gAiming = false
+  hideTrajectory()
+  P.meleeT = MELEE_TIME
+  P.meleeCd = MELEE_TIME + 0.12
+  P.meleeHit = false
+  P.reloadT = 0 // 재장전 중이었다면 취소하고 칼부터
+  P.magDropped = true
+  sfx.knife()
+}
+function meleeStrike() {
+  P.meleeHit = true
+  const hitAny = []
+  const fx0 = -Math.sin(P.yaw), fz0 = -Math.cos(P.yaw)
+  const oy = P.y + eyeH()
+  for (const e of enemies) {
+    if (e.dead) continue
+    const dx = e.x - P.x, dz = e.z - P.z
+    const d = Math.hypot(dx, dz) - e.hitR
+    if (d > MELEE_RANGE) continue
+    const dot = d <= 0.2 ? 1 : (dx * fx0 + dz * fz0) / Math.hypot(dx, dz)
+    if (dot < 0.5) continue // 정면 ±60° 부채꼴
+    const ty = 1.15 * e.def.scale - oy
+    const L = Math.hypot(dx, ty, dz) || 1
+    if (rayWorld(colliders, P.x, oy, P.z, dx / L, ty / L, dz / L, L) < L - 0.3) continue
+    hitAny.push(e)
+  }
+  if (!hitAny.length) return
+  for (const e of hitAny) {
+    const at = new THREE.Vector3(e.x, 1.2 * e.def.scale, e.z)
+    const wasAlive = !e.dead
+    hurtEnemy(e, MELEE_DMG, false, at)
+    // 베인 방향으로 살짝 밀려난다 (중무장은 버틴다)
+    if (!e.dead && e.type !== 'heavy') { const l = Math.hypot(e.x - P.x, e.z - P.z) || 1; setEnemyPos(e, e.x + ((e.x - P.x) / l) * 0.45, e.z + ((e.z - P.z) / l) * 0.45) }
+    for (let i = 0; i < 6; i++) fx.chip(at.x, at.y, at.z, (Math.random() - 0.5) * 3 + fx0 * 2, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3 + fz0 * 2, 0xc23030, 0.05, 0.05, 0.05, 0.5)
+    if (wasAlive) P.hits++
+  }
+  sfx.stab()
+  hitMarker(false)
+  P.shake = Math.max(P.shake, 0.18)
 }
 
 // ---------- 수류탄 ----------
@@ -688,7 +761,7 @@ function startGame() {
   pickups = []
   clearGrenades()
   enemyEnv.others = enemies
-  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, shake: 0 })
+  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0 })
   P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
   score = 0
@@ -727,7 +800,7 @@ function updateHUD(dt) {
   $('weapon').textContent = (P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name) + (P.crouch > 0.5 ? '  · 숙임' : '')
   $('mag').textContent = a.mag
   $('res').textContent = a.reserve
-  $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]`
+  $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]   🔪 칼 [V]`
   $('gren').style.opacity = P.grenades > 0 ? '0.95' : '0.4'
   // 조준선: 퍼짐에 따라 벌어진다
   const gap = 5 + (w.spread + P.bloom + (Math.hypot(P.vx, P.vz) > 1 ? 0.008 : 0)) * 900
@@ -852,7 +925,16 @@ function update(dt) {
       a.reserve -= take
     }
   }
-  if (mouseDown && WEAPONS[P.weapon].auto) fire()
+  P.meleeCd = Math.max(0, P.meleeCd - dt)
+  if (P.meleeT > 0) {
+    P.meleeT -= dt
+    if (!P.meleeHit && P.meleeT <= MELEE_TIME * 0.62) meleeStrike() // 휘두르는 중 가장 빠른 순간에 베기
+    if (P.meleeT <= 0) P.meleeT = 0
+  }
+  const closeFoe = meleeTarget(MELEE_AUTO, 0.7)
+  if (P.meleeT > 0) { /* 칼을 휘두르는 동안은 사격하지 않는다 */ }
+  else if (mouseDown && closeFoe && (WEAPONS[P.weapon].auto || !P.fired)) { melee(); P.fired = true }
+  else if (mouseDown && WEAPONS[P.weapon].auto) fire()
   else if (mouseDown && !P.fired) { fire(); P.fired = true }
   if (!mouseDown) P.fired = false
   if (P.flashT > 0) { P.flashT -= dt; if (P.flashT <= 0) { vms[P.weapon].userData.flash.visible = false; muzzleLight.intensity = 0 } }
@@ -892,7 +974,11 @@ function updateCameraAndViewmodel(dt) {
   if (P.swapT > 0) { const k = 1 - P.swapT / 0.32; dip = Math.sin(k * Math.PI) * 0.3 }
   const rk = P.reloadT > 0 ? 1 - P.reloadT / w.reload : -1
   const vmNow = vms[P.weapon]
-  animateViewModel(vmNow, w.id, { shotT: P.shotT, rk, empty: P.ammo[P.weapon].mag === 0 })
+  const knifeOut = P.meleeT > 0
+  vmNow.visible = !knifeOut
+  knifeVM.visible = knifeOut
+  if (knifeOut) animateKnife(knifeVM, 1 - P.meleeT / MELEE_TIME)
+  else animateViewModel(vmNow, w.id, { shotT: P.shotT, rk, empty: P.ammo[P.weapon].mag === 0 })
   // 다 쓴 탄창이 떨어지는 순간
   if (rk >= 0.28 && !P.magDropped && w.id !== 'shotgun' && vmNow.userData.parts.mag) {
     P.magDropped = true
