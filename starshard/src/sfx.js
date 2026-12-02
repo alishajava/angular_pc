@@ -55,6 +55,7 @@ export const sfx = {
   click: () => { if (!ac) return; tone(640, 0.05, { type: 'triangle', vol: 0.06 }) },
   buy: () => { tone(880, 0.07, { type: 'square', vol: 0.04 }); tone(1320, 0.12, { type: 'square', vol: 0.04, delay: 0.06 }) },
   deny: () => tone(200, 0.15, { type: 'sawtooth', vol: 0.05, to: 130 }),
+  jump: () => { tone(300, 0.12, { type: 'triangle', vol: 0.04, to: 620 }) },
   shoot: (id) => {
     if (!gate('shoot', 70)) return
     if (id === 'boomerang') { tone(420, 0.2, { type: 'triangle', vol: 0.04, to: 260 }); return }

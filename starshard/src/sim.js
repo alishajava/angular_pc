@@ -7,6 +7,9 @@ const CELL = 90
 const ENEMY_CAP = 430
 export const VIEW_W = 960
 export const VIEW_H = 540
+export const GROUND = 0 // 땅 표면의 y (위쪽이 음수)
+const FLY = new Set(['bat', 'wisp'])
+const JUMP_V = [-560, -470]
 
 export class Game {
   constructor({ charId = 'luna', meta = {}, endless = false } = {}) {
@@ -39,6 +42,8 @@ export class Game {
     this.bossIdx = 0
     this.swarmIdx = 0
     this.eliteT = 80
+    this.sideBias = Math.random() < 0.5 ? -1 : 1
+    this.sideT = 25
     this.chestQueue = 0
     this.boss = null
     this.shake = 0
@@ -54,7 +59,9 @@ export class Game {
     this.mods = { hp: 1 + mv('hp') + (m.hp || 0), might: 1 + mv('might'), xp: 1 + mv('xp') + (m.xp || 0), speed: 1 + mv('speed') + (m.speed || 0), magnet: 1 + mv('magnet'), greed: 1 + mv('greed'), armor: mv('armor'), crit: m.crit || 0, cd: m.cd || 0, regen: m.regen || 0 }
     this.passives = {}
     this.weapons = []
-    this.p = { x: 0, y: 0, r: 14, hp: 100, maxHp: 100, invuln: 0, face: 0, dirx: 1, diry: 0, moving: false, hitFlash: 0 }
+    this.halfW = VIEW_W / 2
+    this._jh = false
+    this.p = { x: 0, y: -14, vy: 0, jumps: 2, onGround: true, r: 14, hp: 100, maxHp: 100, invuln: 0, face: 0, dirx: 1, diry: 0, moving: false, hitFlash: 0 }
     this.addWeapon(this.ch.start)
     this.recalc()
     this.p.hp = this.p.maxHp
@@ -67,7 +74,7 @@ export class Game {
   recalc() {
     const pl = (k) => this.pl(k) * PASSIVES[k].per
     const oldMax = this.p.maxHp
-    this.p.maxHp = Math.round(100 * (this.mods.hp + pl('maxhp')))
+    this.p.maxHp = Math.round(120 * (this.mods.hp + pl('maxhp')))
     if (this.p.maxHp > oldMax && this.p) this.p.hp += this.p.maxHp - oldMax
     this.speedMul = this.mods.speed + pl('speed')
     this.might = this.mods.might + pl('might')
@@ -157,7 +164,7 @@ export class Game {
     e.flash = 0.09
     this.dealt += d
     if (opts.slow) e.slowT = 1.2, e.slow = Math.max(e.slow || 0, opts.slow)
-    if (opts.knock && !e.boss) { const dx = e.x - this.p.x, dy = e.y - this.p.y, l = Math.hypot(dx, dy) || 1; e.kx = (dx / l) * opts.knock; e.ky = (dy / l) * opts.knock }
+    if (opts.knock && !e.boss) { e.kx = (e.x >= this.p.x ? 1 : -1) * opts.knock; if (e.fly) e.ky = (e.y >= this.p.y ? 1 : -1) * opts.knock * 0.4 }
     this.text(e.x + rnd(-6, 6), e.y - e.r, Math.round(d), crit ? '#ffd23f' : '#fff', crit)
     if (e.hp <= 0) this.killEnemy(e)
     else this.emit('hit', e)
@@ -170,8 +177,8 @@ export class Game {
     if (e.boss) {
       this.bossKills++
       this.gold += Math.round(e.gold * this.mods.greed)
-      for (let i = 0; i < 18; i++) this.gems.push({ x: e.x + rnd(-60, 60), y: e.y + rnd(-60, 60), v: 20, t: 0 })
-      this.pickups.push({ x: e.x, y: e.y, kind: 'chest', t: 0 })
+      for (let i = 0; i < 18; i++) this.gems.push({ x: e.x + rnd(-70, 70), y: e.y - rnd(0, 60), v: 20, t: 0, vy: -rnd(100, 260) })
+      this.pickups.push({ x: e.x, y: e.y, kind: 'chest', t: 0, vy: -150 })
       this.boss = null
       this.shake = 0.6
       if (e.final) { this.won = true; if (!this.endless) { this.state = 'won'; this.emit('win') } }
@@ -180,7 +187,7 @@ export class Game {
     if (e.split) for (let i = 0; i < 2; i++) this.spawnEnemy('slime', e.x + rnd(-12, 12), e.y + rnd(-12, 12), true)
     const v = e.xp
     if (this.gems.length > 360) this.addXp(v)
-    else this.gems.push({ x: e.x, y: e.y, v, t: 0 })
+    else this.gems.push({ x: e.x, y: e.y, v, t: 0, vy: -120 })
     if (e.elite) this.pickups.push({ x: e.x, y: e.y, kind: 'chest', t: 0 })
     else if (Math.random() < 0.06) this.pickups.push({ x: e.x, y: e.y, kind: 'gold', v: 1 + Math.floor(this.time / 120), t: 0 })
     else if (Math.random() < 0.004) this.pickups.push({ x: e.x, y: e.y, kind: 'heart', t: 0 })
@@ -191,7 +198,7 @@ export class Game {
     if (p.invuln > 0 || this.state !== 'play') return
     const d = Math.max(1, Math.round(dmg - this.armor))
     p.hp -= d
-    p.invuln = 0.45
+    p.invuln = 0.7
     p.hitFlash = 0.2
     this.shake = Math.max(this.shake, 0.2)
     this.text(p.x, p.y - 20, `-${d}`, '#ff6a6a', true)
@@ -285,22 +292,24 @@ export class Game {
     const d = ENEMIES[id]
     const t = this.time
     const hpMul = 1 + (t / 60) * 0.15 + Math.pow(t / 60, 2) * 0.006
-    const e = { id: this.nextId++, type: id, x, y, r: d.r, speed: d.speed * (1 + Math.min(0.35, t / 1800)), hp: d.hp * hpMul, maxHp: d.hp * hpMul, dmg: d.dmg * (1 + (t / 60) * 0.05), xp: d.xp, color: d.color, shape: d.shape, dead: false, flash: 0, kx: 0, ky: 0, slow: 0, slowT: 0, behavior: d.behavior, split: d.behavior === 'split', charge: rnd(2, 4), dashT: 0, shootT: rnd(1, 2.5), elite: false, boss: false, ph: Math.random() * 6 }
+    const e = { id: this.nextId++, type: id, x, y, r: d.r, speed: d.speed * (1 + Math.min(0.35, t / 1800)), hp: d.hp * hpMul, maxHp: d.hp * hpMul, dmg: d.dmg * (1 + (t / 60) * 0.05), xp: d.xp, color: d.color, shape: d.shape, dead: false, flash: 0, kx: 0, ky: 0, slow: 0, slowT: 0, behavior: d.behavior, split: d.behavior === 'split', charge: rnd(2, 4), dashT: 0, shootT: rnd(1, 2.5), elite: false, boss: false, ph: Math.random() * 6, fly: FLY.has(id), lane: FLY.has(id) ? 0 : rnd(0, 14) }
+    if (!e.fly) e.y = -e.r + e.lane
     this.enemies.push(e)
     return e
   }
   spawnAround(id, elite = false) {
-    const a = Math.random() * 6.283
-    const R = Math.hypot(VIEW_W, VIEW_H) / 2 + 40
-    const e = this.spawnEnemy(id, this.p.x + Math.cos(a) * R, this.p.y + Math.sin(a) * R)
-    if (elite) { e.elite = true; e.r *= 1.5; e.hp *= 7; e.maxHp = e.hp; e.dmg *= 1.4; e.xp *= 5; e.speed *= 0.95 }
+    const side = Math.random() < 0.72 ? this.sideBias : -this.sideBias
+    const x = this.p.x + side * (this.halfW + 50 + Math.random() * 90)
+    const e = this.spawnEnemy(id, x, FLY.has(id) ? rnd(-300, -60) : 0)
+    if (elite) { e.elite = true; e.r *= 1.5; e.hp *= 7; e.maxHp = e.hp; e.dmg *= 1.4; e.xp *= 5; e.speed *= 0.95; if (!e.fly) e.y = -e.r + e.lane }
     return e
   }
   spawnBoss(def) {
-    const a = Math.random() * 6.283
-    const R = 480
-    const e = this.spawnEnemy('slime', this.p.x + Math.cos(a) * R, this.p.y + Math.sin(a) * R)
-    Object.assign(e, { type: def.id, name: def.name, boss: true, r: def.r, speed: def.speed, hp: def.hp * (1 + this.time / 3000), maxHp: def.hp * (1 + this.time / 3000), dmg: def.dmg, color: def.color, shape: def.shape, gold: def.gold, final: !!def.final, split: false, behavior: 'boss', t1: 2, t2: 5, t3: 4, charging: 0, telegraph: 0, xp: 0 })
+    const side = Math.random() < 0.5 ? -1 : 1
+    const fly = def.id !== 'lord'
+    const e = this.spawnEnemy('slime', this.p.x + side * (this.halfW + 140), fly ? -190 : 0)
+    Object.assign(e, { type: def.id, name: def.name, boss: true, fly, lane: 0, r: def.r, speed: def.speed, hp: def.hp * (1 + this.time / 3000), maxHp: def.hp * (1 + this.time / 3000), dmg: def.dmg, color: def.color, shape: def.shape, gold: def.gold, final: !!def.final, split: false, behavior: 'boss', t1: 2, t2: 5, t3: 4, charging: 0, telegraph: 0, xp: 0 })
+    if (!fly) e.y = -e.r
     this.boss = e
     this.announce = { text: `⚠ ${def.name} 출현!`, t: 3 }
     this.shake = 0.5
@@ -313,17 +322,18 @@ export class Game {
     // 박쥐 떼 포위
     while (this.swarmIdx < SWARMS.length && t >= SWARMS[this.swarmIdx]) {
       this.swarmIdx++
-      const R = Math.hypot(VIEW_W, VIEW_H) / 2 + 30
-      const n = 36
-      for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; const e = this.spawnEnemy('bat', this.p.x + Math.cos(a) * R, this.p.y + Math.sin(a) * R); e.speed *= 1.1 }
+      const n = 40
+      for (let i = 0; i < n; i++) { const side = i % 2 ? 1 : -1; const e = this.spawnEnemy('bat', this.p.x + side * (this.halfW + 40 + Math.floor(i / 2) * 24), rnd(-300, -50)); e.speed *= 1.1 }
       this.announce = { text: '⚠ 박쥐 떼가 몰려온다!', t: 2.5 }
     }
+    this.sideT -= dt
+    if (this.sideT <= 0) { this.sideT = rnd(18, 32); this.sideBias = -this.sideBias }
     this.eliteT -= dt
     if (this.eliteT <= 0) { this.eliteT = 75; const ids = Object.keys(ENEMIES).filter((k) => ENEMIES[k].from <= t && k !== 'spitter'); this.spawnAround(ids[Math.floor(Math.random() * ids.length)], true) }
     // 일반 스폰
     if (this.enemies.length >= ENEMY_CAP) return
     const rate = 1.5 + (t / 60) * 1.45 + Math.pow(t / 60, 2) * 0.05
-    this.spawnAcc += rate * dt * (this.boss ? 0.6 : 1)
+    this.spawnAcc += rate * dt * (this.boss ? 0.6 : 1) * Math.min(1, 0.5 + t / 80)
     const ids = Object.keys(ENEMIES).filter((k) => ENEMIES[k].from <= t)
     const tot = ids.reduce((a, k) => a + ENEMIES[k].w * (ENEMIES[k].from <= t - 120 && ENEMIES[k].w < 4 ? 1.3 : 1), 0)
     while (this.spawnAcc >= 1) {
@@ -371,7 +381,7 @@ export class Game {
           if (!cand.length) break
           let cur = cand[Math.floor(Math.random() * cand.length)]
           const hit = new Set()
-          let px = p.x, py = p.y - 20
+          let px = cur.x + rnd(-50, 50), py = cur.y - 520
           for (let j = 0; j <= Math.round(s.chain); j++) {
             if (!cur) break
             hit.add(cur.id)
@@ -402,9 +412,10 @@ export class Game {
       } else if (def.kind === 'pool') {
         w.t = s.cd
         for (let i = 0; i < Math.round(s.count); i++) {
-          const tg = this.nearest(p.x + rnd(-60, 60), p.y + rnd(-60, 60), 500)
-          const x = tg ? tg.x : p.x + rnd(-160, 160)
-          const y = tg ? tg.y : p.y + rnd(-160, 160)
+          const near = this.enemies.filter((e) => !e.dead && !e.fly && Math.abs(e.x - p.x) < 460)
+          const tg = near.length ? near[Math.floor(Math.random() * near.length)] : null
+          const x = tg ? tg.x : p.x + p.dirx * rnd(60, 220)
+          const y = 0
           this.zones.push({ x, y, r: 58 * s.area, life: s.dur, max: s.dur, dmg: s.dmg, tick: s.tick, tt: 0.05, color: def.color })
         }
         this.emit('pool')
@@ -447,14 +458,17 @@ export class Game {
     if (this.state !== 'play') { this.updateFx(dt); return }
     this.time += dt
     const p = this.p
-    // 이동
-    let dx = input.dx, dy = input.dy
-    const l = Math.hypot(dx, dy)
-    p.moving = l > 0.05
-    if (l > 1) { dx /= l; dy /= l }
-    if (p.moving) { p.dirx = dx; p.diry = dy; p.face = Math.atan2(dy, dx) }
+    // 이동 + 점프
+    let dx = input.dx || 0
+    p.moving = Math.abs(dx) > 0.05
+    if (Math.abs(dx) > 1) dx = Math.sign(dx)
+    if (p.moving) { p.dirx = dx > 0 ? 1 : -1; p.face = p.dirx > 0 ? 0 : Math.PI }
     p.x += dx * 175 * this.speedMul * dt
-    p.y += dy * 175 * this.speedMul * dt
+    if (input.jump && !this._jh && p.jumps > 0) { p.vy = JUMP_V[2 - p.jumps]; p.jumps--; p.onGround = false; this.emit('jump') }
+    this._jh = !!input.jump
+    p.vy += 1500 * dt
+    p.y += p.vy * dt
+    if (p.y >= GROUND - p.r) { p.y = GROUND - p.r; p.vy = 0; p.onGround = true; p.jumps = 2 } else p.onGround = false
     p.invuln = Math.max(0, p.invuln - dt)
     p.hitFlash = Math.max(0, p.hitFlash - dt)
     p.hp = Math.min(p.maxHp, p.hp + this.regen * dt)
@@ -485,65 +499,86 @@ export class Game {
       if (e.dead) continue
       e.flash = Math.max(0, e.flash - dt)
       if (e.slowT > 0) { e.slowT -= dt; if (e.slowT <= 0) e.slow = 0 }
-      const dxp = p.x - e.x, dyp = p.y - e.y
-      const d = Math.hypot(dxp, dyp) || 1
+      if (e.behavior === 'boss') { this.bossAI(e, dt); continue }
+      const dxp = p.x - e.x
+      const ax = Math.abs(dxp)
+      const sx = ax < 3 ? 0 : dxp > 0 ? 1 : -1
       let sp = e.speed * (1 - (e.slow || 0))
       if (e.behavior === 'charge') {
         e.charge -= dt
-        if (e.charge <= 0 && e.dashT <= 0 && d < 380) { e.dashT = 0.7; e.charge = rnd(3, 5); e.dvx = dxp / d; e.dvy = dyp / d }
-        if (e.dashT > 0) { e.dashT -= dt; sp *= 3.4; e.x += e.dvx * sp * dt; e.y += e.dvy * sp * dt; this.touch(e, p); continue }
+        if (e.charge <= 0 && e.dashT <= 0 && ax < 380) { e.dashT = 0.7; e.charge = rnd(3, 5); e.dvx = dxp >= 0 ? 1 : -1; e.dvy = 0 }
+        if (e.dashT > 0) { e.dashT -= dt; e.x += e.dvx * sp * 3.4 * dt; this.touch(e, p); continue }
       }
-      if (e.behavior === 'ranged') {
-        e.shootT -= dt
-        if (d < 230) sp *= -0.4
-        else if (d < 330) sp *= 0.2
-        if (e.shootT <= 0 && d < 520) { e.shootT = rnd(2.2, 3.2); this.eprojs.push({ x: e.x, y: e.y, vx: (dxp / d) * 190, vy: (dyp / d) * 190, r: 6, dmg: e.dmg, life: 4 }) }
-      }
-      if (e.behavior === 'boss') { this.bossAI(e, dt, dxp, dyp, d); continue }
-      e.x += (dxp / d) * sp * dt + e.kx * dt
-      e.y += (dyp / d) * sp * dt + e.ky * dt
-      e.kx *= 0.9; e.ky *= 0.9
-      // 근처 적과 겹치지 않게 살짝 밀어낸다
-      if (!e.boss) {
+      if (e.fly) {
+        const ty = p.y - 24 + Math.sin(this.time * 2.2 + e.ph) * 46
+        const dyp = ty - e.y
+        const d = Math.hypot(dxp, dyp) || 1
+        let mv = 1
+        if (e.behavior === 'ranged') {
+          e.shootT -= dt
+          if (ax < 230) mv = -0.5
+          else if (ax < 330) mv = 0.15
+          if (e.shootT <= 0 && ax < 560) { e.shootT = rnd(2.2, 3.2); const px = p.x - e.x, py = p.y - e.y, pd = Math.hypot(px, py) || 1; this.eprojs.push({ x: e.x, y: e.y, vx: (px / pd) * 190, vy: (py / pd) * 190, r: 6, dmg: e.dmg, life: 4 }) }
+        }
+        e.x += (dxp / d) * sp * mv * dt + e.kx * dt
+        e.y += (dyp / d) * sp * mv * dt + e.ky * dt
+        e.y = clamp(e.y, -340, -12)
+      } else {
+        e.x += sx * sp * dt + e.kx * dt
         this.query(e.x, e.y, e.r * 2, (o) => {
-          if (o === e || o.dead || o.boss) return
-          const ox = e.x - o.x, oy = e.y - o.y
-          const dd = Math.hypot(ox, oy) || 0.01
-          const min = (e.r + o.r) * 0.85
-          if (dd < min) { const push = ((min - dd) / min) * 40 * dt; e.x += (ox / dd) * push; e.y += (oy / dd) * push }
+          if (o === e || o.dead || o.boss || o.fly) return
+          const ox = e.x - o.x
+          const dd = Math.abs(ox) || 0.01
+          const min = (e.r + o.r) * 0.8
+          if (dd < min) e.x += Math.sign(ox || (e.id % 2 ? 1 : -1)) * ((min - dd) / min) * 45 * dt
         })
       }
+      e.kx *= 0.9; e.ky *= 0.9
       this.touch(e, p)
     }
   }
   touch(e, p) {
     if (Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r - 2) this.hurtPlayer(e.dmg)
   }
-  bossAI(e, dt, dxp, dyp, d) {
+  bossAI(e, dt) {
+    const p = this.p
+    const dxp = p.x - e.x
     const hpP = e.hp / e.maxHp
     const rage = hpP < 0.5 ? 1.35 : 1
     e.ph += dt
+    const ty = e.fly ? p.y - 110 : e.y
+    const dyp = ty - e.y
+    const d = Math.hypot(dxp, dyp) || 1
     if (e.charging > 0) {
       e.charging -= dt
       e.x += e.cvx * e.speed * 4.5 * dt
       e.y += e.cvy * e.speed * 4.5 * dt
     } else if (e.telegraph > 0) {
       e.telegraph -= dt
-      if (e.telegraph <= 0) { e.charging = 0.8; e.cvx = dxp / d; e.cvy = dyp / d }
+      if (e.telegraph <= 0) {
+        e.charging = 0.8
+        if (e.fly) { const ax = p.x - e.x, ay = p.y - e.y, l = Math.hypot(ax, ay) || 1; e.cvx = ax / l; e.cvy = ay / l } else { e.cvx = dxp >= 0 ? 1 : -1; e.cvy = 0 }
+      }
     } else {
       e.x += (dxp / d) * e.speed * rage * dt
       e.y += (dyp / d) * e.speed * rage * dt
     }
+    if (e.fly) e.y = Math.min(e.y, -e.r * 0.7)
+    else e.y = -e.r
     e.t1 -= dt; e.t2 -= dt; e.t3 -= dt
-    if (e.type === 'lord' || e.type === 'eclipse') {
-      if (e.t1 <= 0) { e.t1 = 3.2 / rage; const n = e.type === 'eclipse' ? 18 : 12; const off = Math.random() * 6; for (let i = 0; i < n; i++) { const a = off + (i / n) * 6.283; this.eprojs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, r: 8, dmg: e.dmg * 0.6, life: 5 }) } }
-      if (e.t2 <= 0) { e.t2 = 9; for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283; this.spawnEnemy('bat', e.x + Math.cos(a) * 90, e.y + Math.sin(a) * 90) } }
+    if (e.type === 'lord') {
+      if (e.t1 <= 0) { e.t1 = 3 / rage; const base = Math.atan2(p.y - e.y, p.x - e.x); for (let i = -3; i <= 3; i++) { const a = base + i * 0.28; this.eprojs.push({ x: e.x, y: e.y - e.r * 0.4, vx: Math.cos(a) * 170, vy: Math.sin(a) * 170, r: 8, dmg: e.dmg * 0.6, life: 5 }) } }
+      if (e.t2 <= 0) { e.t2 = 9; e.telegraph = 0.7; for (let i = 0; i < 8; i++) this.spawnEnemy('bat', e.x + rnd(-60, 60), rnd(-260, -80)) }
+    }
+    if (e.type === 'eclipse') {
+      if (e.t1 <= 0) { e.t1 = 3.2 / rage; const n = 18; const off = Math.random() * 6; for (let i = 0; i < n; i++) { const a = off + (i / n) * 6.283; this.eprojs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 160, vy: Math.sin(a) * 160, r: 8, dmg: e.dmg * 0.6, life: 5 }) } }
+      if (e.t2 <= 0) { e.t2 = 9; for (let i = 0; i < 10; i++) this.spawnEnemy('bat', e.x + rnd(-120, 120), rnd(-280, -60)) }
     }
     if (e.type === 'dragon' || e.type === 'eclipse') {
       if (e.t3 <= 0) { e.t3 = 4.5 / rage; e.telegraph = 0.7 }
-      if (e.type === 'dragon' && e.t1 <= 0) { e.t1 = 0.35 / rage; const a = e.ph * 3; this.eprojs.push({ x: e.x, y: e.y, vx: Math.cos(a) * 200, vy: Math.sin(a) * 200, r: 7, dmg: e.dmg * 0.5, life: 5 }) }
+      if (e.type === 'dragon' && e.t1 <= 0) { e.t1 = 0.4 / rage; const base = Math.atan2(p.y - e.y, p.x - e.x) + Math.sin(e.ph * 3) * 0.35; this.eprojs.push({ x: e.x, y: e.y, vx: Math.cos(base) * 220, vy: Math.sin(base) * 220, r: 7, dmg: e.dmg * 0.5, life: 5 }) }
     }
-    this.touch(e, this.p)
+    this.touch(e, p)
   }
   updateProjs(dt) {
     for (const pr of this.projs) {
@@ -559,6 +594,7 @@ export class Game {
           if (d < 20) pr.life = 0
         }
       } else { pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt }
+      if (!pr.boom && pr.y > 24) pr.life = 0
       let done = pr.life <= 0
       if (!done) {
         this.query(pr.x, pr.y, pr.r + 30, (e) => {
@@ -580,6 +616,7 @@ export class Game {
     const p = this.p
     for (const b of this.eprojs) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt
+      if (b.y > 14) b.life = 0
       if (Math.hypot(b.x - p.x, b.y - p.y) < b.r + p.r - 2) { this.hurtPlayer(b.dmg); b.life = 0 }
     }
     this.eprojs = this.eprojs.filter((b) => b.life > 0)
@@ -588,7 +625,7 @@ export class Game {
     for (const z of this.zones) {
       z.life -= dt
       z.tt -= dt
-      if (z.tt <= 0) { z.tt = z.tick; this.query(z.x, z.y, z.r + 30, (e) => { if (Math.hypot(e.x - z.x, e.y - z.y) <= z.r + e.r * 0.5) this.hurtEnemy(e, z.dmg, { noCrit: true, slow: 0.2 }) }) }
+      if (z.tt <= 0) { z.tt = z.tick; this.query(z.x, -60, Math.max(z.r + 30, 130), (e) => { if (Math.abs(e.x - z.x) <= z.r + e.r * 0.5 && e.y > -140) this.hurtEnemy(e, z.dmg, { noCrit: true, slow: 0.2 }) }) }
     }
     this.zones = this.zones.filter((z) => z.life > 0)
   }
@@ -599,6 +636,7 @@ export class Game {
       const dx = p.x - g.x, dy = p.y - g.y
       const d = Math.hypot(dx, dy) || 1
       if (g.mag || d < mr) { g.mag = true; const sp = 420 + g.t * 300; g.t += dt; g.x += (dx / d) * sp * dt; g.y += (dy / d) * sp * dt }
+      else if (g.y < -8 || g.vy < 0) { g.vy = (g.vy || 0) + 900 * dt; g.y += g.vy * dt; if (g.y >= -8) { g.y = -8; g.vy = 0 } }
       if (d < p.r + 8) { g.got = true; this.addXp(g.v); this.emit('gem') }
     }
     this.gems = this.gems.filter((g) => !g.got)
@@ -607,6 +645,7 @@ export class Game {
       const d = Math.hypot(dx, dy) || 1
       it.t += dt
       if (it.kind !== 'chest' && d < mr * 0.8) { it.x += (dx / d) * 380 * dt; it.y += (dy / d) * 380 * dt }
+      else if (it.y < -14 || (it.vy || 0) < 0) { it.vy = (it.vy || 0) + 900 * dt; it.y += it.vy * dt; if (it.y >= -14) { it.y = -14; it.vy = 0 } }
       if (d < p.r + 14) {
         it.got = true
         if (it.kind === 'gold') { const g = Math.round(it.v * this.mods.greed); this.gold += g; this.text(p.x, p.y - 24, `+${g}`, '#ffd23f'); this.emit('coin') }

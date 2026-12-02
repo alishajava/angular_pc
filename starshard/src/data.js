@@ -77,14 +77,14 @@ export const EVOLUTIONS = {
 export const ENEMIES = {
   bat: { name: '그림자 박쥐', r: 10, speed: 118, hp: 6, dmg: 5, xp: 1, color: '#7a6ad8', shape: 'bat', from: 0, w: 5 },
   slime: { name: '밤 슬라임', r: 13, speed: 62, hp: 14, dmg: 7, xp: 1, color: '#58c88a', shape: 'blob', from: 0, w: 6 },
-  ghoul: { name: '구울', r: 17, speed: 52, hp: 48, dmg: 11, xp: 3, color: '#c9a86a', shape: 'ghoul', from: 100, w: 4 },
+  ghoul: { name: '해골 병사', r: 17, speed: 52, hp: 48, dmg: 11, xp: 3, color: '#c9a86a', shape: 'skeleton', from: 100, w: 4 },
   charger: { name: '돌진 늑대', r: 14, speed: 72, hp: 32, dmg: 10, xp: 3, color: '#d86a6a', shape: 'wolf', from: 200, w: 3, behavior: 'charge' },
   splitter: { name: '분열체', r: 17, speed: 56, hp: 40, dmg: 9, xp: 3, color: '#d8a0e8', shape: 'blob', from: 300, w: 3, behavior: 'split' },
-  spitter: { name: '독침 요정', r: 12, speed: 58, hp: 26, dmg: 7, xp: 4, color: '#9ae85a', shape: 'wisp', from: 400, w: 3, behavior: 'ranged' },
-  brute: { name: '바위 거인', r: 26, speed: 44, hp: 190, dmg: 17, xp: 9, color: '#9a8a7a', shape: 'brute', from: 460, w: 2 },
+  spitter: { name: '도깨비불', r: 12, speed: 58, hp: 26, dmg: 7, xp: 4, color: '#9ae85a', shape: 'wisp', from: 400, w: 3, behavior: 'ranged' },
+  brute: { name: '오우거', r: 26, speed: 44, hp: 190, dmg: 17, xp: 9, color: '#9a8a7a', shape: 'brute', from: 460, w: 2 },
 }
 export const BOSSES = [
-  { id: 'lord', name: '그림자 군주', at: 240, r: 44, speed: 52, hp: 2200, dmg: 20, color: '#6a4ad8', shape: 'boss1', gold: 60 },
+  { id: 'lord', name: '타락한 기사왕', at: 240, r: 44, speed: 52, hp: 2200, dmg: 20, color: '#6a4ad8', shape: 'boss1', gold: 60 },
   { id: 'dragon', name: '별을 삼킨 용', at: 480, r: 54, speed: 60, hp: 6200, dmg: 26, color: '#d84a6a', shape: 'boss2', gold: 100 },
   { id: 'eclipse', name: '일식의 왕', at: 720, r: 62, speed: 66, hp: 14000, dmg: 32, color: '#222233', shape: 'boss3', gold: 200, final: true },
 ]

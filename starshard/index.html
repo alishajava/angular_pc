@@ -57,6 +57,7 @@
       #toast.on { opacity: 1; }
       #joy { position: fixed; width: 130px; height: 130px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.06); display: none; z-index: 4; pointer-events: none; }
       #joy i { position: absolute; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,0.3); left: 38px; top: 38px; }
+      #btnJump { position: fixed; right: 18px; bottom: 22px; width: 84px; height: 84px; border-radius: 50%; z-index: 6; display: none; font-size: 1rem; font-weight: 800; background: rgba(255,216,106,0.28); border: 2px solid rgba(255,216,106,0.7); touch-action: none; }
       #btnPause { position: fixed; right: 10px; top: 10px; z-index: 6; padding: 6px 11px; display: none; }
     </style>
   </head>
@@ -65,11 +66,12 @@
     <div id="toast"></div>
     <div id="joy"><i></i></div>
     <button id="btnPause">⏸</button>
+    <button id="btnJump">점프</button>
 
     <div class="ov on" id="menu">
       <div class="box">
         <h1>별조각 <em>서바이버</em></h1>
-        <p class="lead">밤이 내리면 괴물이 몰려옵니다. 움직이기만 하세요 — 공격은 자동! 별조각을 모아 강해지고, 12분을 버텨 일식의 왕을 쓰러뜨리세요.</p>
+        <p class="lead">해가 저문 중세 왕국의 들판, 좌우에서 괴물이 몰려옵니다. 걷고 뛰기만 하세요 — 공격은 자동! 별조각을 모아 강해지고, 12분을 버텨 일식의 왕을 쓰러뜨리세요.</p>
         <div class="row" style="justify-content:space-between"><b>캐릭터</b><span>보유 별가루 <span class="gold" id="mGold">0</span> ✨</span></div>
         <div class="cards" id="chars"></div>
         <div class="row">
@@ -79,7 +81,7 @@
           <button id="btnMute">🔊 소리</button>
           <label style="color:var(--sub);font-size:0.85rem"><input type="checkbox" id="chkEndless" /> 무한 모드 (최종 보스 후에도 계속)</label>
         </div>
-        <div class="help"><b>이동</b> 방향키 / WASD / 화면 드래그(가상 조이스틱) · <b>1 2 3</b> 레벨업 선택 · <b>R</b> 다시 뽑기 · <b>Esc</b> 일시정지 · <b>M</b> 소리<br />한 판의 기록·골드는 자동 저장됩니다. 죽어도 모은 별가루로 영구 강화를 사서 더 멀리 가세요.</div>
+        <div class="help"><b>이동</b> ← → / A D · <b>점프</b> ↑ / W / Space (공중에서 한 번 더 — 2단 점프) · 모바일은 화면 드래그 + 점프 버튼 · <b>1 2 3</b> 레벨업 선택 · <b>R</b> 다시 뽑기 · <b>Esc</b> 일시정지 · <b>M</b> 소리<br />한 판의 기록·골드는 자동 저장됩니다. 죽어도 모은 별가루로 영구 강화를 사서 더 멀리 가세요.</div>
         <div class="help" id="best"></div>
       </div>
     </div>
