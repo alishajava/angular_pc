@@ -180,8 +180,8 @@ function addClickFx(x, y, color) { clickFx.push({ x, y, t: performance.now(), co
 // ---------- 키보드 조작 ----------
 // 방향키: 항상 이동 · Space: 가까운 적 공격 · 1 2 3 4: 스킬 · 5 6: 점멸/회복 · Tab: WASD 이동 모드(켜면 W A S D 가 이동)
 const KB_KEY = 'moba-kbmode-v1'
-let kbMode = false
-try { kbMode = localStorage.getItem(KB_KEY) === '1' } catch { /* noop */ }
+let kbMode = true // 기본: WASD/방향키 이동 (Tab 으로 롤 방식 QWER 모드와 전환)
+try { const v = localStorage.getItem(KB_KEY); if (v === '0') kbMode = false } catch { /* noop */ }
 const held = {}
 let kbMoving = false
 let lastKb = 0
