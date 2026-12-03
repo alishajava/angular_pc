@@ -297,7 +297,7 @@ function ejectCasing(shell) {
   fx.chip(at.x, at.y, at.z, rx * kv + (Math.random() - 0.5), 3.2, rz * kv + (Math.random() - 0.5), shell ? 0xd33a2a : 0xd9a441, shell ? 0.035 : 0.02, shell ? 0.035 : 0.02, shell ? 0.085 : 0.05, 1.6)
 }
 
-function hurtEnemy(e, dmg, head, at) {
+function hurtEnemy(e, dmg, head, at, byAlly = false) {
   if (e.dead) return
   e.hp -= dmg
   e.flash = 1
@@ -307,11 +307,162 @@ function hurtEnemy(e, dmg, head, at) {
     e.deadT = 0
     kills++
     const gain = e.def.score + (head ? 50 : 0)
-    score += gain
-    sfx.kill()
-    toastSmall(`+${gain}${head ? '  헤드샷!' : ''}`)
+    if (byAlly) { score += Math.round(gain * 0.5) } else {
+      score += gain
+      sfx.kill()
+      toastSmall(`+${gain}${head ? '  헤드샷!' : ''}`)
+    }
     if (Math.random() < 0.28) dropPickup(e.x, e.z)
-  } else sfx.hit(head)
+  } else if (!byAlly) sfx.hit(head)
+}
+
+// ---------- 아군 (AI 팀원 2명) + 자동 난이도 보정 ----------
+// 팀원은 가까운 적을 알아서 쏘고, 적이 없으면 플레이어 곁을 따라다닌다. 쓰러지면 잠시 뒤 되살아난다.
+// 자동 보정(assist 0~1): 죽거나 체력이 위험하면 올라가 → 팀원이 세지고·빨리 부활하고·적이 덜 정확하고·적 수가 줄어든다.
+// 잘 버티면 서서히 내려간다. 값은 브라우저에 저장된다.
+const ASSIST_KEY = 'fps-assist-v1'
+let assist = 0.35
+try { const v = parseFloat(localStorage.getItem(ASSIST_KEY)); if (Number.isFinite(v)) assist = clamp(v, 0.1, 1) } catch { /* noop */ }
+function saveAssist() { try { localStorage.setItem(ASSIST_KEY, assist.toFixed(3)) } catch { /* noop */ } }
+// 지금 순간의 보정치: 체력이 40% 아래면 잠시 더 도와준다
+const assistNow = () => clamp(assist + (P.health / P.maxHealth < 0.4 ? 0.15 : 0), 0, 1)
+function adjustAssist(hpFrac) {
+  assist = clamp(assist + (hpFrac < 0.5 ? 0.05 : hpFrac > 0.8 ? -0.04 : 0), 0.1, 1)
+  saveAssist()
+}
+let allies = []
+const allyEnv = { px: 0, pz: 0, py: 0, colliders, others: [], shoot(a) { allyShoot(a) }, melee() {} }
+const allyHp = () => Math.round(160 * (1 + 0.6 * assistNow()))
+const allyMarkGeo = new THREE.OctahedronGeometry(0.1)
+function makeAlly(i) {
+  const e = makeEnemy(i === 0 ? 'ally' : 'ally2')
+  e.def = { ...e.def } // 따라다닐 땐 가까이, 싸울 땐 거리 유지: 능력치를 개별로 조정
+  e.ally = true
+  e.name = e.def.name
+  e.maxHp = e.hp = allyHp()
+  e.respT = 0
+  e.tgtE = null
+  const mark = new THREE.Mesh(allyMarkGeo, new THREE.MeshBasicMaterial({ color: i === 0 ? 0x66b8ff : 0x5fe6d8 }))
+  mark.position.y = 2.15
+  mark.scale.set(1, 1.5, 1)
+  e.group.add(mark)
+  e.mark = mark
+  scene.add(e.group)
+  return e
+}
+function placeNearPlayer(a, i) {
+  for (let k = 0; k < 20; k++) {
+    const side = i === 0 ? -1 : 1
+    const off = 2 + k * 0.5
+    const x = P.x + Math.cos(P.yaw) * side * off + Math.sin(P.yaw) * 1.5
+    const z = P.z - Math.sin(P.yaw) * side * off + Math.cos(P.yaw) * 1.5
+    const p = { x, z }
+    resolveXZ(colliders, p, 0.45, 0, 1.8)
+    if (Math.hypot(p.x - x, p.z - z) < 0.01) { setEnemyPos(a, x, z); return }
+  }
+  setEnemyPos(a, P.x + 2 * (i ? 1 : -1), P.z + 2)
+}
+function resetAllies() {
+  for (const a of allies) scene.remove(a.group)
+  allies = [makeAlly(0), makeAlly(1)]
+  allies.forEach((a, i) => placeNearPlayer(a, i))
+}
+function reviveAlly(a, i) {
+  a.dead = false; a.deadT = 0
+  a.maxHp = a.hp = allyHp()
+  a.group.rotation.x = 0
+  a.group.position.y = 0
+  for (const m of a.mats) { m.transparent = false; m.opacity = 1 }
+  placeNearPlayer(a, i)
+  a.flash = 1
+  toastSmall(`${a.name} 합류!`)
+}
+function reviveAlliesFull() {
+  allies.forEach((a, i) => { if (a.dead) reviveAlly(a, i); else { a.maxHp = allyHp(); a.hp = a.maxHp } })
+}
+function hurtAlly(a, d) {
+  if (a.dead) return
+  a.hp -= d
+  a.flash = 1
+  if (a.hp <= 0) {
+    a.dead = true
+    a.deadT = 0
+    a.respT = 14 - 8 * assistNow() // 도움이 클수록 빨리 돌아온다
+    toastSmall(`${a.name} 쓰러짐 — ${Math.ceil(a.respT)}초 뒤 복귀`)
+  }
+}
+function enemyShootAlly(e, a) {
+  if (a.dead) return
+  const def = e.def
+  const ex = e.x, ey = 1.45 * def.scale, ez = e.z
+  const dx = a.x - ex, dy = 1.15 - ey, dz = a.z - ez
+  const L = Math.hypot(dx, dy, dz) || 1
+  const blockT = rayWorld(colliders, ex, ey, ez, dx / L, dy / L, dz / L, L)
+  const blocked = blockT < L - 0.35
+  const hit = !blocked && Math.random() < clamp(def.acc * (1.05 - L / 55) * 0.8, 0.08, 0.8)
+  const origin = new THREE.Vector3(ex + Math.sin(e.yaw) * 0.5, ey, ez + Math.cos(e.yaw) * 0.5)
+  const end = blocked ? new THREE.Vector3(ex + (dx / L) * blockT, ey + (dy / L) * blockT, ez + (dz / L) * blockT) : new THREE.Vector3(a.x + (Math.random() - 0.5) * 0.6, 1.15, a.z + (Math.random() - 0.5) * 0.6)
+  tracer(origin, end, 0xff7a4a, 0.09)
+  const dp = Math.hypot(P.x - ex, P.z - ez)
+  sfx.enemyShot(clamp(0.5 - dp / 70, 0.05, 0.4))
+  if (hit) hurtAlly(a, def.dmg)
+}
+function allyShoot(a) {
+  const t = a.tgtE
+  if (!t || t.dead) return
+  const ex = a.x, ey = 1.45, ez = a.z
+  const dx = t.x - ex, dy = 1.2 * t.def.scale - ey, dz = t.z - ez
+  const L = Math.hypot(dx, dy, dz) || 1
+  const blockT = rayWorld(colliders, ex, ey, ez, dx / L, dy / L, dz / L, L)
+  const blocked = blockT < L - 0.35
+  const k = assistNow()
+  const hit = !blocked && Math.random() < clamp(a.def.acc * (1.05 - L / 60) * (1 + 0.3 * k), 0.1, 0.92)
+  const origin = new THREE.Vector3(ex + Math.sin(a.yaw) * 0.5, ey, ez + Math.cos(a.yaw) * 0.5)
+  const end = blocked ? new THREE.Vector3(ex + (dx / L) * blockT, ey + (dy / L) * blockT, ez + (dz / L) * blockT) : new THREE.Vector3(t.x + (Math.random() - 0.5) * 0.5, 1.2 * t.def.scale, t.z + (Math.random() - 0.5) * 0.5)
+  tracer(origin, end, 0x6ab0ff, 0.08)
+  const dp = Math.hypot(P.x - ex, P.z - ez)
+  sfx.enemyShot(clamp(0.45 - dp / 80, 0.04, 0.3))
+  if (hit) hurtEnemy(t, a.def.dmg * (1 + 0.8 * k), false, end, true)
+}
+function updateAllies(dt) {
+  const alive = enemies.filter((e) => !e.dead)
+  allyEnv.others = allies.concat(alive)
+  allies.forEach((a, i) => {
+    if (a.dead) {
+      updateEnemy(a, dt, allyEnv) // 쓰러지는 모션
+      a.respT -= dt
+      if (a.respT <= 0) reviveAlly(a, i)
+      return
+    }
+    a.mark.rotation.y += dt * 2
+    a.mark.position.y = 2.15 + Math.sin(t * 3 + i) * 0.05
+    a.hp = Math.min(a.maxHp, a.hp + dt * 1.2) // 천천히 회복
+    // 가장 가까운 적을 목표로
+    let best = null, bd = 1e9
+    for (const e of alive) { const d = Math.hypot(e.x - a.x, e.z - a.z); if (d < bd) { bd = d; best = e } }
+    const farFromPlayer = Math.hypot(a.x - P.x, a.z - P.z) > 28
+    a.tgtE = best && bd < 55 && !farFromPlayer ? best : null
+    if (a.tgtE) {
+      allyEnv.px = best.x; allyEnv.pz = best.z; allyEnv.py = 1.2 * best.def.scale + 0.35
+      a.def.keep = best.def.melee ? 16 : 13 // 돌격병은 멀리서 먼저 쏜다
+    } else {
+      // 플레이어 곁(좌우 뒤쪽)으로 모인다
+      const side = i === 0 ? -1 : 1
+      allyEnv.px = P.x + Math.cos(P.yaw) * side * 3 + Math.sin(P.yaw) * 3
+      allyEnv.pz = P.z - Math.sin(P.yaw) * side * 3 + Math.cos(P.yaw) * 3
+      allyEnv.py = 1.5
+      a.def.keep = 1.5
+    }
+    updateEnemy(a, dt, allyEnv)
+  })
+}
+function updateAlliesHUD() {
+  const el = $('allies')
+  const lv = assist < 0.25 ? '낮음' : assist < 0.55 ? '보통' : assist < 0.8 ? '높음' : '최대'
+  const key = allies.map((a) => `${a.dead ? Math.ceil(a.respT) : 'ok'}${Math.round((a.hp / a.maxHp) * 20)}`).join('|') + lv
+  if (updateAlliesHUD.key === key) return
+  updateAlliesHUD.key = key
+  el.innerHTML = allies.map((a, i) => `<div class="row"><span style="color:${i ? '#5fe6d8' : '#66b8ff'}">◆ ${a.name}</span> ${a.dead ? `<small>복귀 ${Math.ceil(a.respT)}초</small>` : ''}<div class="bar"><i style="width:${a.dead ? 0 : Math.round((a.hp / a.maxHp) * 100)}%"></i></div></div>`).join('') + `<small>🛡 자동 보정: ${lv}</small>`
 }
 
 // ---------- 근접 칼 ----------
@@ -631,6 +782,7 @@ function updatePickups(dt) {
 const enemyEnv = {
   px: 0, pz: 0, py: 0, colliders, others: enemies,
   shoot(e) {
+    if (e.tgtAlly) return enemyShootAlly(e, e.tgtAlly)
     const def = e.def
     const ex = e.x
     const ey = 1.45 * def.scale
@@ -644,7 +796,7 @@ const enemyEnv = {
     // 엄폐물이 가로막고 있으면 총알은 엄폐물에 맞는다
     const blockT = rayWorld(colliders, ex, ey, ez, dx / L, dy / L, dz / L, L)
     const blocked = blockT < L - 0.35
-    const pHit = clamp(def.acc * (1.05 - L / 55) * (moving ? 0.8 : 1) * (1 - 0.2 * P.crouch), 0.1, 0.85)
+    const pHit = clamp(def.acc * (1.05 - L / 55) * (moving ? 0.8 : 1) * (1 - 0.2 * P.crouch) * (1 - 0.25 * assistNow()), 0.08, 0.85)
     const hit = !blocked && Math.random() < pHit
     const off = hit ? 0 : 1.2
     const origin = new THREE.Vector3(ex + Math.sin(e.yaw) * 0.5, ey, ez + Math.cos(e.yaw) * 0.5)
@@ -657,7 +809,10 @@ const enemyEnv = {
     sfx.enemyShot(clamp(1 - L / 60, 0.2, 1))
     if (hit) damagePlayer(def.dmg, e.x, e.z)
   },
-  melee(e) { if (Math.hypot(P.x - e.x, P.z - e.z) < 2.4) damagePlayer(e.def.dmg, e.x, e.z) },
+  melee(e) {
+    if (e.tgtAlly) { if (Math.hypot(e.tgtAlly.x - e.x, e.tgtAlly.z - e.z) < 2.4) hurtAlly(e.tgtAlly, e.def.dmg * 1.2); return }
+    if (Math.hypot(P.x - e.x, P.z - e.z) < 2.4) damagePlayer(e.def.dmg, e.x, e.z)
+  },
 }
 function randSpawn() {
   for (let i = 0; i < 40; i++) {
@@ -685,7 +840,7 @@ function spawnEnemy(type, x, z) {
 }
 function startWave(n) {
   wave = n
-  const total = Math.min(40, 5 + n * 3)
+  const total = Math.max(4, Math.round(Math.min(40, 5 + n * 3) * (1 - 0.18 * assist)))
   queue = []
   for (let i = 0; i < total; i++) {
     let type = 'grunt'
@@ -705,6 +860,8 @@ function updateWaves(dt) {
     if (breakT <= 0) {
       const bonus = 200 + wave * 50
       score += bonus
+      adjustAssist(P.health / P.maxHealth)
+      reviveAlliesFull()
       P.health = Math.min(P.maxHealth, P.health + 25)
       WEAPONS.forEach((w, i) => { P.ammo[i].reserve = Math.min(w.reserveMax, P.ammo[i].reserve + Math.ceil(w.reserveMax * 0.3)) })
       P.grenades = Math.min(GREN_MAX, P.grenades + 1)
@@ -740,6 +897,8 @@ function damagePlayer(d, sx, sz) {
   if (P.health <= 0) die()
 }
 function die() {
+  assist = clamp(assist + 0.15, 0, 1)
+  saveAssist()
   P.health = 0
   state = 'dead'
   mouseDown = false
@@ -764,6 +923,7 @@ function startGame() {
   Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0 })
   P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
+  resetAllies()
   score = 0
   kills = 0
   t = 0
@@ -802,6 +962,7 @@ function updateHUD(dt) {
   $('res').textContent = a.reserve
   $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]   🔪 칼 [V]`
   $('gren').style.opacity = P.grenades > 0 ? '0.95' : '0.4'
+  updateAlliesHUD()
   // 조준선: 퍼짐에 따라 벌어진다
   const gap = 5 + (w.spread + P.bloom + (Math.hypot(P.vx, P.vz) > 1 ? 0.008 : 0)) * 900
   const c = $('cross').children
@@ -840,6 +1001,15 @@ function updateHUD(dt) {
     if (Math.hypot(px, py) > 60) continue
     rg.fillStyle = e.type === 'heavy' ? '#ff9a3a' : '#ff4b3b'
     rg.beginPath(); rg.arc(px, py, e.type === 'heavy' ? 4.5 : 3, 0, 6.3); rg.fill()
+  }
+  for (const a of allies) {
+    if (a.dead) continue
+    const dx = a.x - P.x, dz = a.z - P.z
+    const c = Math.cos(P.yaw), s = Math.sin(P.yaw)
+    const px = (dx * c - dz * s) * (60 / 45), py = (dx * s + dz * c) * (60 / 45)
+    if (Math.hypot(px, py) > 60) continue
+    rg.fillStyle = '#4aa8ff'
+    rg.beginPath(); rg.arc(px, py, 3.6, 0, 6.3); rg.fill()
   }
   for (const p of pickups) {
     const dx = p.x - P.x
@@ -939,12 +1109,19 @@ function update(dt) {
   if (!mouseDown) P.fired = false
   if (P.flashT > 0) { P.flashT -= dt; if (P.flashT <= 0) { vms[P.weapon].userData.flash.visible = false; muzzleLight.intensity = 0 } }
   // 적
-  enemyEnv.px = P.x
-  enemyEnv.pz = P.z
-  enemyEnv.py = P.y + eyeH()
-  for (const e of enemies) updateEnemy(e, dt, enemyEnv)
+  for (const e of enemies) {
+    // 목표 선택: 플레이어를 우선하되, 아군이 훨씬 가까우면 아군을 노린다
+    let tx = P.x, tz = P.z, ty = P.y + eyeH()
+    e.tgtAlly = null
+    let bd = Math.hypot(P.x - e.x, P.z - e.z) * 0.85
+    for (const a of allies) if (!a.dead) { const d = Math.hypot(a.x - e.x, a.z - e.z); if (d < bd) { bd = d; e.tgtAlly = a } }
+    if (e.tgtAlly) { tx = e.tgtAlly.x; tz = e.tgtAlly.z; ty = 1.55 }
+    enemyEnv.px = tx; enemyEnv.pz = tz; enemyEnv.py = ty
+    updateEnemy(e, dt, enemyEnv)
+  }
   enemies = enemies.filter((e) => { if (e.dead && e.deadT > 5) { scene.remove(e.group); return false } return true })
-  enemyEnv.others = enemies
+  enemyEnv.others = enemies.concat(allies)
+  updateAllies(dt)
   updatePickups(dt)
   updateGrenades(dt)
   updateTrajectory()
@@ -1014,4 +1191,4 @@ function frame(now) {
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
-window.__fps = { P, rayWorld, colliders, enemyEnv, get state() { return state }, get enemies() { return enemies }, get wave() { return wave }, get score() { return score }, get kills() { return kills }, startGame, spawnEnemy, fire, throwGrenade, grenades, scene, camera, keys, clearQueue: () => { queue.length = 0 }, setMouse: (v) => { mouseDown = v } }
+window.__fps = { get allies() { return allies }, get assist() { return assist }, hurtAlly, P, rayWorld, colliders, enemyEnv, get state() { return state }, get enemies() { return enemies }, get wave() { return wave }, get score() { return score }, get kills() { return kills }, startGame, spawnEnemy, fire, throwGrenade, grenades, scene, camera, keys, clearQueue: () => { queue.length = 0 }, setMouse: (v) => { mouseDown = v } }

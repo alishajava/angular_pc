@@ -5,6 +5,8 @@ import { resolveXZ, rayWorld } from './world.js'
 export const ETYPES = {
   grunt: { name: '병사', hp: 70, speed: 3.5, scale: 1.0, body: '#3d6b48', head: '#d9b48f', range: 30, keep: 15, fireRate: 1.1, burst: 1, dmg: 5, acc: 0.6, score: 100, melee: false },
   runner: { name: '돌격병', hp: 42, speed: 6.4, scale: 0.95, body: '#a83a3a', head: '#e0b890', range: 2, keep: 0, fireRate: 0.9, burst: 0, dmg: 10, acc: 1, score: 120, melee: true },
+  ally: { name: '알파', hp: 160, speed: 4.6, scale: 1.0, body: '#2f6fd0', head: '#e0b890', range: 38, keep: 13, fireRate: 0.6, burst: 2, dmg: 13, acc: 0.72, score: 0, melee: false },
+  ally2: { name: '브라보', hp: 160, speed: 4.6, scale: 1.0, body: '#1f9a96', head: '#d9b48f', range: 38, keep: 13, fireRate: 0.6, burst: 2, dmg: 13, acc: 0.72, score: 0, melee: false },
   heavy: { name: '중무장', hp: 340, speed: 2.1, scale: 1.4, body: '#4a4f66', head: '#8d93a6', range: 34, keep: 18, fireRate: 1.8, burst: 3, dmg: 6, acc: 0.55, score: 400, melee: false },
 }
 
