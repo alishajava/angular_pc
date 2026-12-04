@@ -46,6 +46,18 @@
   .empty b { display:block; font-size:2rem; margin-bottom:6px; }
   .io { display:flex; gap:8px; justify-content:center; margin-top:18px; }
   .io button { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:8px 16px; border-radius:99px; font-size:.85rem; }
+  details.safe { margin-top:16px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; font-size:.88rem; }
+  details.safe summary { cursor:pointer; font-weight:700; }
+  details.safe summary small { font-weight:500; margin-left:6px; }
+  details.safe p { color:var(--sub); margin:8px 0; line-height:1.5; }
+  details.safe .opt { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
+  details.safe .row2 { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; }
+  details.safe button { border:1px solid var(--line); background:var(--bg); color:var(--ink); padding:6px 12px; border-radius:99px; font-size:.82rem; }
+  details.safe button.pri { background:var(--accent); color:#fff; border-color:transparent; font-weight:600; }
+  details.safe input[type=password] { flex:1; min-width:140px; padding:7px 10px; font:inherit; font-size:.85rem; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  details.safe .st { font-size:.82rem; margin-top:6px; }
+  details.safe .ok { color:#2f9e5a; } details.safe .bad { color:var(--danger); }
+  details.safe a { color:var(--accent); }
   footer { margin-top:14px; text-align:center; color:var(--sub); font-size:.8rem; }
 </style>
 </head>
@@ -72,16 +84,229 @@
     <button id="importBtn">⬆ 가져오기</button>
     <input type="file" id="importFile" accept="application/json,.json" hidden />
   </div>
-  <footer>더블클릭으로 수정 · ⭐ 중요 표시는 맨 위로 · 자동 저장돼요 (이 브라우저에만) · 내보내기 파일로 다른 기기에 옮길 수 있어요</footer>
+  <details class="safe" id="safe">
+    <summary>💾 안전하게 저장하기 <small id="safeBadge"></small></summary>
+    <p>브라우저 데이터를 지우면 이 앱의 저장분도 같이 사라져요. 아래 중 하나(또는 둘 다)를 연결하면 <b>바뀔 때마다 자동으로 밖에도 저장</b>돼요.</p>
+    <div class="opt">
+      <b>📁 내 컴퓨터의 파일</b> <small id="fileSup"></small>
+      <p>OneDrive·구글 드라이브·Dropbox 폴더에 만들면 클라우드에도 자동 백업돼요. 데이터를 지운 뒤에는 <b>기존 파일 열기</b>로 다시 연결하면 복구돼요.</p>
+      <div class="row2"><button class="pri" id="fileNew">새 파일 만들기</button><button id="fileOpen">기존 파일 열기</button><button id="fileAuth" hidden>권한 다시 허용</button><button id="fileOff" hidden>연결 해제</button></div>
+      <div class="st" id="fileSt"></div>
+    </div>
+    <div class="opt">
+      <b>☁ GitHub 비공개 Gist</b> <small>(모든 기기·브라우저)</small>
+      <p>GitHub 계정이 있으면 어디서든 같은 목록을 써요. <a id="ghLink" href="https://github.com/settings/tokens/new?description=app-sync&scopes=gist" target="_blank" rel="noopener">토큰 만들기</a>(권한은 <b>gist</b> 하나만 체크) → 복사해서 아래에 붙여넣기. 내용은 본인 계정의 비공개 Gist 한 개에만 저장돼요(주소를 아는 사람은 볼 수 있어요). 토큰은 이 브라우저에만 보관되니, 데이터를 지운 뒤엔 토큰을 다시 붙여넣으면 복구돼요.</p>
+      <div class="row2"><input type="password" id="ghToken" placeholder="ghp_… 토큰 붙여넣기" autocomplete="off" /><button class="pri" id="ghOn">연결</button><button id="ghOff" hidden>연결 해제</button></div>
+      <div class="st" id="ghSt"></div>
+    </div>
+  </details>
+  <footer>더블클릭으로 수정 · ⭐ 중요 표시는 맨 위로 · 자동 저장돼요 · 브라우저 데이터를 지워도 남기려면 위 「안전하게 저장하기」를 연결하세요</footer>
 </div>
 <script>
+/* SYNC:BEGIN — 공용 외부 저장 모듈 (원본: shared/app-sync.js, 앱 HTML 에는 shared/inline-sync.py 가 복사해 넣는다)
+ * 브라우저 데이터를 지워도 남도록, 바뀔 때마다 (1) 내 컴퓨터의 파일, (2) GitHub 비공개 Gist 에 자동 저장한다.
+ * 앱은 createSync({ id, name, payload, size, replace, merge, getUpdated }) 만 넘기면 된다. */
+function createSync(cfg) {
+  const GNAME = cfg.id + '-sync'
+  const GFILE = cfg.id + '.json'
+  const GH_KEY = cfg.id + '-gh-v1'
+  const state = { fileSupported: typeof window.showSaveFilePicker === 'function', fileName: '', fileState: 'none', fileAt: 0, ghLogin: '', ghState: 'none', ghAt: 0, msg: '' }
+  let fileHandle = null
+  let gh = null
+  let timer = null
+  let busy = false
+  let again = false
+  const emit = () => { try { cfg.onChange && cfg.onChange(state) } catch (e) { /* noop */ } }
+
+  // ---- IndexedDB: 파일 핸들 보관 ----
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('app-sync', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const idbGet = async (k) => { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null) }) } catch (e) { return null } }
+  const idbSet = async (k, v) => { try { const db = await idb(); await new Promise((res) => { const tx = db.transaction('kv', 'readwrite'); if (v === null) tx.objectStore('kv').delete(k); else tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = res }) } catch (e) { /* noop */ } }
+
+  const envelope = () => ({ app: cfg.id, version: 2, updatedAt: cfg.getUpdated() || Date.now(), data: cfg.payload() })
+  const unwrap = (env) => (env && env.data ? env.data : env)
+  const stamp = (env) => (env && env.updatedAt) || 0
+  const countOf = (env) => { try { return cfg.size(unwrap(env)) } catch (e) { return 0 } }
+
+  // ---- 파일 ----
+  const FTYPES = [{ description: 'JSON 백업 파일', accept: { 'application/json': ['.json'] } }]
+  async function perm(h, ask) {
+    const o = { mode: 'readwrite' }
+    try {
+      if ((await h.queryPermission(o)) === 'granted') return true
+      if (ask && (await h.requestPermission(o)) === 'granted') return true
+    } catch (e) { /* noop */ }
+    return false
+  }
+  async function fileRead(h) { const f = await h.getFile(); const t = await f.text(); return t.trim() ? JSON.parse(t) : null }
+  async function fileWrite(h, text) { const w = await h.createWritable(); await w.write(text); await w.close() }
+
+  // ---- GitHub Gist ----
+  async function ghFetch(path, opt = {}) {
+    return fetch('https://api.github.com' + path, { ...opt, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + gh.token, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } })
+  }
+  const ghSave = () => { try { localStorage.setItem(GH_KEY, JSON.stringify(gh)) } catch (e) { /* noop */ } }
+  async function ghRead() {
+    if (!gh.gistId) return null
+    const r = await ghFetch('/gists/' + gh.gistId)
+    if (r.status === 404) { gh.gistId = ''; ghSave(); return null }
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+    const g = await r.json()
+    const f = g.files && g.files[GFILE]
+    if (!f) return null
+    const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content
+    return text && text.trim() ? JSON.parse(text) : null
+  }
+  async function ghWrite(text) {
+    if (!gh.gistId) {
+      const r = await ghFetch('/gists', { method: 'POST', body: JSON.stringify({ description: GNAME, public: false, files: { [GFILE]: { content: text } } }) })
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? '토큰 권한(gist)을 확인해 주세요' : 'GitHub 오류 ' + r.status)
+      gh.gistId = (await r.json()).id
+      ghSave()
+      return
+    }
+    const r = await ghFetch('/gists/' + gh.gistId, { method: 'PATCH', body: JSON.stringify({ files: { [GFILE]: { content: text } } }) })
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+  }
+
+  // ---- 밖으로 저장 (바뀐 뒤 0.7초 모아서) ----
+  function schedulePush() {
+    if (!fileHandle && !gh) return
+    clearTimeout(timer)
+    timer = setTimeout(pushNow, 700)
+  }
+  async function pushNow() {
+    if (busy) { again = true; return }
+    busy = true
+    try {
+      const text = JSON.stringify(envelope(), null, 2)
+      if (fileHandle) {
+        if (await perm(fileHandle, false)) {
+          try { await fileWrite(fileHandle, text); state.fileState = 'ok'; state.fileAt = Date.now() } catch (e) { state.fileState = 'error'; state.msg = '파일 저장 실패: ' + e.message }
+        } else state.fileState = 'perm'
+      }
+      if (gh) {
+        try { await ghWrite(text); state.ghState = 'ok'; state.ghAt = Date.now() } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message }
+      }
+    } finally { busy = false; emit(); if (again) { again = false; schedulePush() } }
+  }
+
+  // 새로 연결할 때: 저장된 쪽에 내용이 있는지에 따라 가져오기/합치기/올리기를 정한다
+  async function resolveConnect(remote, where) {
+    const rc = countOf(remote)
+    const lc = (() => { try { return cfg.size(cfg.payload()) } catch (e) { return 0 } })()
+    if (!rc) return 'push'
+    if (!lc) { cfg.replace(unwrap(remote), stamp(remote)); state.msg = `${where}에서 ${rc}개를 불러왔어요`; return 'pulled' }
+    if (confirm(`${where}에 ${rc}개, 이 브라우저에 ${lc}개가 있어요.\n\n[확인] 둘을 합쳐서 계속 저장\n[취소] 연결하지 않음`)) { cfg.merge(unwrap(remote)); state.msg = `${where}의 내용을 합쳤어요`; return 'merged' }
+    return 'cancel'
+  }
+
+  const api = {
+    state,
+    schedulePush,
+    pushNow,
+    async init() {
+      try { const g = JSON.parse(localStorage.getItem(GH_KEY) || 'null'); if (g && g.token) { gh = g; state.ghState = 'idle'; state.ghLogin = g.login || '' } } catch (e) { /* noop */ }
+      const h = await idbGet('handle:' + cfg.id)
+      if (h) { fileHandle = h; state.fileName = h.name; state.fileState = (await perm(h, false)) ? 'idle' : 'perm' }
+      emit()
+      // 시작할 때: 저장된 쪽이 더 최신이면 가져온다
+      const cands = []
+      if (fileHandle && state.fileState === 'idle') { try { cands.push(await fileRead(fileHandle)) } catch (e) { state.fileState = 'error'; state.msg = '파일을 읽지 못했어요' } }
+      if (gh) { try { cands.push(await ghRead()) } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message } }
+      const best = cands.filter((c) => c && countOf(c) >= 0).sort((a, b) => stamp(b) - stamp(a))[0]
+      if (best && stamp(best) > (cfg.getUpdated() || 0)) { cfg.replace(unwrap(best), stamp(best)); state.msg = '저장해 둔 최신 내용을 불러왔어요' }
+      if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'
+      if (gh && state.ghState === 'idle') state.ghState = 'ok'
+      emit()
+    },
+    // 파일: 새로 만들기 / 기존 파일 열기
+    async linkFile(mode) {
+      let h
+      try {
+        if (mode === 'new') h = await window.showSaveFilePicker({ suggestedName: cfg.id + '-backup.json', types: FTYPES })
+        else [h] = await window.showOpenFilePicker({ types: FTYPES })
+      } catch (e) { return }
+      if (!(await perm(h, true))) { state.msg = '파일 쓰기 권한이 필요해요'; emit(); return }
+      let remote = null
+      try { remote = await fileRead(h) } catch (e) { remote = null }
+      const r = await resolveConnect(remote, '파일')
+      if (r === 'cancel') { emit(); return }
+      fileHandle = h
+      state.fileName = h.name
+      await idbSet('handle:' + cfg.id, h)
+      await pushNow()
+    },
+    async reauthFile() { if (fileHandle && (await perm(fileHandle, true))) { state.fileState = 'idle'; let r = null; try { r = await fileRead(fileHandle) } catch (e) { /* noop */ } if (r && stamp(r) > (cfg.getUpdated() || 0)) cfg.replace(unwrap(r), stamp(r)); await pushNow() } },
+    async unlinkFile() { fileHandle = null; state.fileName = ''; state.fileState = 'none'; await idbSet('handle:' + cfg.id, null); emit() },
+    // GitHub: 토큰으로 연결
+    async connectGithub(token) {
+      token = (token || '').trim()
+      if (!token) throw new Error('토큰을 입력해 주세요')
+      const prev = gh
+      gh = { token, login: '', gistId: '' }
+      try {
+        const u = await ghFetch('/user')
+        if (!u.ok) throw new Error(u.status === 401 ? '토큰이 올바르지 않아요' : 'GitHub 연결 실패 (' + u.status + ')')
+        gh.login = (await u.json()).login
+        for (let page = 1; page <= 3 && !gh.gistId; page++) {
+          const l = await ghFetch('/gists?per_page=100&page=' + page)
+          if (!l.ok) break
+          const arr = await l.json()
+          const f = arr.find((g) => g.description === GNAME)
+          if (f) gh.gistId = f.id
+          if (arr.length < 100) break
+        }
+        const remote = gh.gistId ? await ghRead() : null
+        const r = await resolveConnect(remote, 'GitHub')
+        if (r === 'cancel') { gh = prev; emit(); return }
+        ghSave()
+        state.ghLogin = gh.login
+        state.ghState = 'idle'
+        await pushNow()
+      } catch (e) { gh = prev; throw e }
+    },
+    disconnectGithub() { gh = null; try { localStorage.removeItem(GH_KEY) } catch (e) { /* noop */ } state.ghState = 'none'; state.ghLogin = ''; emit() },
+    get gistId() { return gh && gh.gistId },
+  }
+  return api
+}
+/* SYNC:END */
 const KEY = 'app-todo-v1'
+const META_KEY = 'app-todo-meta-v1'
 let todos = []
 try { todos = JSON.parse(localStorage.getItem(KEY)) || [] } catch { todos = [] }
+let meta = { updatedAt: 0 }
+try { meta = JSON.parse(localStorage.getItem(META_KEY)) || meta } catch { /* noop */ }
 let filter = 'all'
 let justAdded = 0
 const $ = (id) => document.getElementById(id)
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(todos)) } catch {} }
+const persistLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(todos)); localStorage.setItem(META_KEY, JSON.stringify(meta)) } catch {} }
+const save = () => { meta.updatedAt = Date.now(); persistLocal(); sync.schedulePush() }
+// 가져오기·불러오기 공통: 형식을 정리한 뒤 합치기 (같은 내용이 이미 있으면 건너뜀)
+const cleanTodos = (arr) => (Array.isArray(arr) ? arr : []).filter((t) => t && typeof t.text === 'string' && t.text.trim())
+  .map((t, i) => ({ id: Number(t.id) || Date.now() + i, text: t.text.trim().slice(0, 120), done: !!t.done, star: !!t.star, due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : '' }))
+function mergeTodos(arr) {
+  const clean = cleanTodos(arr)
+  const same = (a, b) => a.text === b.text && a.due === b.due && a.done === b.done
+  const ids = new Set(todos.map((t) => t.id))
+  let added = 0
+  for (const t of clean) {
+    if (todos.some((x) => same(x, t))) continue
+    while (ids.has(t.id)) t.id++
+    ids.add(t.id); todos.push(t); added++
+  }
+  return { total: clean.length, added }
+}
+const sync = createSync({
+  id: 'app-todo',
+  payload: () => ({ todos }),
+  size: (p) => (p && Array.isArray(p.todos) ? p.todos.length : 0),
+  getUpdated: () => meta.updatedAt,
+  replace: (p, at) => { todos = cleanTodos(p.todos); meta.updatedAt = at || Date.now(); persistLocal(); render() },
+  merge: (p) => { mergeTodos(p.todos); save(); render() },
+  onChange: (s) => renderSync(s),
+})
 const todayStr = () => new Date().toISOString().slice(0, 10)
 $('today').textContent = new Date().toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
 
@@ -136,7 +361,7 @@ document.querySelectorAll('#filters [data-f]').forEach((b) => (b.onclick = () =>
 $('clearDone').onclick = () => { if (todos.some((t) => t.done) && confirm('완료한 일을 모두 지울까요?')) { todos = todos.filter((t) => !t.done); save(); render() } }
 // 내보내기 / 가져오기 (JSON 파일): 다른 브라우저·기기로 옮기거나 백업할 때
 $('exportBtn').onclick = () => {
-  const blob = new Blob([JSON.stringify({ app: 'app-todo', version: 1, todos }, null, 2)], { type: 'application/json' })
+  const blob = new Blob([JSON.stringify({ app: 'app-todo', version: 2, updatedAt: meta.updatedAt || Date.now(), data: { todos }, todos }, null, 2)], { type: 'application/json' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
   a.download = `todo-${todayStr()}.json`
@@ -150,26 +375,43 @@ $('importFile').onchange = async (e) => {
   if (!file) return
   try {
     const data = JSON.parse(await file.text())
-    const arr = Array.isArray(data) ? data : data.todos
+    const arr = Array.isArray(data) ? data : (data.data ? data.data.todos : data.todos)
     if (!Array.isArray(arr)) throw new Error('형식이 달라요')
-    const clean = arr.filter((t) => t && typeof t.text === 'string' && t.text.trim())
-      .map((t, i) => ({ id: Number(t.id) || Date.now() + i, text: t.text.trim().slice(0, 120), done: !!t.done, star: !!t.star, due: /^\d{4}-\d{2}-\d{2}$/.test(t.due || '') ? t.due : '' }))
-    // 현재 목록에 합친다: 같은 내용(글·마감일·완료 여부)이 이미 있으면 건너뜀
-    const same = (a, b) => a.text === b.text && a.due === b.due && a.done === b.done
-    const ids = new Set(todos.map((t) => t.id))
-    let added = 0
-    for (const t of clean) {
-      if (todos.some((x) => same(x, t))) continue
-      while (ids.has(t.id)) t.id++
-      ids.add(t.id); todos.push(t); added++
-    }
+    const { total: clean, added } = mergeTodos(arr)
     save(); render()
-    alert(`${clean.length}개 중 ${added}개를 추가했어요${clean.length - added ? ` (이미 있는 ${clean.length - added}개는 건너뜀)` : ''}.`)
+    alert(`${clean}개 중 ${added}개를 추가했어요${clean - added ? ` (이미 있는 ${clean - added}개는 건너뜀)` : ''}.`)
   } catch (err) {
     alert('가져오지 못했어요. 이 앱에서 내보낸 JSON 파일인지 확인해 주세요.')
   }
 }
+// ---- 안전하게 저장하기 UI ----
+const ago = (t) => (t ? new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '')
+function renderSync(s) {
+  const fOn = s.fileState !== 'none', gOn = s.ghState !== 'none'
+  $('fileSup').textContent = s.fileSupported ? '(Chrome·Edge 데스크톱)' : '(이 브라우저는 지원하지 않아요 — Chrome·Edge 데스크톱에서 쓸 수 있어요)'
+  for (const id of ['fileNew', 'fileOpen']) $(id).disabled = !s.fileSupported
+  $('fileOff').hidden = !fOn
+  $('fileAuth').hidden = s.fileState !== 'perm'
+  $('fileSt').innerHTML = !fOn ? '' : s.fileState === 'perm' ? `<span class="bad">「${s.fileName}」 — 브라우저를 다시 열면 권한 확인이 필요해요. 〈권한 다시 허용〉을 눌러 주세요.</span>` : s.fileState === 'error' ? `<span class="bad">「${s.fileName}」 저장 실패</span>` : `<span class="ok">● 「${s.fileName}」 자동 저장 중${s.fileAt ? ' · 마지막 ' + ago(s.fileAt) : ''}</span>`
+  $('ghOff').hidden = !gOn
+  $('ghSt').innerHTML = !gOn ? '' : s.ghState === 'error' ? `<span class="bad">GitHub 저장 실패 — ${s.msg || ''}</span>` : `<span class="ok">● ${s.ghLogin || 'GitHub'} 계정에 자동 저장 중${s.ghAt ? ' · 마지막 ' + ago(s.ghAt) : ''}</span>`
+  $('safeBadge').innerHTML = fOn || gOn ? '<span class="ok">● 연결됨</span>' : '<span class="bad">● 이 브라우저에만 저장 중</span>'
+  if (s.msg && !(s.fileState === 'error' || s.ghState === 'error')) { toastMsg(s.msg); s.msg = '' }
+}
+function toastMsg(t) { const d = $('today'); const old = d.textContent; d.textContent = '✔ ' + t; setTimeout(() => { d.textContent = old }, 3500) }
+$('fileNew').onclick = () => sync.linkFile('new')
+$('fileOpen').onclick = () => sync.linkFile('open')
+$('fileAuth').onclick = () => sync.reauthFile()
+$('fileOff').onclick = () => { if (confirm('파일 연결을 해제할까요? (파일은 지워지지 않아요)')) sync.unlinkFile() }
+$('ghOn').onclick = async () => {
+  $('ghOn').disabled = true
+  try { await sync.connectGithub($('ghToken').value); $('ghToken').value = ''; render() } catch (e) { alert(e.message || '연결하지 못했어요') }
+  $('ghOn').disabled = false
+}
+$('ghOff').onclick = () => { if (confirm('GitHub 연결을 해제할까요? (Gist 는 지워지지 않아요)')) sync.disconnectGithub() }
+renderSync(sync.state)
 render()
+sync.init().then(() => { render(); renderSync(sync.state) })
 </script>
 </body>
 </html>
