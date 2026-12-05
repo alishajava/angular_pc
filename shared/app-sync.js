@@ -64,6 +64,20 @@ function createSync(cfg) {
     if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
   }
 
+  // ---- 보호: (옵션) 백업보다 이 브라우저의 데이터가 훨씬 적으면 자동으로 덮어쓰지 않는다 (데이터가 지워진 직후의 실수 방지) ----
+  let guarded = false
+  async function guardOk() {
+    if (!cfg.guardShrink || guarded) return true
+    let local = 0
+    try { local = cfg.size(cfg.payload()) } catch (e) { /* noop */ }
+    let rc = 0
+    if (fileHandle && (await perm(fileHandle, false))) { try { rc = Math.max(rc, countOf(await fileRead(fileHandle))) } catch (e) { /* noop */ } }
+    if (gh) { try { rc = Math.max(rc, countOf(await ghRead())) } catch (e) { /* noop */ } }
+    if (rc > 0 && local < rc * 0.5) { state.guard = true; state.msg = `백업(${rc}개)보다 이 브라우저(${local}개)가 훨씬 적어서 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈복원〉을 먼저 눌러 주세요`; return false }
+    guarded = true; state.guard = false
+    return true
+  }
+
   // ---- 밖으로 저장 (바뀐 뒤 0.7초 모아서) ----
   function schedulePush() {
     if (!fileHandle && !gh) return
@@ -74,6 +88,7 @@ function createSync(cfg) {
     if (busy) { again = true; return }
     busy = true
     try {
+      if (!(await guardOk())) return
       const text = JSON.stringify(envelope(), null, 2)
       if (fileHandle) {
         if (await perm(fileHandle, false)) {
@@ -100,21 +115,31 @@ function createSync(cfg) {
     state,
     schedulePush,
     pushNow,
-    async init() {
+    get connected() { return !!(fileHandle || gh) },
+    async init(opts = {}) {
       try { const g = JSON.parse(localStorage.getItem(GH_KEY) || 'null'); if (g && g.token) { gh = g; state.ghState = 'idle'; state.ghLogin = g.login || '' } } catch (e) { /* noop */ }
       const h = await idbGet('handle:' + cfg.id)
       if (h) { fileHandle = h; state.fileName = h.name; state.fileState = (await perm(h, false)) ? 'idle' : 'perm' }
       emit()
-      // 시작할 때: 저장된 쪽이 더 최신이면 가져온다
+      if (opts.pull !== false) await api.pull(false)
+      else { if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'; if (gh && state.ghState === 'idle') state.ghState = 'ok' }
+      emit()
+    },
+    // 저장해 둔 쪽에서 불러오기: force=false 면 더 최신일 때만, true 면 항상(복원)
+    async pull(force) {
       const cands = []
-      if (fileHandle && state.fileState === 'idle') { try { cands.push(await fileRead(fileHandle)) } catch (e) { state.fileState = 'error'; state.msg = '파일을 읽지 못했어요' } }
+      if (fileHandle && (state.fileState === 'idle' || state.fileState === 'ok' || force)) {
+        if (await perm(fileHandle, !!force)) { try { cands.push(await fileRead(fileHandle)); state.fileState = 'idle' } catch (e) { state.fileState = 'error'; state.msg = '파일을 읽지 못했어요' } } else state.fileState = 'perm'
+      }
       if (gh) { try { cands.push(await ghRead()) } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message } }
       const best = cands.filter((c) => c && countOf(c) >= 0).sort((a, b) => stamp(b) - stamp(a))[0]
-      if (best && stamp(best) > (cfg.getUpdated() || 0)) { cfg.replace(unwrap(best), stamp(best)); state.msg = '저장해 둔 최신 내용을 불러왔어요' }
+      if (best && (force || stamp(best) > (cfg.getUpdated() || 0))) { cfg.replace(unwrap(best), stamp(best), !!force); state.msg = force ? '백업에서 복원했어요' : '저장해 둔 최신 내용을 불러왔어요'; guarded = true }
+      else if (force) state.msg = '불러올 백업이 없어요'
       if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'
       if (gh && state.ghState === 'idle') state.ghState = 'ok'
       emit()
     },
+    async forcePush() { guarded = true; clearTimeout(timer); await pushNow() },
     // 파일: 새로 만들기 / 기존 파일 열기
     async linkFile(mode) {
       let h
