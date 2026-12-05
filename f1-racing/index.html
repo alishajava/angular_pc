@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>F1 그랑프리 레이싱</title>
+    <style>
+      html, body {
+        margin: 0;
+        width: 100%;
+        min-height: 100%;
+        background: #0b0d12;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        font-family: 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+        color: #eee;
+        gap: 0.6rem;
+        padding: 0.8rem;
+        box-sizing: border-box;
+      }
+      canvas {
+        border-radius: 8px;
+        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+        max-width: 100%;
+        max-height: calc(100dvh - 6rem);
+        touch-action: none;
+        cursor: pointer;
+      }
+      #hint {
+        font-size: 0.85rem;
+        opacity: 0.8;
+        text-align: center;
+        max-width: 860px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="game" width="960" height="600"></canvas>
+    <div id="hint">🖱 마우스: 도로를 클릭(누르고 있기)하면 그 방향으로 가요 · ↑/W 가속 · ↓/S 브레이크 · ←→/AD 조향 · Space/Shift 부스터 · R 코스 복귀 · 세게 부딪히면 윙·바퀴가 부서져요 · P/Esc 일시정지 · M 소리 · 앞차 뒤에 붙으면 슬립스트림으로 더 빨라져요 (터치: 화면 아래 버튼)</div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

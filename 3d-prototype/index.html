@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D 프로토타입</title>
+    <style>
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: #0b0e14;
+        overflow: hidden;
+        font-family: sans-serif;
+      }
+      #hint {
+        position: fixed;
+        left: 12px;
+        bottom: 10px;
+        color: #eee;
+        font-size: 13px;
+        opacity: 0.8;
+        text-shadow: 0 1px 2px #000;
+      }
+      #quest-banner {
+        position: fixed;
+        top: 14px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(20, 16, 10, 0.72);
+        color: #ffe9a8;
+        padding: 8px 20px;
+        border-radius: 8px;
+        font-size: 14px;
+        text-shadow: 0 1px 2px #000;
+        opacity: 0;
+        transition: opacity 0.4s;
+        pointer-events: none;
+        max-width: 80vw;
+        text-align: center;
+      }
+      #subtitle {
+        position: fixed;
+        bottom: 46px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(12, 14, 20, 0.72);
+        color: #fff;
+        padding: 8px 18px;
+        border-radius: 8px;
+        font-size: 15px;
+        opacity: 0;
+        transition: opacity 0.3s;
+        pointer-events: none;
+        max-width: 80vw;
+        text-align: center;
+      }
+      canvas { display: block; }
+      #coin-hud { position: fixed; top: 14px; right: 16px; background: rgba(20,16,10,.72); color: #ffe27a; padding: 6px 14px; border-radius: 999px; font-weight: 700; font-size: 15px; text-shadow: 0 1px 2px #000; }
+      #toast { position: fixed; top: 58px; right: 16px; background: rgba(20,16,10,.8); color: #fff3c0; padding: 6px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; }
+      #shop-ui { position: fixed; inset: 0; background: rgba(8,10,16,.62); display: none; align-items: center; justify-content: center; z-index: 20; }
+      .shop-box { width: min(620px, 92vw); max-height: 88vh; overflow: auto; background: #1d1810; border: 2px solid #c8a050; border-radius: 16px; padding: 16px; color: #f3e6c8; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+      .shop-head { display: flex; align-items: center; gap: 12px; font-size: 20px; margin-bottom: 8px; }
+      .shop-head b { flex: 1; }
+      .shop-coins { color: #ffe27a; font-weight: 700; }
+      .shop-x { background: #3a2f1c; color: #f3e6c8; border: 1px solid #8a7040; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+      .shop-msg { background: rgba(255,255,255,.06); border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; color: #d8c8a0; }
+      .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+      .shop-item { display: flex; align-items: center; gap: 10px; text-align: left; background: #2a2314; border: 1px solid #5a4a28; border-radius: 12px; padding: 10px; color: inherit; cursor: pointer; font: inherit; }
+      .shop-item:hover:not(:disabled) { background: #3a3018; border-color: #e0b860; }
+      .shop-item.have { opacity: .6; cursor: default; }
+      .si-icon { font-size: 28px; }
+      .si-body { flex: 1; display: flex; flex-direction: column; }
+      .si-body small { color: #bba878; margin-top: 2px; }
+      .si-price { color: #ffe27a; font-weight: 700; white-space: nowrap; }
+      .si-price.poor { color: #ff8a7a; }
+    </style>
+  </head>
+  <body>
+    <div id="hint">WASD/방향키 이동 · Space 점프 · 클릭 후 마우스로 시점 회전 · V 키로 1인칭/3인칭 전환 · 차 근처에서 E 키로 탑승 · 남쪽 길 끝의 상점에서 E 키로 쇼핑 · 금화🪙를 모으세요 · N 새로 시작 · NPC에게 다가가면 인사해요 · 머리 위 노란 표시를 따라 퀘스트를 진행하세요</div>
+    <div id="quest-banner"></div>
+    <div id="coin-hud">🪙 0</div>
+    <div id="toast"></div>
+    <div id="shop-ui"></div>
+    <div id="subtitle"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

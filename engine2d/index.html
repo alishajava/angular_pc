@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>2D 엔진 데모 — 별 모으기</title>
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; background: #05060f; overflow: hidden; user-select: none; touch-action: none; font-family: 'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif; }
+      canvas { position: fixed; inset: 0; display: block; }
+      .tbtn { position: fixed; bottom: 18px; width: 76px; height: 76px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.45); background: rgba(255,255,255,0.14); color: #fff; font-size: 1.6rem; z-index: 5; display: none; touch-action: none; }
+      #bl { left: 16px; } #br { left: 106px; } #bj { right: 18px; }
+    </style>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+    <button class="tbtn" id="bl">◀</button>
+    <button class="tbtn" id="br">▶</button>
+    <button class="tbtn" id="bj">⤒</button>
+    <script type="module" src="/src/demo/main.js"></script>
+  </body>
+</html>
