@@ -193,7 +193,12 @@ export class Game {
     }
     if (dmg <= 0) return 0
     dst.hp -= dmg
+    dst.flashAt = this.time
     dst.lastHitBy = src
+    if (opts.auto && src) {
+      this.emit('autohit', { src, dst, dmg })
+      if (src.kind === 'champ' || dst.kind === 'champ') this.fx.push({ k: 'spark', x: dst.x, y: dst.y, ang: Math.atan2(dst.y - src.y, dst.x - src.x), t: this.time, max: 0.28, color: src.kind === 'champ' ? src.champ.color : '#ffe9a0' })
+    }
     if (dst.kind === 'champ') {
       dst.tookDamageAt = this.time
       if (dst.recall > 0) dst.recall = 0
@@ -246,6 +251,7 @@ export class Game {
         if (this.time - kc.streak.t < 10) kc.streak.n++
         else kc.streak.n = 1
         kc.streak.t = this.time
+        if (kc.human || dst.human) this.emit('streak', { n: kc.streak.n, mine: !!kc.human, first: !this.firstBlood })
         const names = ['', '', '더블킬!', '트리플킬!', '쿼드라킬!', '펜타킬!']
         if (!this.firstBlood) { this.firstBlood = true; this.announce(`첫 번째 처치! ${kc.name}(${kc.champ.name})`, kc.team) }
         else if (kc.streak.n >= 2) this.announce(`${kc.name} ${names[Math.min(5, kc.streak.n)]}`, kc.team)
@@ -257,7 +263,7 @@ export class Game {
     } else if (dst.kind === 'minion') {
       const kc = killer && killer.kind === 'champ' ? killer : null
       const m = dst.mdef
-      if (kc) { kc.gold += m.gold; kc.cs++ }
+      if (kc) { kc.gold += m.gold; kc.cs++; if (kc.human) this.emit('cs', dst) }
       this.giveXpNear(1 - dst.team, dst.x, dst.y, m.xp)
       this.fx.push({ k: 'ring', x: dst.x, y: dst.y, r: 28, t: this.time, max: 0.35, color: '#ffe36a' })
       if (kc && kc.human) this.fx.push({ k: 'text', x: dst.x, y: dst.y - 28, text: `+${m.gold}`, t: this.time, max: 0.9, color: '#ffd23f' })
@@ -447,8 +453,15 @@ export class Game {
     if (u.kind === 'turret') dmg = t.kind === 'minion' ? t.maxHp * 0.42 : TURRET.dmg
     else dmg = u.kind === 'champ' ? u.ad : u.ad
     const ranged = u.kind === 'turret' || u.range > 220
-    if (!ranged) this.dealDamage(u, t, dmg, 'phys', { auto: true })
-    else this.projs.push({ type: 'auto', src: u, team: u.team, x: u.x, y: u.y, target: t, speed: u.kind === 'turret' ? TURRET.speed : u.kind === 'minion' ? 1100 : 1700, dmg, color: u.kind === 'turret' ? '#ffb04a' : u.team === 0 ? '#9ad0ff' : '#ff9a9a' })
+    u.atkAt = this.time
+    u.atkAng = u.face
+    this.emit('attack', { u, t, ranged })
+    if (u.kind === 'champ') this.fx.push({ k: ranged ? 'muzzle' : 'slash', x: u.x, y: u.y, ang: u.face, r: u.r, t: this.time, max: ranged ? 0.14 : 0.2, color: u.champ.color })
+    // 근접은 휘두른 직후(0.09초) 맞는다 → 휘두름과 타격이 따로 느껴진다
+    if (!ranged) {
+      const hitAt = this.time + (u.kind === 'champ' ? 0.09 : 0.06)
+      this.delayed.push({ t: hitAt, fn: () => { if (!t.dead && !u.dead) this.dealDamage(u, t, dmg, 'phys', { auto: true }) } })
+    } else this.projs.push({ type: 'auto', src: u, team: u.team, x: u.x, y: u.y, target: t, speed: u.kind === 'turret' ? TURRET.speed : u.kind === 'minion' ? 1100 : 1700, dmg, color: u.kind === 'turret' ? '#ffb04a' : u.team === 0 ? '#9ad0ff' : '#ff9a9a' })
     return true
   }
   inRange(u, t) { return Math.hypot(t.x - u.x, t.y - u.y) <= u.range + t.r + (u.kind === 'champ' ? u.r * 0.3 : 0) }
@@ -496,6 +509,23 @@ export class Game {
       if (e.kind === 'champ') { if (d < bdC) { bdC = d; bestC = e } } else if (d < bdM) { bdM = d; bestM = e }
     }
     return prefer === 'champ' ? bestC || bestM : bestM || bestC
+  }
+
+  // Space 공격용: 사거리+여유 안에서 챔피언 > 한 대에 죽을 미니언 > 체력 낮은 미니언 > 포탑
+  autoTarget(u, extra = 260) {
+    const reach = u.range + extra
+    let champ = null, cd = 1e9, kill = null, kd = 1e9, weak = null, wh = 1e9, struct = null, sd = 1e9
+    for (const e of this.units) {
+      if (e.dead || e.team === u.team || !this.targetable(e) || e.kind === 'nexus' && e.locked) continue
+      const d = Math.hypot(e.x - u.x, e.y - u.y)
+      if (d > reach + e.r) continue
+      if (e.kind === 'champ') { if (d < cd) { cd = d; champ = e } }
+      else if (e.kind === 'minion') {
+        if (e.hp <= u.ad * 1.0 && d < kd) { kd = d; kill = e }
+        if (e.hp < wh) { wh = e.hp; weak = e }
+      } else if (d < sd) { sd = d; struct = e }
+    }
+    return champ || kill || weak || struct
   }
 
   // ---------- 갱신 ----------
@@ -587,6 +617,7 @@ export class Game {
       if (u.respawn <= 0) {
         const b = BASE[u.team]
         u.dead = false
+        if (u.human) this.emit('respawn', u)
         u.x = b.x + (u.team === 0 ? 120 : -120)
         u.y = b.y + (u.team === 0 ? -120 : 120)
         u.px = u.x

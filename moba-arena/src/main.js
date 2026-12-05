@@ -1,7 +1,7 @@
 // 협곡 아레나 — 화면 · 입력 · HUD
 import { Game, SKILL_KEYS } from './sim.js'
 import { MAP, BASE, LANES, CHAMPS, CHAMP_IDS, ITEMS, MINION, TURRET, XP_TABLE, SUMMONERS, LANE_NAMES } from './data.js'
-import { sfx, unlock, toggleMute, isMuted } from './sfx.js'
+import { sfx, unlock, toggleMute, isMuted, bgm } from './sfx.js'
 
 const $ = (id) => document.getElementById(id)
 const canvas = $('view')
@@ -61,20 +61,60 @@ function startGame() {
   paused = false
   amove = false
   clickFx = []
+  combatT = -99
+  bgm.stop(); bgm.start(); bgm.duck(0)
   for (const id of ['menu', 'end', 'shop', 'pause']) $(id).classList.remove('on')
   toast(`${LANE_NAMES[sel.lane]} 라인 — 첫 미니언이 곧 도착해요. 상점(P)에서 아이템을 사세요!`, 3.2)
 }
 function toast(msg, t = 1.6) { $('toast').textContent = msg; $('toast').classList.add('on'); toastT = t }
+// 화면 왼쪽/오른쪽 위치에 따라 소리를 좌우로, 멀면 작게
+const panFor = (x) => Math.max(-0.8, Math.min(0.8, ((x - cam.x) * Z) / (W / 2) * 0.8))
+const distToMe = (x, y) => { const p = G && G.player; return p ? Math.hypot(x - p.x, y - p.y) : 1e9 }
+let combatT = -99 // 마지막으로 격렬하게 싸운 시각 (배경음악 세기)
+const atkKind = (u) => (u.kind === 'turret' ? 'turret' : u.kind === 'minion' ? 'minion' : u.champ.melee ? 'melee' : u.champ.id === 'archer' ? 'arrow' : 'magic')
 function onGameEvent(type, d) {
-  if (type === 'cast') { if (d.u.human) sfx.cast(d.kind) }
-  else if (type === 'hit') sfx.hit()
-  else if (type === 'hurt') { if (Math.random() < 0.5) sfx.hurt() }
+  if (type === 'attack') {
+    const u = d.u
+    const dist = distToMe(u.x, u.y)
+    if (u.human) { sfx.attack(atkKind(u), 1, panFor(u.x)); combatT = G.time }
+    else if (u.kind === 'champ' && dist < 1100) sfx.attack(atkKind(u), 0.45, panFor(u.x))
+    else if (u.kind === 'minion' && dist < 520) sfx.attack('minion', 0.7, panFor(u.x))
+    else if (u.kind === 'turret' && dist < 1300) sfx.attack('turret', 0.55, panFor(u.x))
+  } else if (type === 'autohit') {
+    const { src, dst } = d
+    const mine = !!src.human
+    const dist = distToMe(dst.x, dst.y)
+    if (dst.kind === 'nexus') { if (dist < 1500 && src.team !== 0) { if (!onGameEvent.nx || G.time - onGameEvent.nx > 1.2) { onGameEvent.nx = G.time; sfx.nexusHit() } } }
+    else if (mine || dst.human || ((src.kind === 'champ' || dst.kind === 'champ') && dist < 900) || (dst.kind === 'turret' && dist < 1000)) {
+      sfx.impact(dst.kind === 'champ' ? 'champ' : dst.kind === 'minion' ? 'minion' : 'turret', mine, panFor(dst.x))
+    }
+    if ((mine || dst.human) && (dst.kind === 'champ' || src.kind === 'champ')) combatT = G.time
+  } else if (type === 'cs') sfx.coin()
+  else if (type === 'streak') { if (d.mine) sfx.streak(Math.min(4, d.n - 1 + (d.first ? 0 : 0))); else sfx.hurt() }
+  else if (type === 'respawn') sfx.respawn()
+  else if (type === 'cast') { if (d.u.human) { sfx.cast(d.kind); combatT = G.time } }
+  else if (type === 'hit') { sfx.hit(); combatT = G.time }
+  else if (type === 'hurt') { if (Math.random() < 0.5) sfx.hurt(); combatT = G.time }
   else if (type === 'kill') sfx.kill()
-  else if (type === 'death') sfx.death()
+  else if (type === 'death') { sfx.death(); bgm.duck(3.5) }
   else if (type === 'level') sfx.level()
   else if (type === 'turret') sfx.turret()
-  else if (type === 'win') { sfx.win(); setTimeout(showEnd, 1500) }
-  else if (type === 'lose') { sfx.lose(); setTimeout(showEnd, 1500) }
+  else if (type === 'win') { bgm.stop(); sfx.win(); setTimeout(showEnd, 1500) }
+  else if (type === 'lose') { bgm.stop(); sfx.lose(); setTimeout(showEnd, 1500) }
+}
+// 배경음악 세기: 시간이 갈수록 서서히 · 교전 중 · 체력이 위험할 때 · 적 챔피언이 가까울 때 올라간다
+let musicTick = 0
+function updateMusic(dt) {
+  musicTick -= dt
+  if (musicTick > 0 || !G || G.winner !== null) return
+  musicTick = 0.4
+  const p = G.player
+  let I = 0.14 + Math.min(0.22, G.time / 1200)
+  if (G.time - combatT < 6) I += 0.42
+  if (!p.dead && p.hp / p.maxHp < 0.35) I += 0.2
+  if (!p.dead) { for (const e of G.units) if (e.kind === 'champ' && !e.dead && e.team !== p.team && Math.hypot(e.x - p.x, e.y - p.y) < 950) { I += 0.18; break } }
+  if (p.dead) I = 0.1
+  bgm.setIntensity(I)
 }
 function showEnd() {
   if (!G || G.winner === null) return
@@ -92,7 +132,7 @@ $('btnAgain').onclick = () => { sfx.click(); startGame() }
 $('btnMenu').onclick = () => { $('end').classList.remove('on'); $('menu').classList.add('on'); running = false }
 $('btnResume').onclick = () => setPaused(false)
 $('btnQuit').onclick = () => { $('pause').classList.remove('on'); $('menu').classList.add('on'); running = false; paused = false }
-function setPaused(v) { if (!running || (G && G.winner !== null)) return; paused = v; $('pause').classList.toggle('on', v) }
+function setPaused(v) { if (!running || (G && G.winner !== null)) return; paused = v; $('pause').classList.toggle('on', v); bgm.duck(v ? 1e6 : 0) }
 
 // ---------- 상점 ----------
 function statText(it) {
@@ -169,7 +209,7 @@ canvas.addEventListener('mousedown', (e) => {
     if (mouse.x >= mm.x && mouse.x <= mm.x + mm.s && mouse.y >= mm.y && mouse.y <= mm.y + mm.s) { tx = ((mouse.x - mm.x) / mm.s) * MAP; ty = ((mouse.y - mm.y) / mm.s) * MAP }
     else {
       const en = enemyAt(tx, ty)
-      if (en) { G.setAttack(p, en); addClickFx(en.x, en.y, '#ff4a4a'); return }
+      if (en) { G.setAttack(p, en); addClickFx(en.x, en.y, '#ff4a4a'); sfx.attackOrder(); return }
     }
     G.setMove(p, tx, ty)
     addClickFx(tx, ty, '#7dffa0')
@@ -199,10 +239,30 @@ function aimWorld() {
   return { x: p.x + Math.cos(p.face) * 600, y: p.y + Math.sin(p.face) * 600 }
 }
 function autoAttack(p) {
-  const t = G.findTarget(p, p.range + 350, 'champ')
-  if (!t) { toast('가까운 적이 없어요', 0.8); return }
+  const t = G.autoTarget(p)
+  if (!t) { toast('가까운 적이 없어요', 0.8); return false }
   G.setAttack(p, t)
   addClickFx(t.x, t.y, '#ff4a4a')
+  return true
+}
+// Space 를 누르고 있는 동안: 가장 알맞은 적(챔피언 > 막타 가능한 미니언 > 약한 미니언 > 포탑)을 계속 공격한다.
+// 이동 키를 같이 누르면 이동이 우선이라 물러나며 싸울 수 있다.
+let spaceHeld = false
+let spaceOrder = false
+function updateSpaceAttack(p) {
+  if (!spaceHeld || p.dead) return
+  if (kbMoving) { spaceOrder = false; return }
+  const t = G.autoTarget(p)
+  if (!t) return
+  const o = p.order
+  const cur = o && o.type === 'attack' && o.target && !o.target.dead ? o.target : null
+  let sw = !cur
+  if (cur && cur !== t) {
+    if (t.kind === 'champ' && cur.kind !== 'champ') sw = true
+    else if (t.kind === 'minion' && t.hp <= p.ad && !(cur.kind === 'minion' && cur.hp <= p.ad)) sw = true
+    else if (Math.hypot(cur.x - p.x, cur.y - p.y) > p.range + 260 + cur.r) sw = true
+  }
+  if (sw) { G.setAttack(p, t); spaceOrder = true; lastKb = performance.now(); addClickFx(t.x, t.y, '#ff4a4a') }
 }
 function castKey(p, key, e) {
   if (e && e.ctrlKey) { if (key !== 'D' && key !== 'F' && G.levelSkill(p, key)) sfx.click(); return }
@@ -252,7 +312,7 @@ window.addEventListener('keydown', (e) => {
   if (k === 'm') { toast(toggleMute() ? '소리 끔' : '소리 켬', 0.8); return }
   if (k === 'p') { toggleShop(); e.preventDefault(); return }
   if (k === 'b') { if (G.startRecall(p)) { sfx.recall(); toast('귀환 중… (움직이거나 맞으면 취소)', 1.4) } e.preventDefault(); return }
-  if (e.code === 'Space') { e.preventDefault(); lastKb = performance.now(); if (!p.dead) autoAttack(p); return }
+  if (e.code === 'Space') { e.preventDefault(); lastKb = performance.now(); if (!e.repeat) { spaceHeld = true; if (!p.dead && autoAttack(p)) { spaceOrder = true; sfx.attackOrder() } } return }
   if (NUM_SKILL[e.key]) { e.preventDefault(); lastKb = performance.now(); castKey(p, NUM_SKILL[e.key], e); return }
   if (!kbMode && k === 's') { G.stop(p); return }
   if (!kbMode && k === 'a') { amove = true; return }
@@ -261,8 +321,11 @@ window.addEventListener('keydown', (e) => {
   if (!kbMode && (k === 'd' || k === 'f')) { castKey(p, k.toUpperCase(), e); e.preventDefault(); return }
   if (kbMode && k === 'f') { castKey(p, 'F', e); e.preventDefault() }
 })
-window.addEventListener('keyup', (e) => { delete held[e.key]; delete held[e.key.toLowerCase()] })
-window.addEventListener('blur', () => { for (const h in held) delete held[h]; if (running && G && G.winner === null && !paused) setPaused(true) })
+window.addEventListener('keyup', (e) => {
+  delete held[e.key]; delete held[e.key.toLowerCase()]
+  if (e.code === 'Space') { spaceHeld = false; if (G && spaceOrder && G.player.order && G.player.order.type === 'attack') G.stop(G.player); spaceOrder = false }
+})
+window.addEventListener('blur', () => { spaceHeld = false; for (const h in held) delete held[h]; if (running && G && G.winner === null && !paused) setPaused(true) })
 
 // ---------- 배경 (한 번만 그려 둔다) ----------
 let bg = null
@@ -351,9 +414,21 @@ function bar(x, y, w, h, frac, col, back = 'rgba(0,0,0,0.6)') {
   ctx.fillStyle = col
   ctx.fillRect(x, y, Math.max(0, w * Math.min(1, frac)), h)
 }
+// 공격할 때 앞으로 쑥 나갔다 돌아오는(근접) / 뒤로 살짝 밀리는(원거리) 모션
+function atkOffset(u) {
+  const dtk = G.time - (u.atkAt === undefined ? -9 : u.atkAt)
+  if (dtk < 0 || dtk > 0.2) return [0, 0]
+  const ph = Math.sin(Math.PI * (dtk / 0.2))
+  const mag = (u.kind === 'turret' || u.range > 220 ? -0.16 : 0.36) * u.r * ph
+  return [Math.cos(u.atkAng || 0) * mag, Math.sin(u.atkAng || 0) * mag]
+}
+const flashing = (u) => G.time - (u.flashAt === undefined ? -9 : u.flashAt) < 0.09
 function drawChampion(u) {
   const r = u.r
   const hover = mouse.over === u
+  const [ox, oy] = atkOffset(u)
+  ctx.save()
+  ctx.translate(ox, oy)
   // 그림자
   ctx.fillStyle = 'rgba(0,0,0,0.3)'
   ctx.beginPath(); ctx.ellipse(u.x, u.y + r * 0.7, r * 0.95, r * 0.4, 0, 0, 7); ctx.fill()
@@ -380,6 +455,8 @@ function drawChampion(u) {
   if (G.slowAmt(u) > 0) { ctx.strokeStyle = 'rgba(120,200,255,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, r + 9, 0, 7); ctx.stroke() }
   const sh = u.st.reduce((a, e) => a + (e.t === 'shield' && e.until > G.time ? e.v : 0), 0)
   if (sh > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(u.x, u.y, r + 13, 0, 7); ctx.stroke() }
+  if (flashing(u)) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(u.x, u.y, r + 4, 0, 7); ctx.fill() }
+  ctx.restore()
   // 체력/마나/이름
   const bw = 76
   const by = u.y - r - 22
@@ -402,6 +479,9 @@ function drawChampion(u) {
 }
 function drawMinion(u) {
   const r = u.r
+  const [ox, oy] = atkOffset(u)
+  ctx.save()
+  ctx.translate(ox, oy)
   const col = u.team === 0 ? '#7ab8ff' : '#ff8a8a'
   const dark = u.team === 0 ? '#2a5a9a' : '#9a2a2a'
   ctx.fillStyle = 'rgba(0,0,0,0.25)'
@@ -414,7 +494,9 @@ function drawMinion(u) {
   if (u.k === 'melee') { ctx.beginPath(); ctx.moveTo(u.x + fx * r * 0.4, u.y + fy * r * 0.4); ctx.lineTo(u.x + fx * (r + 12), u.y + fy * (r + 12)); ctx.stroke() }
   else if (u.k === 'ranged') { ctx.fillStyle = '#ffe36a'; ctx.beginPath(); ctx.arc(u.x + fx * (r + 4), u.y + fy * (r + 4), 4, 0, 7); ctx.fill() }
   else { ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(u.x + fx * (r + 12), u.y + fy * (r + 12)); ctx.stroke() }
+  if (flashing(u)) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(u.x, u.y, r, 0, 7); ctx.fill() }
   if (mouse.over === u) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, r + 4, 0, 7); ctx.stroke() }
+  ctx.restore()
   if (G.hasSt(u, 'stun')) { ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('💫', u.x, u.y - r - 18) }
   if (u.hp < u.maxHp) bar(u.x - r, u.y - r - 10, r * 2, 5, u.hp / u.maxHp, u.team === 0 ? '#4be38d' : '#ff5a4a')
 }
@@ -492,6 +574,34 @@ function drawFx() {
       ctx.strokeStyle = f.color; ctx.lineWidth = 5
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.3 + k * 0.9), 0, 7); ctx.stroke()
       ctx.globalAlpha = 1
+    } else if (f.k === 'slash') {
+      // 근접 휘두름: 초승달 모양 궤적이 쓸고 지나간다
+      const a0 = f.ang - 1.05, sweep = 2.1 * Math.min(1, k * 1.8)
+      ctx.globalAlpha = 1 - k
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 15 * (1 - k * 0.5); ctx.lineCap = 'round'
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r + 30, a0, a0 + sweep); ctx.stroke()
+      ctx.strokeStyle = f.color; ctx.lineWidth = 7
+      ctx.beginPath(); ctx.arc(f.x, f.y, f.r + 22, a0 + 0.1, a0 + sweep * 0.92); ctx.stroke()
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt'
+    } else if (f.k === 'muzzle') {
+      // 원거리 발사: 앞쪽에서 번쩍
+      const mx = f.x + Math.cos(f.ang) * (f.r + 12), my = f.y + Math.sin(f.ang) * (f.r + 12)
+      ctx.globalAlpha = 1 - k
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(mx, my, 9 * (1 - k) + 3, 0, 7); ctx.fill()
+      ctx.strokeStyle = f.color; ctx.lineWidth = 3
+      for (let i = -1; i <= 1; i++) { const a = f.ang + i * 0.5; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(a) * 22 * (0.4 + k), my + Math.sin(a) * 22 * (0.4 + k)); ctx.stroke() }
+      ctx.globalAlpha = 1
+    } else if (f.k === 'spark') {
+      // 타격 불꽃: 맞은 곳에서 튀어 나간다
+      ctx.globalAlpha = 1 - k
+      ctx.lineCap = 'round'
+      for (let i = 0; i < 7; i++) {
+        const a = f.ang + (i - 3) * 0.42 + Math.sin(i * 12.9) * 0.15
+        const d0 = 10 + k * 34, d1 = d0 + 16 * (1 - k)
+        ctx.strokeStyle = i % 2 ? '#fff' : f.color; ctx.lineWidth = 4.5
+        ctx.beginPath(); ctx.moveTo(f.x + Math.cos(a) * d0, f.y + Math.sin(a) * d0); ctx.lineTo(f.x + Math.cos(a) * d1, f.y + Math.sin(a) * d1); ctx.stroke()
+      }
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt'
     } else if (f.k === 'line') {
       ctx.globalAlpha = 1 - k
       ctx.strokeStyle = f.color; ctx.lineWidth = 10 * (1 - k)
@@ -543,6 +653,7 @@ function drawWorld() {
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 20; ctx.strokeRect(0, 0, MAP, MAP)
   // 마우스 아래 적
   mouse.over = running && !paused ? enemyAt(mouse.wx, mouse.wy) : null
+  canvas.style.cursor = mouse.over ? 'url("data:image/svg+xml;utf8,<svg xmlns=%27http://www.w3.org/2000/svg%27 width=%2732%27 height=%2732%27><text y=%2724%27 font-size=%2722%27>⚔️</text></svg>") 6 6, crosshair' : ''
   drawFx()
   for (const u of G.units) if (u.kind === 'nexus') drawNexus(u)
   for (const u of G.units) if (u.kind === 'turret') drawTurret(u)
@@ -554,6 +665,26 @@ function drawWorld() {
   clickFx = clickFx.filter((c) => now - c.t < 450)
   for (const c of clickFx) { const k = (now - c.t) / 450; ctx.globalAlpha = 1 - k; ctx.strokeStyle = c.color; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(c.x, c.y, 10 + k * 26, 0, 7); ctx.stroke() }
   ctx.globalAlpha = 1
+  // 공격 대상 표시(내가 공격 명령 중인 적에게 붉은 조준 표식) + Space 를 누르는 동안 공격 사거리
+  if (p && !p.dead) {
+    const o = p.order
+    const tg = o && o.type === 'attack' && o.target && !o.target.dead ? o.target : null
+    if (spaceHeld || tg) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 2; ctx.setLineDash([10, 10])
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.range + (tg ? tg.r : 0) * 0.0, 0, 7); ctx.stroke(); ctx.setLineDash([])
+    }
+    if (tg) {
+      const t = performance.now() / 1000
+      const rr = tg.r + 12 + Math.sin(t * 9) * 3
+      ctx.strokeStyle = '#ff4a4a'; ctx.lineWidth = 3
+      ctx.beginPath(); ctx.arc(tg.x, tg.y, rr, 0, 7); ctx.stroke()
+      ctx.lineWidth = 4
+      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + t * 2.2; ctx.beginPath(); ctx.arc(tg.x, tg.y, rr + 6, a - 0.22, a + 0.22); ctx.stroke() }
+      // 나와 대상을 잇는 가는 선
+      ctx.strokeStyle = 'rgba(255,74,74,0.35)'; ctx.lineWidth = 2; ctx.setLineDash([6, 8])
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(tg.x, tg.y); ctx.stroke(); ctx.setLineDash([])
+    }
+  }
   // 조준 보조선 (Q W E R 누르는 중이 아니라도 사거리 감각용: 공격 사거리)
   if (p && !p.dead && keys.alt) { ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(p.x, p.y, p.range, 0, 7); ctx.stroke() }
   drawFloaters()
@@ -587,7 +718,7 @@ function drawHud() {
   }
   // 조작 안내
   ctx.textAlign = 'left'; ctx.font = '12px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.75)'
-  ctx.fillText(`⌨ 이동: ${kbMode ? 'WASD / 방향키' : '우클릭 / 방향키'} · Space: 가까운 적 공격 · Tab: WASD 모드 ${kbMode ? '켬(스킬 1 2 3 4)' : '끔'}`, 12, 22)
+  ctx.fillText(`⌨ 이동: ${kbMode ? 'WASD / 방향키' : '우클릭 / 방향키'} · Space(누르고 있기): 자동 공격 · Tab: WASD 모드 ${kbMode ? '켬(스킬 1 2 3 4)' : '끔'}`, 12, 22)
   // 알림 피드
   ctx.textAlign = 'right'
   ctx.font = 'bold 13px sans-serif'
@@ -752,7 +883,9 @@ function frame(now) {
   if (running && G) {
     if (!paused) {
       if (!shopOpen()) updateKeyboardMove(G.player)
+      if (!shopOpen()) updateSpaceAttack(G.player)
       G.update(dt)
+      updateMusic(dt)
       if (shopOpen()) updateShopLive()
     }
     const p = G.player
@@ -780,4 +913,4 @@ function frame(now) {
 requestAnimationFrame(frame)
 window.addEventListener('keydown', (e) => { if (e.key === 'Alt') keys.alt = true })
 window.addEventListener('keyup', (e) => { if (e.key === 'Alt') keys.alt = false })
-window.__moba = { get G() { return G }, startGame, sel, cam, toggleShop, get running() { return running } }
+window.__moba = { get G() { return G }, startGame, sel, cam, toggleShop, bgm, sfx, get running() { return running }, get spaceHeld() { return spaceHeld }, onGameEvent }
