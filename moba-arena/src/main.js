@@ -71,6 +71,8 @@ function toast(msg, t = 1.6) { $('toast').textContent = msg; $('toast').classLis
 const panFor = (x) => Math.max(-0.8, Math.min(0.8, ((x - cam.x) * Z) / (W / 2) * 0.8))
 const distToMe = (x, y) => { const p = G && G.player; return p ? Math.hypot(x - p.x, y - p.y) : 1e9 }
 let combatT = -99 // 마지막으로 격렬하게 싸운 시각 (배경음악 세기)
+let hitStop = 0 // 내 공격이 맞는 순간 아주 잠깐 멈칫하는 시간(타격감)
+let shakeAmt = 0 // 화면 흔들림
 const atkKind = (u) => (u.kind === 'turret' ? 'turret' : u.kind === 'minion' ? 'minion' : u.champ.melee ? 'melee' : u.champ.id === 'archer' ? 'arrow' : 'magic')
 function onGameEvent(type, d) {
   if (type === 'attack') {
@@ -89,13 +91,15 @@ function onGameEvent(type, d) {
       sfx.impact(dst.kind === 'champ' ? 'champ' : dst.kind === 'minion' ? 'minion' : 'turret', mine, panFor(dst.x))
     }
     if ((mine || dst.human) && (dst.kind === 'champ' || src.kind === 'champ')) combatT = G.time
+    if (mine) { hitStop = Math.max(hitStop, dst.kind === 'champ' ? 0.06 : 0.035); shakeAmt = Math.max(shakeAmt, dst.kind === 'champ' ? 3.5 : 2) }
+    else if (dst.human) shakeAmt = Math.max(shakeAmt, 5)
   } else if (type === 'cs') sfx.coin()
   else if (type === 'streak') { if (d.mine) sfx.streak(Math.min(4, d.n - 1 + (d.first ? 0 : 0))); else sfx.hurt() }
   else if (type === 'respawn') sfx.respawn()
   else if (type === 'cast') { if (d.u.human) { sfx.cast(d.kind); combatT = G.time } }
   else if (type === 'hit') { sfx.hit(); combatT = G.time }
   else if (type === 'hurt') { if (Math.random() < 0.5) sfx.hurt(); combatT = G.time }
-  else if (type === 'kill') sfx.kill()
+  else if (type === 'kill') { sfx.kill(); shakeAmt = Math.max(shakeAmt, 9); hitStop = Math.max(hitStop, 0.09) }
   else if (type === 'death') { sfx.death(); bgm.duck(3.5) }
   else if (type === 'level') sfx.level()
   else if (type === 'turret') sfx.turret()
@@ -228,7 +232,7 @@ let lastKb = 0
 const MOVE_ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
 const MOVE_WASD = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }
 const NUM_SKILL = { 1: 'Q', 2: 'W', 3: 'E', 4: 'R', 5: 'D', 6: 'F' }
-const skillLabel = (key) => (kbMode ? { Q: '1', W: '2', E: '3', R: '4' }[key] || key : key)
+const skillLabel = (key) => (kbMode ? { Q: '1', W: '2', E: '3', R: '4', D: '5', F: '6' }[key] || key : key)
 // 스킬 조준: 마우스를 쓰고 있으면 커서, 키보드로 움직이는 중이면 가까운 적 챔피언(없으면 바라보는 방향)
 function aimWorld() {
   const p = G.player
@@ -422,11 +426,20 @@ function atkOffset(u) {
   const mag = (u.kind === 'turret' || u.range > 220 ? -0.16 : 0.36) * u.r * ph
   return [Math.cos(u.atkAng || 0) * mag, Math.sin(u.atkAng || 0) * mag]
 }
-const flashing = (u) => G.time - (u.flashAt === undefined ? -9 : u.flashAt) < 0.09
+// 맞으면 때린 방향으로 순간 밀렸다 돌아온다
+function hitOffset(u) {
+  const dk = G.time - (u.flashAt === undefined ? -9 : u.flashAt)
+  if (dk < 0 || dk > 0.14 || u.hitAng === undefined) return [0, 0]
+  const mag = 9 * (1 - dk / 0.14) * (u.kind === 'champ' ? 0.7 : 1)
+  return [Math.cos(u.hitAng) * mag, Math.sin(u.hitAng) * mag]
+}
+const flashing = (u) => G.time - (u.flashAt === undefined ? -9 : u.flashAt) < 0.12
 function drawChampion(u) {
   const r = u.r
   const hover = mouse.over === u
-  const [ox, oy] = atkOffset(u)
+  const [ox0, oy0] = atkOffset(u)
+  const [hx, hy] = hitOffset(u)
+  const ox = ox0 + hx, oy = oy0 + hy
   ctx.save()
   ctx.translate(ox, oy)
   // 그림자
@@ -455,7 +468,26 @@ function drawChampion(u) {
   if (G.slowAmt(u) > 0) { ctx.strokeStyle = 'rgba(120,200,255,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, r + 9, 0, 7); ctx.stroke() }
   const sh = u.st.reduce((a, e) => a + (e.t === 'shield' && e.until > G.time ? e.v : 0), 0)
   if (sh > 0) { ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(u.x, u.y, r + 13, 0, 7); ctx.stroke() }
-  if (flashing(u)) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(u.x, u.y, r + 4, 0, 7); ctx.fill() }
+  // 근접 챔피언: 무기가 호를 그리며 휘둘러진다 (잔상 포함)
+  const sk = (G.time - (u.atkAt === undefined ? -9 : u.atkAt)) / 0.2
+  if (sk >= 0 && sk < 1 && u.champ.melee) {
+    const e = 1 - Math.pow(1 - sk, 3)
+    const a = (u.atkAng || 0) - 1.35 + 2.4 * e
+    ctx.lineCap = 'round'
+    for (let i = 3; i >= 0; i--) {
+      const aa = a - i * 0.3
+      ctx.globalAlpha = (1 - sk) * (0.16 + (3 - i) * 0.12)
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 9 - i * 1.5
+      ctx.beginPath(); ctx.moveTo(u.x + Math.cos(aa) * r * 0.6, u.y + Math.sin(aa) * r * 0.6); ctx.lineTo(u.x + Math.cos(aa) * (r + 44), u.y + Math.sin(aa) * (r + 44)); ctx.stroke()
+    }
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = u.champ.color; ctx.lineWidth = 10
+    ctx.beginPath(); ctx.moveTo(u.x + Math.cos(a) * r * 0.6, u.y + Math.sin(a) * r * 0.6); ctx.lineTo(u.x + Math.cos(a) * (r + 46), u.y + Math.sin(a) * (r + 46)); ctx.stroke()
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 4
+    ctx.beginPath(); ctx.moveTo(u.x + Math.cos(a) * r * 0.9, u.y + Math.sin(a) * r * 0.9); ctx.lineTo(u.x + Math.cos(a) * (r + 46), u.y + Math.sin(a) * (r + 46)); ctx.stroke()
+    ctx.lineCap = 'butt'
+  }
+  if (flashing(u)) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(u.x, u.y, r + 4, 0, 7); ctx.fill() }
   ctx.restore()
   // 체력/마나/이름
   const bw = 76
@@ -479,9 +511,10 @@ function drawChampion(u) {
 }
 function drawMinion(u) {
   const r = u.r
-  const [ox, oy] = atkOffset(u)
+  const [ox0, oy0] = atkOffset(u)
+  const [hx, hy] = hitOffset(u)
   ctx.save()
-  ctx.translate(ox, oy)
+  ctx.translate(ox0 + hx, oy0 + hy)
   const col = u.team === 0 ? '#7ab8ff' : '#ff8a8a'
   const dark = u.team === 0 ? '#2a5a9a' : '#9a2a2a'
   ctx.fillStyle = 'rgba(0,0,0,0.25)'
@@ -613,8 +646,11 @@ function drawFx() {
 function drawProjs() {
   for (const p of G.projs) {
     if (p.type === 'auto') {
+      if (p.dx !== undefined && p.src.kind !== 'minion') { ctx.strokeStyle = p.color; ctx.globalAlpha = 0.55; ctx.lineWidth = p.src.kind === 'turret' ? 8 : 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(p.x - p.dx * 34, p.y - p.dy * 34); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt' }
       ctx.fillStyle = p.color
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.src.kind === 'turret' ? 9 : 5, 0, 7); ctx.fill()
+      ctx.shadowColor = p.color; ctx.shadowBlur = p.src.kind === 'minion' ? 0 : 14
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.src.kind === 'turret' ? 9 : p.src.kind === 'champ' ? 7 : 5, 0, 7); ctx.fill()
+      ctx.shadowBlur = 0
       if (p.src.kind === 'turret') { ctx.fillStyle = 'rgba(255,170,60,0.4)'; ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, 7); ctx.fill() }
     } else {
       ctx.save()
@@ -635,7 +671,8 @@ function drawFloaters() {
     const k = (G.time - f.t) / f.max
     if (k < 0 || k > 1) continue
     ctx.globalAlpha = 1 - k * k
-    ctx.font = `bold ${f.big ? 22 : 15}px sans-serif`
+    const pop = 1 + Math.max(0, 1 - k * 5) * 0.8
+    ctx.font = `bold ${Math.round((f.big ? 24 : 15) * pop)}px sans-serif`
     ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.lineWidth = 4
     ctx.strokeText(f.text, f.x, f.y - k * 40)
     ctx.fillStyle = f.color
@@ -647,7 +684,8 @@ function drawFloaters() {
 function drawWorld() {
   const p = G.player
   ctx.save()
-  ctx.setTransform(Z * DPR, 0, 0, Z * DPR, (W / 2 - cam.x * Z) * DPR, (H / 2 - cam.y * Z) * DPR)
+  const shx = (Math.random() - 0.5) * shakeAmt * 2, shy = (Math.random() - 0.5) * shakeAmt * 2
+  ctx.setTransform(Z * DPR, 0, 0, Z * DPR, (W / 2 - cam.x * Z + shx) * DPR, (H / 2 - cam.y * Z + shy) * DPR)
   ctx.drawImage(bg, 0, 0, MAP, MAP)
   // 맵 밖
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 20; ctx.strokeRect(0, 0, MAP, MAP)
@@ -819,8 +857,8 @@ function drawHud() {
     ctx.strokeStyle = cd <= 0 ? '#7ad8ff' : '#33465f'; ctx.lineWidth = 2; ctx.stroke()
     ctx.font = '22px sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(SUMMONERS[key].icon, x + sz / 2, y + sz / 2 + 2)
     if (cd > 0) { ctx.fillStyle = 'rgba(0,0,0,0.65)'; roundRect(x, y, sz, sz, 9); ctx.fill(); ctx.fillStyle = '#fff'; ctx.font = 'bold 15px sans-serif'; ctx.fillText(Math.ceil(cd), x + sz / 2, y + sz / 2) }
-    ctx.fillStyle = '#7ad8ff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(key, x + 4, y + 9)
-    if (mouse.x >= x && mouse.x <= x + sz && mouse.y >= y && mouse.y <= y + sz) tooltip = { x, y, title: `${key} — ${SUMMONERS[key].name}`, lines: [SUMMONERS[key].desc, `재사용 ${SUMMONERS[key].cd}초`] }
+    ctx.fillStyle = '#7ad8ff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(skillLabel(key), x + 4, y + 9)
+    if (mouse.x >= x && mouse.x <= x + sz && mouse.y >= y && mouse.y <= y + sz) tooltip = { x, y, title: `${skillLabel(key)} — ${SUMMONERS[key].name}`, lines: [SUMMONERS[key].desc, `재사용 ${SUMMONERS[key].cd}초`] }
   })
   // 아이템
   const ix = px + 512
@@ -884,7 +922,10 @@ function frame(now) {
     if (!paused) {
       if (!shopOpen()) updateKeyboardMove(G.player)
       if (!shopOpen()) updateSpaceAttack(G.player)
-      G.update(dt)
+      const sc = hitStop > 0 ? 0.1 : 1
+      hitStop = Math.max(0, hitStop - dt)
+      shakeAmt = Math.max(0, shakeAmt - dt * 28)
+      G.update(dt * sc)
       updateMusic(dt)
       if (shopOpen()) updateShopLive()
     }

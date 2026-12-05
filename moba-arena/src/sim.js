@@ -194,6 +194,7 @@ export class Game {
     if (dmg <= 0) return 0
     dst.hp -= dmg
     dst.flashAt = this.time
+    if (src) dst.hitAng = Math.atan2(dst.y - src.y, dst.x - src.x)
     dst.lastHitBy = src
     if (opts.auto && src) {
       this.emit('autohit', { src, dst, dmg })
@@ -214,7 +215,8 @@ export class Game {
       src.dealt += dmg
       if (opts.auto && src.ls > 0) src.hp = Math.min(src.maxHp, src.hp + dmg * src.ls)
     }
-    if ((dst.kind === 'champ' || (src && src.human)) && dmg >= 1) this.fx.push({ k: 'dmg', x: dst.x + rnd(-12, 12), y: dst.y - dst.r - 10, text: Math.round(dmg), t: this.time, max: 0.8, color: type === 'magic' ? '#c8a8ff' : type === 'true' ? '#fff' : dst.team === 0 ? '#ff8a7a' : '#ffe08a' })
+    if (opts.auto && src && src.human) this.fx.push({ k: 'ring', x: dst.x, y: dst.y, r: dst.r + 34, t: this.time, max: 0.22, color: '#fff' })
+    if ((dst.kind === 'champ' || (src && src.human)) && dmg >= 1) this.fx.push({ k: 'dmg', big: !!(opts.auto && src && src.human), x: dst.x + rnd(-12, 12), y: dst.y - dst.r - 10, t: this.time, max: 0.8, text: Math.round(dmg), color: type === 'magic' ? '#c8a8ff' : type === 'true' ? '#fff' : dst.team === 0 ? '#ff8a7a' : '#ffe08a' })
     if (dst.human && dmg >= 1) this.emit('hurt', dst)
     else if (src && src.human && dst.kind === 'champ') this.emit('hit', dst)
     if (dst.hp <= 0) this.kill(dst, src)

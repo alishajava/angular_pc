@@ -5,15 +5,19 @@ let noiseBuf = null
 let master = null
 let sfxBus = null
 let musicBus = null
+let musicAn = null
 export const isMuted = () => muted
 export function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 1; return muted }
 export function unlock() {
   try {
     if (!ac) {
       ac = new (window.AudioContext || window.webkitAudioContext)()
-      master = ac.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ac.destination)
+      master = ac.createGain(); master.gain.value = muted ? 0 : 1
+      const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.knee.value = 12; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.18
+      master.connect(comp); comp.connect(ac.destination) // 음악+효과음이 겹쳐도 깨지지 않게
       sfxBus = ac.createGain(); sfxBus.gain.value = 1; sfxBus.connect(master)
-      musicBus = ac.createGain(); musicBus.gain.value = 0.8; musicBus.connect(master)
+      musicBus = ac.createGain(); musicBus.gain.value = 2.0; musicBus.connect(master)
+      musicAn = ac.createAnalyser(); musicAn.fftSize = 1024; musicBus.connect(musicAn) // 음악 신호 크기 측정(점검용)
       noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate)
       const d = noiseBuf.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
@@ -91,24 +95,24 @@ export const sfx = {
   // 휘두르기/발사: 챔피언 종류에 따라 다르다 (melee 칼·방패 / arrow 활 / magic 마법)
   attack: (kind, vol = 1, pan = 0) => {
     if (!gate('atk' + kind + (vol < 1 ? 'q' : ''), vol < 1 ? 120 : 60)) return
-    if (kind === 'melee') { noise(0.14, { vol: 0.16 * vol, freq: 900, to: 3800, type: 'bandpass', q: 0.9, pan }); tone(180, 0.09, { type: 'triangle', vol: 0.05 * vol, to: 90, pan }) }
-    else if (kind === 'arrow') { tone(1000, 0.12, { type: 'triangle', vol: 0.07 * vol, to: 260, pan }); noise(0.1, { vol: 0.09 * vol, freq: 2400, to: 5200, type: 'bandpass', q: 1.4, pan }); tone(140, 0.05, { type: 'square', vol: 0.03 * vol, pan }) }
-    else if (kind === 'magic') { tone(680, 0.16, { type: 'sine', vol: 0.07 * vol, to: 1300, pan }); tone(1360, 0.12, { type: 'triangle', vol: 0.03 * vol, to: 2000, delay: 0.03, pan }); noise(0.08, { vol: 0.04 * vol, freq: 4800, type: 'highpass', pan }) }
-    else if (kind === 'minion') { tone(300, 0.05, { type: 'square', vol: 0.025 * vol, to: 200, pan }) }
-    else if (kind === 'turret') { tone(150, 0.3, { type: 'sawtooth', vol: 0.09 * vol, to: 60, pan }); noise(0.22, { vol: 0.12 * vol, freq: 2600, to: 400, type: 'bandpass', pan }) }
+    if (kind === 'melee') { noise(0.17, { vol: 0.38 * vol, freq: 700, to: 4200, type: 'bandpass', q: 0.8, pan }); tone(200, 0.12, { type: 'triangle', vol: 0.12 * vol, to: 80, pan }); noise(0.06, { vol: 0.12 * vol, freq: 6000, type: 'highpass', pan, delay: 0.03 }) }
+    else if (kind === 'arrow') { tone(1100, 0.14, { type: 'triangle', vol: 0.16 * vol, to: 240, pan }); noise(0.12, { vol: 0.2 * vol, freq: 2200, to: 5600, type: 'bandpass', q: 1.2, pan }); tone(150, 0.07, { type: 'square', vol: 0.08 * vol, to: 70, pan }) }
+    else if (kind === 'magic') { tone(620, 0.2, { type: 'sine', vol: 0.18 * vol, to: 1400, pan }); tone(1240, 0.15, { type: 'triangle', vol: 0.08 * vol, to: 2200, delay: 0.03, pan }); noise(0.1, { vol: 0.1 * vol, freq: 5000, type: 'highpass', pan }) }
+    else if (kind === 'minion') { tone(320, 0.06, { type: 'square', vol: 0.05 * vol, to: 200, pan }) }
+    else if (kind === 'turret') { tone(150, 0.32, { type: 'sawtooth', vol: 0.18 * vol, to: 55, pan }); noise(0.24, { vol: 0.24 * vol, freq: 2600, to: 400, type: 'bandpass', pan }) }
   },
   // 맞았을 때: 대상 종류별 타격음. mine=내가 한 공격이면 크게
   impact: (target, mine = true, pan = 0) => {
-    const v = mine ? 1 : 0.45
-    if (!gate('imp' + target + (mine ? 'm' : 'o'), mine ? 40 : 110)) return
-    if (target === 'champ') { noise(0.1, { vol: 0.16 * v, freq: 700, to: 250, pan }); tone(140, 0.12, { type: 'sine', vol: 0.12 * v, to: 60, pan }); tone(1400, 0.04, { type: 'square', vol: 0.03 * v, pan }) }
-    else if (target === 'minion') { tone(320, 0.07, { type: 'square', vol: 0.05 * v, to: 130, pan }); noise(0.06, { vol: 0.08 * v, freq: 1500, pan }) }
-    else { tone(900, 0.2, { type: 'triangle', vol: 0.06 * v, to: 700, pan }); tone(1330, 0.16, { type: 'triangle', vol: 0.04 * v, to: 1100, pan }); noise(0.12, { vol: 0.1 * v, freq: 2800, type: 'bandpass', pan }); tone(110, 0.1, { type: 'sine', vol: 0.1 * v, to: 60, pan }) }
+    const v = mine ? 1 : 0.5
+    if (!gate('imp' + target + (mine ? 'm' : 'o'), mine ? 35 : 110)) return
+    if (target === 'champ') { noise(0.13, { vol: 0.42 * v, freq: 800, to: 220, pan }); tone(95, 0.16, { type: 'sine', vol: 0.34 * v, to: 42, pan }); tone(1700, 0.05, { type: 'square', vol: 0.07 * v, pan }); noise(0.05, { vol: 0.2 * v, freq: 5200, type: 'highpass', pan }) }
+    else if (target === 'minion') { tone(380, 0.09, { type: 'square', vol: 0.13 * v, to: 110, pan }); noise(0.08, { vol: 0.2 * v, freq: 1600, to: 500, pan }); tone(110, 0.08, { type: 'sine', vol: 0.18 * v, to: 55, pan }) }
+    else { tone(900, 0.24, { type: 'triangle', vol: 0.12 * v, to: 650, pan }); tone(1330, 0.2, { type: 'triangle', vol: 0.08 * v, to: 1000, pan }); noise(0.14, { vol: 0.24 * v, freq: 2800, type: 'bandpass', pan }); tone(100, 0.14, { type: 'sine', vol: 0.26 * v, to: 50, pan }) }
   },
   // 공격 명령(적 우클릭) 확인음
-  attackOrder: () => { tone(760, 0.05, { type: 'square', vol: 0.05 }); tone(1140, 0.08, { type: 'square', vol: 0.045, delay: 0.045 }); noise(0.06, { vol: 0.06, freq: 3500, type: 'highpass', delay: 0.03 }) },
+  attackOrder: () => { tone(760, 0.06, { type: 'square', vol: 0.09 }); tone(1140, 0.1, { type: 'square', vol: 0.08, delay: 0.05 }); noise(0.08, { vol: 0.12, freq: 3500, type: 'highpass', delay: 0.03 }) },
   // 막타(CS) 골드 소리
-  coin: () => { tone(1568, 0.07, { type: 'square', vol: 0.045 }); tone(2093, 0.16, { type: 'square', vol: 0.04, delay: 0.06 }) },
+  coin: () => { tone(1568, 0.08, { type: 'square', vol: 0.09 }); tone(2093, 0.2, { type: 'square', vol: 0.08, delay: 0.06 }) },
   // 연속 처치·첫 처치 알림
   streak: (n) => { const base = [523, 659, 784, 988, 1175]; for (let i = 0; i < Math.min(5, n + 1); i++) tone(base[i], 0.16, { type: 'sawtooth', vol: 0.05, delay: i * 0.07 }); tone(base[Math.min(4, n)] * 2, 0.45, { type: 'triangle', vol: 0.05, delay: 0.1 + n * 0.05 }) },
   respawn: () => { tone(262, 0.3, { type: 'triangle', vol: 0.07 }); tone(523, 0.4, { type: 'triangle', vol: 0.07, delay: 0.15 }); tone(784, 0.5, { type: 'sine', vol: 0.05, delay: 0.3 }) },
@@ -129,44 +133,50 @@ function pad(freq, dur, vol) {
   const t = ac.currentTime + 0.02
   const g = ac.createGain()
   const f = ac.createBiquadFilter()
-  f.type = 'lowpass'; f.frequency.value = 900 + music.intensity * 900
+  f.type = 'lowpass'; f.frequency.value = 1300 + music.intensity * 1200
   g.gain.setValueAtTime(0.0001, t)
-  g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.35)
+  g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3)
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-  for (const det of [-6, 6]) {
+  for (const det of [-7, 7]) {
     const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq; o.detune.value = det
     o.connect(f); o.start(t); o.stop(t + dur + 0.05)
   }
   f.connect(g); g.connect(musicBus)
 }
+// 평화로울 때 흐르는 느린 멜로디 (A단조 펜타토닉, 마디마다 4음)
+const CALM_MEL = [[0, 7, 5, 3], [0, 5, 7, 10], [7, 4, 0, 4], [2, 7, 5, 2]] // 코드 루트 위 반음 수
 function musicSchedule() {
   if (!ac || !music.on) return
   music.intensity += (music.target - music.intensity) * 0.08
   const I = music.intensity
-  music.bpm += ((88 + 24 * I) - music.bpm) * 0.1
+  music.bpm += ((90 + 24 * I) - music.bpm) * 0.1
   const s16 = 60 / music.bpm / 4
-  musicBus.gain.value = (muted ? 0 : 0.8) * (music.duckT > ac.currentTime ? 0.35 : 1)
+  musicBus.gain.value = (muted ? 0 : 2.0) * (music.duckT > ac.currentTime ? 0.3 : 1)
   while (music.next < ac.currentTime + 0.35) {
     const d = Math.max(0, music.next - ac.currentTime)
     const k = music.step % 16
     const bar = Math.floor(music.step / 16) % 4
     if (k === 0 && bar === 0) music.prog = I > 0.5 ? PROG_FIGHT : PROG_CALM
     const [root, ints] = music.prog[bar]
-    // 패드: 마디마다 코드
-    if (k === 0) for (const iv of ints) pad(mtof(root + 12 + iv), s16 * 16, 0.012 + I * 0.006)
-    // 베이스
-    if (k % 4 === 0) tone(mtof(root - 12), s16 * 3.2, { type: 'triangle', vol: 0.085, delay: d, bus: musicBus })
-    if (I > 0.4 && k % 8 === 6) tone(mtof(root - 5), s16 * 1.6, { type: 'triangle', vol: 0.06, delay: d, bus: musicBus })
-    // 아르페지오
-    if (I > 0.22 && k % 2 === 0) { const iv = ints[((k / 2) | 0) % 3]; tone(mtof(root + 24 + iv), s16 * 1.7, { type: 'triangle', vol: 0.026 + I * 0.014, delay: d, bus: musicBus }) }
+    const B = { bus: musicBus, delay: d }
+    // 패드: 마디마다 코드 (한 옥타브 위, 귀에 잘 들리는 음역)
+    if (k === 0) for (const iv of ints) pad(mtof(root + 12 + iv), s16 * 16, 0.05 + I * 0.025)
+    // 베이스: 중저음 + 서브
+    if (k % 4 === 0) { tone(mtof(root), s16 * 3.4, { type: 'triangle', vol: 0.15, ...B }); tone(mtof(root - 12), s16 * 3.4, { type: 'sine', vol: 0.12, ...B }) }
+    if (I > 0.3 && k % 8 === 6) tone(mtof(root + 7), s16 * 1.8, { type: 'triangle', vol: 0.1, ...B })
+    // 아르페지오: 처음부터 흐른다 (평화로울 땐 느리고 부드럽게)
+    const fast = I > 0.5
+    if (fast ? k % 2 === 0 : k % 4 === 2) { const iv = ints[((k / (fast ? 2 : 4)) | 0) % 3]; tone(mtof(root + 24 + iv), s16 * (fast ? 1.8 : 3), { type: 'triangle', vol: 0.075 + I * 0.03, ...B }); tone(mtof(root + 36 + iv), s16 * 1.2, { type: 'sine', vol: 0.025, ...B }) }
+    // 평화 멜로디: 박마다 한 음 (교전이 격해지면 리드로 교체)
+    if (I <= 0.5 && k % 4 === 0) { const iv = CALM_MEL[bar][(k / 4) | 0]; tone(mtof(root + 12 + iv), s16 * 3.6, { type: 'sine', vol: 0.11, ...B }); tone(mtof(root + 24 + iv), s16 * 3, { type: 'triangle', vol: 0.04, ...B }) }
     // 드럼
-    if (I > 0.12 && (k === 0 || k === 8 || (I > 0.7 && k === 10))) tone(130, 0.14, { type: 'sine', vol: 0.12, to: 42, delay: d, bus: musicBus })
-    if (I > 0.3 && (k === 4 || k === 12)) noise(0.12, { vol: 0.07, freq: 2200, type: 'bandpass', q: 0.7, delay: d, bus: musicBus })
-    if (I > 0.2 && k % 2 === 0) noise(0.03, { vol: 0.02 + (k % 4 === 2 ? 0.012 : 0), freq: 7000, type: 'highpass', delay: d, bus: musicBus })
-    if (I > 0.7 && k % 2 === 1) noise(0.025, { vol: 0.015, freq: 7500, type: 'highpass', delay: d, bus: musicBus })
-    if (I > 0.6 && bar === 3 && k >= 12) tone(180 - (k - 12) * 18, 0.1, { type: 'sine', vol: 0.06, to: 100, delay: d, bus: musicBus }) // 마디 끝 톰
+    if (I > 0.3 && (k === 0 || k === 8 || (I > 0.7 && k === 10))) tone(140, 0.16, { type: 'sine', vol: 0.3, to: 45, ...B })
+    if (I > 0.35 && (k === 4 || k === 12)) noise(0.13, { vol: 0.2, freq: 2200, type: 'bandpass', q: 0.7, ...B })
+    if (I > 0.25 && k % 2 === 0) noise(0.04, { vol: 0.05 + (k % 4 === 2 ? 0.03 : 0), freq: 7000, type: 'highpass', ...B })
+    if (I > 0.7 && k % 2 === 1) noise(0.03, { vol: 0.035, freq: 7500, type: 'highpass', ...B })
+    if (I > 0.6 && bar === 3 && k >= 12) tone(200 - (k - 12) * 20, 0.11, { type: 'sine', vol: 0.15, to: 100, ...B }) // 마디 끝 톰
     // 리드: 교전이 격해지면 영웅적인 멜로디
-    if (I > 0.5 && bar % 2 === 0) for (const [pos, iv] of LEAD) if (k === pos) tone(mtof(root + iv + 12), s16 * 2.4, { type: 'square', vol: 0.02 + (I - 0.5) * 0.02, delay: d, bus: musicBus })
+    if (I > 0.5 && bar % 2 === 0) for (const [pos, iv] of LEAD) if (k === pos) tone(mtof(root + iv + 12), s16 * 2.4, { type: 'square', vol: 0.06 + (I - 0.5) * 0.05, ...B })
     music.next += s16
     music.step++
   }
@@ -175,6 +185,7 @@ export const bgm = {
   start() {
     if (!ac || music.on) return
     music.on = true; music.step = 0; music.next = ac.currentTime + 0.1; music.intensity = music.target = 0.15
+    if (ac.state === 'suspended') ac.resume()
     music.timer = setInterval(musicSchedule, 100)
   },
   stop() { music.on = false; if (music.timer) clearInterval(music.timer); music.timer = null },
@@ -182,4 +193,14 @@ export const bgm = {
   setIntensity(v) { music.target = Math.max(0, Math.min(1, v)) },
   duck(sec = 2.5) { if (ac) music.duckT = ac.currentTime + sec },
   get on() { return music.on },
+  // 점검용: 지금 음악 신호의 크기(0~1)와 상태
+  level() {
+    if (!musicAn) return 0
+    const d = new Float32Array(musicAn.fftSize)
+    musicAn.getFloatTimeDomainData(d)
+    let s = 0
+    for (let i = 0; i < d.length; i++) s += d[i] * d[i]
+    return Math.sqrt(s / d.length)
+  },
+  state() { return { ctx: ac ? ac.state : 'none', on: music.on, intensity: +music.intensity.toFixed(2), bpm: Math.round(music.bpm), step: music.step } },
 }
