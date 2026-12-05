@@ -876,44 +876,147 @@ function worldToScreen(x, y) {
   return { x: canvas.width / 2 + (x - state.boat.x), y: canvas.height / 2 + (y - state.boat.y) }
 }
 
+// 월드 좌표 칸마다 같은 난수를 돌려주는 해시 (배가 움직여도 물결 무늬가 바다에 고정돼 보이게)
+function hash2(ix, iy, k = 0) {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(k, 2147483647)) | 0
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
 function drawSea() {
-  ctx.fillStyle = '#1b5c8c'
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)'
+  const W = canvas.width
+  const H = canvas.height
+  const t = state.elapsed
+  const bx = state.boat.x
+  const by = state.boat.y
+  // 바탕: 대각선으로 깊이가 달라지는 그라데이션
+  const g = ctx.createLinearGradient(0, 0, W, H)
+  g.addColorStop(0, '#2b7fb4')
+  g.addColorStop(0.5, '#1e6694')
+  g.addColorStop(1, '#154e79')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+  // 큰 빛무늬: 천천히 일렁이는 밝은 얼룩 (월드에 고정)
+  const C = 240
+  for (let ix = Math.floor((bx - W / 2) / C) - 1; ix <= Math.floor((bx + W / 2) / C) + 1; ix++) {
+    for (let iy = Math.floor((by - H / 2) / C) - 1; iy <= Math.floor((by + H / 2) / C) + 1; iy++) {
+      const r1 = hash2(ix, iy, 1)
+      const r2 = hash2(ix, iy, 2)
+      const p = worldToScreen(ix * C + r1 * C + Math.sin(t * 0.25 + r2 * 6) * 24, iy * C + r2 * C + Math.cos(t * 0.21 + r1 * 6) * 24)
+      const rad = 90 + r1 * 80
+      const gr = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, rad)
+      gr.addColorStop(0, `rgba(150,225,255,${0.09 + 0.04 * Math.sin(t * 0.6 + r2 * 9)})`)
+      gr.addColorStop(1, 'rgba(150,225,255,0)')
+      ctx.fillStyle = gr
+      ctx.fillRect(p.x - rad, p.y - rad, rad * 2, rad * 2)
+    }
+  }
+  // 물결 줄무늬: 짧은 곡선들이 위아래로 출렁인다
+  const cell = 78
+  ctx.lineCap = 'round'
   ctx.lineWidth = 2
-  const spacing = 60
-  const offX = ((state.boat.x % spacing) + spacing) % spacing
-  const offY = ((state.boat.y % spacing) + spacing) % spacing
-  ctx.beginPath()
-  for (let x = -offX; x < canvas.width + spacing; x += spacing) {
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, canvas.height)
+  for (let ix = Math.floor((bx - W / 2) / cell) - 1; ix <= Math.floor((bx + W / 2) / cell) + 1; ix++) {
+    for (let iy = Math.floor((by - H / 2) / cell) - 1; iy <= Math.floor((by + H / 2) / cell) + 1; iy++) {
+      const h = hash2(ix, iy, 3)
+      if (h < 0.4) continue
+      const p = worldToScreen(ix * cell + hash2(ix, iy, 4) * cell, iy * cell + hash2(ix, iy, 5) * cell)
+      const ph = t * 0.9 + h * 12
+      const len = 10 + h * 14
+      ctx.strokeStyle = `rgba(255,255,255,${0.1 + 0.09 * Math.sin(ph)})`
+      ctx.beginPath()
+      ctx.moveTo(p.x - len, p.y + Math.sin(ph) * 1.5)
+      ctx.quadraticCurveTo(p.x, p.y - 5 - 3 * Math.sin(ph), p.x + len, p.y + Math.sin(ph + 1) * 1.5)
+      ctx.stroke()
+    }
   }
-  for (let y = -offY; y < canvas.height + spacing; y += spacing) {
-    ctx.moveTo(0, y)
-    ctx.lineTo(canvas.width, y)
+  // 햇빛 반짝임: 가끔 번쩍이는 작은 십자
+  const sc = 150
+  for (let ix = Math.floor((bx - W / 2) / sc) - 1; ix <= Math.floor((bx + W / 2) / sc) + 1; ix++) {
+    for (let iy = Math.floor((by - H / 2) / sc) - 1; iy <= Math.floor((by + H / 2) / sc) + 1; iy++) {
+      const h = hash2(ix, iy, 6)
+      if (h < 0.55) continue
+      const tw = Math.sin(t * 2.4 + h * 40)
+      if (tw < 0.55) continue
+      const p = worldToScreen(ix * sc + hash2(ix, iy, 7) * sc, iy * sc + hash2(ix, iy, 8) * sc)
+      const a = (tw - 0.55) / 0.45
+      ctx.strokeStyle = `rgba(255,255,255,${0.75 * a})`
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(p.x - 4 * a, p.y); ctx.lineTo(p.x + 4 * a, p.y)
+      ctx.moveTo(p.x, p.y - 4 * a); ctx.lineTo(p.x, p.y + 4 * a)
+      ctx.stroke()
+    }
   }
-  ctx.stroke()
+  ctx.lineWidth = 2
 }
 
 function drawIslands() {
+  const t = state.elapsed
+  const vis = []
   for (const isl of ISLANDS) {
     const p = worldToScreen(isl.x, isl.y)
-    if (p.x < -isl.r || p.x > canvas.width + isl.r || p.y < -isl.r || p.y > canvas.height + isl.r) continue
-    ctx.fillStyle = '#3f8f4f'
-    ctx.beginPath()
-    ctx.arc(p.x, p.y, isl.r, 0, TAU)
-    ctx.fill()
-    ctx.strokeStyle = '#2a5f35'
-    ctx.lineWidth = 3
+    const R = isl.r * 1.5
+    if (p.x < -R || p.x > canvas.width + R || p.y < -R || p.y > canvas.height + R) continue
+    vis.push([isl, p])
+  }
+  // 1) 얕은 바다 (모든 섬 아래에 먼저)
+  for (const [isl, p] of vis) {
+    const R = isl.r * 1.5
+    const gr = ctx.createRadialGradient(p.x, p.y, isl.r * 0.9, p.x, p.y, R)
+    gr.addColorStop(0, 'rgba(120,235,215,0.62)')
+    gr.addColorStop(0.6, 'rgba(110,215,230,0.28)')
+    gr.addColorStop(1, 'rgba(110,215,230,0)')
+    ctx.fillStyle = gr
+    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, TAU); ctx.fill()
+  }
+  // 2) 섬 본체
+  for (const [isl, p] of vis) {
+    const seed = Math.round(isl.x * 7 + isl.y * 13)
+    // 파도 거품 (밀려왔다 빠진다)
+    const foam = 0.5 + 0.5 * Math.sin(t * 1.4 + seed)
+    ctx.strokeStyle = `rgba(255,255,255,${0.25 + 0.3 * foam})`
+    ctx.lineWidth = 3 + 2 * foam
+    ctx.beginPath(); ctx.arc(p.x, p.y, isl.r * (1.03 + 0.05 * foam), 0, TAU); ctx.stroke()
+    // 모래 해변
+    ctx.fillStyle = '#ecdca4'
+    ctx.beginPath(); ctx.arc(p.x, p.y, isl.r, 0, TAU); ctx.fill()
+    ctx.strokeStyle = 'rgba(160,130,70,0.5)'
+    ctx.lineWidth = 2
     ctx.stroke()
-    ctx.fillStyle = '#2a5f35'
+    // 풀밭
+    const gg = ctx.createRadialGradient(p.x - isl.r * 0.25, p.y - isl.r * 0.3, isl.r * 0.1, p.x, p.y, isl.r * 0.9)
+    gg.addColorStop(0, '#6dbb5e')
+    gg.addColorStop(1, '#3f8f4f')
+    ctx.fillStyle = gg
+    ctx.beginPath(); ctx.arc(p.x, p.y, isl.r * 0.88, 0, TAU); ctx.fill()
+    // 숲: 섬마다 고정된 위치에 나무 덩어리
+    const n = Math.max(4, Math.round(isl.r / 9))
+    for (let i = 0; i < n; i++) {
+      const a = hash2(seed, i, 11) * TAU
+      const d = Math.sqrt(hash2(seed, i, 12)) * isl.r * 0.68
+      const x = p.x + Math.cos(a) * d
+      const y = p.y + Math.sin(a) * d
+      const rr = 5 + hash2(seed, i, 13) * 6
+      ctx.fillStyle = 'rgba(0,0,0,0.18)'
+      ctx.beginPath(); ctx.arc(x + 2, y + 3, rr, 0, TAU); ctx.fill()
+      ctx.fillStyle = hash2(seed, i, 14) > 0.5 ? '#2c7a3a' : '#38904a'
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, TAU); ctx.fill()
+      ctx.fillStyle = 'rgba(190,240,150,0.35)'
+      ctx.beginPath(); ctx.arc(x - rr * 0.3, y - rr * 0.35, rr * 0.45, 0, TAU); ctx.fill()
+    }
+    // 중앙의 바위산
+    ctx.fillStyle = '#8b8577'
     ctx.beginPath()
-    ctx.moveTo(p.x, p.y - isl.r * 0.5)
-    ctx.lineTo(p.x - 10, p.y - isl.r * 0.15)
-    ctx.lineTo(p.x + 10, p.y - isl.r * 0.15)
-    ctx.closePath()
-    ctx.fill()
+    ctx.moveTo(p.x, p.y - isl.r * 0.42)
+    ctx.lineTo(p.x - isl.r * 0.2, p.y - isl.r * 0.05)
+    ctx.lineTo(p.x + isl.r * 0.22, p.y - isl.r * 0.02)
+    ctx.closePath(); ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'
+    ctx.beginPath()
+    ctx.moveTo(p.x, p.y - isl.r * 0.42)
+    ctx.lineTo(p.x - isl.r * 0.07, p.y - isl.r * 0.26)
+    ctx.lineTo(p.x + isl.r * 0.08, p.y - isl.r * 0.25)
+    ctx.closePath(); ctx.fill()
   }
 }
 
@@ -2155,3 +2258,6 @@ function loop(time) {
   requestAnimationFrame(loop)
 }
 requestAnimationFrame(loop)
+
+// 점검·스크린샷용 디버그 훅
+window.__sail = { get state() { return state } }
