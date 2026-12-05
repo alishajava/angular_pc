@@ -302,7 +302,10 @@ window.addEventListener('keydown', (e) => {
   heldKeys.add(key)
   unlockSfx()
 
+  if (key === 'escape' && ui.slotPanel) { ui.slotPanel = null; sfx.click(); return }
+  if (ui.slotPanel) return // 칸 고르는 중에는 다른 키를 막는다
   if (state.phase === 'title') {
+    if (key === 'l' && hasSave()) { ui.slotPanel = 'load'; sfx.click(); return }
     if (key === ' ' || key === 'enter') {
       if (hasSave() && loadGame()) startPlay()
       else {
@@ -1233,7 +1236,7 @@ function drawTitle() {
   if (sv) {
     ctx.fillStyle = 'rgba(8,10,30,0.6)'
     ctx.beginPath()
-    ctx.roundRect(W / 2 - 190, 218, 380, 176, 18)
+    ctx.roundRect(W / 2 - 190, 218, 380, 238, 18)
     ctx.fill()
     const btn = (y, label, sub, primary, fn) => {
       const bw = 340
@@ -1252,11 +1255,12 @@ function drawTitle() {
       ctx.fillText(sub, W / 2, y + 40)
       ui.hits.push({ x: bx, y, w: bw, h: 52, fn })
     }
-    btn(232, '▶ 이어하기', `${sv.month}개월차 · 인구 ${sv.population || 0}명 · 🪙 ${sv.treasury}`, true, () => { if (loadGame()) startPlay() })
-    btn(294, '✨ 새로 시작', '처음부터 새 도시를 만들어요', false, () => { state.phase = 'intro'; sfx.click() })
+    btn(232, '▶ 이어하기', `가장 최근 저장 · ${sv.month}개월차 · 인구 ${sv.population || 0}명 · 🪙 ${sv.treasury}`, true, () => { if (loadGame()) startPlay() })
+    btn(294, '📂 불러오기', '저장 칸을 골라서 불러와요 (자동 저장 + 직접 저장 5칸)', false, () => { ui.slotPanel = 'load'; sfx.click() })
+    btn(356, '✨ 새로 시작', '처음부터 새 도시를 만들어요', false, () => { state.phase = 'intro'; sfx.click() })
     ctx.font = '12px sans-serif'
     ctx.fillStyle = '#aab4d8'
-    ctx.fillText('스페이스: 이어하기 · N: 새로 시작', W / 2, 372)
+    ctx.fillText('스페이스: 이어하기 · L: 불러오기 · N: 새로 시작', W / 2, 438)
   } else {
     ctx.globalAlpha = 0.55 + Math.sin(t * 3) * 0.45
     ctx.font = 'bold 16px sans-serif'
@@ -1300,6 +1304,7 @@ function render() {
   if (state.phase === 'title') {
     ui.hits = []
     drawTitle()
+    drawSlotPanel()
     return
   }
   if (state.phase === 'intro') {
@@ -1317,6 +1322,7 @@ function render() {
   drawMinimap()
   drawToolbar()
   drawToast()
+  drawSlotPanel()
 }
 
 // ---------- 3D 월드 ----------
@@ -1326,22 +1332,53 @@ world.view.cz = CENTER_ROW + 1.2
 setInterval(() => world.pruneSmokers(), 4000)
 
 // ---------- 저장 / 불러오기 ----------
-const SAVE_KEY = 'citybuilder-save-v1'
+// 저장 칸: 자동 저장 1칸(예전 단일 저장이 그대로 여기로 이어짐) + 직접 저장 5칸
+const SLOTS = [
+  { id: 'auto', key: 'citybuilder-save-v1', name: '🔄 자동 저장', manual: false },
+  ...[1, 2, 3, 4, 5].map((n) => ({ id: n, key: `citybuilder-slot-${n}-v1`, name: `💾 슬롯 ${n}`, manual: true })),
+]
+const slotOf = (id) => SLOTS.find((s) => s.id === id) || SLOTS[0]
 const T2C = { empty: 'e', road: 'r', cityhall: 'h', res: 'R', com: 'C', ind: 'I', park: 'P', school: 'S', hospital: 'M', police: 'O', fire: 'F' }
 const C2T = Object.fromEntries(Object.entries(T2C).map(([k, v]) => [v, k]))
-function readSave() {
+function readSlot(id) {
   try {
-    const raw = localStorage.getItem(SAVE_KEY)
+    const raw = localStorage.getItem(slotOf(id).key)
     return raw ? JSON.parse(raw) : null
   } catch {
     return null
   }
 }
-function hasSave() {
-  return !!readSave()
+// 칸별 요약(개월·인구·자금·저장 시각): 화면에 매 프레임 그리므로 잠깐 캐시한다
+let slotCache = { t: -1e9, data: {} }
+function slotSummaries() {
+  const now = performance.now()
+  if (now - slotCache.t > 800) {
+    const data = {}
+    for (const sl of SLOTS) {
+      const d = readSlot(sl.id)
+      data[sl.id] = d && typeof d.tiles === 'string' ? { month: d.month || 0, population: d.population || 0, treasury: d.treasury, savedAt: d.savedAt || 0 } : null
+    }
+    slotCache = { t: now, data }
+  }
+  return slotCache.data
 }
-function saveGame(manual = false) {
+const invalidateSlots = () => { slotCache.t = -1e9 }
+function latestSlotId() {
+  const sm = slotSummaries()
+  let best = null
+  for (const sl of SLOTS) if (sm[sl.id] && (best === null || sm[sl.id].savedAt > sm[best].savedAt)) best = sl.id
+  return best
+}
+function readSave() {
+  const id = latestSlotId()
+  return id === null ? null : slotSummaries()[id]
+}
+function hasSave() {
+  return latestSlotId() !== null
+}
+function saveGame(manual = false, slotId = 'auto') {
   const v = world.view
+  const slot = slotOf(slotId)
   const data = {
     v: 1,
     tiles: tiles.map((row) => row.map((t) => (T2C[t.type] || 'e') + t.level).join('')).join('|'),
@@ -1355,10 +1392,11 @@ function saveGame(manual = false) {
     savedAt: Date.now(),
   }
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data))
+    localStorage.setItem(slot.key, JSON.stringify(data))
+    invalidateSlots()
     ui.lastSave = data.savedAt
     if (manual) {
-      say('💾 저장했어요')
+      say(`💾 ${slot.name.replace('💾 ', '')}에 저장했어요`)
       sfx.pickup()
     }
     return true
@@ -1367,8 +1405,13 @@ function saveGame(manual = false) {
     return false
   }
 }
-function loadGame() {
-  const d = readSave()
+function deleteSlot(id) {
+  try { localStorage.removeItem(slotOf(id).key) } catch { /* noop */ }
+  invalidateSlots()
+}
+// id 를 생략하면 가장 최근 저장을 불러온다
+function loadGame(id = latestSlotId()) {
+  const d = id === null ? null : readSlot(id)
   if (!d || typeof d.tiles !== 'string') return false
   const rows = d.tiles.split('|')
   if (rows.length !== ROWS || rows.some((r) => r.length !== COLS * 2)) return false
@@ -1445,12 +1488,8 @@ function drawMenu() {
   ui.hits.push({ x: px, y: py, w: 206, h: 172, fn: () => {} }) // 패널 안 클릭은 닫히지 않게
   const save = readSave()
   const rows = [
-    ['💾 저장하기', true, () => saveGame(true)],
-    ['📂 불러오기' + (save ? '' : ' (저장 없음)'), !!save, () => {
-      if (loadGame()) say('📂 불러왔어요')
-      else say('불러올 저장이 없어요')
-      ui.menuOpen = false
-    }],
+    ['💾 저장하기 (칸 고르기)', true, () => { ui.slotPanel = 'save'; ui.menuOpen = false }],
+    ['📂 불러오기' + (save ? ' (칸 고르기)' : ' (저장 없음)'), !!save, () => { ui.slotPanel = 'load'; ui.menuOpen = false }],
     [ui.confirmNew && nowS() - ui.confirmNew < 3 ? '⚠ 정말요? 한 번 더!' : '🆕 새로 시작', true, () => {
       if (ui.confirmNew && nowS() - ui.confirmNew < 3) {
         newGame()
@@ -1479,7 +1518,104 @@ function drawMenu() {
   ctx.font = '11px sans-serif'
   ctx.textAlign = 'center'
   const t = ui.lastSave ? new Date(ui.lastSave) : null
-  ctx.fillText(t ? `마지막 저장 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} · 15초마다 자동 저장` : '15초마다 자동 저장돼요', px + 103, py + 156)
+  ctx.fillText(t ? `마지막 저장 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} · 자동 저장은 별도 칸` : '15초마다 자동 저장돼요', px + 103, py + 156)
+}
+
+// 저장/불러오기 칸 고르기 (제목 화면·게임 중 공용). mode: 'save' | 'load'
+function drawSlotPanel() {
+  const mode = ui.slotPanel
+  if (!mode) return
+  const W = VIEW_W
+  const H = VIEW_H
+  const pw = 540
+  const rowH = 50
+  const ph = 74 + SLOTS.length * rowH + 38
+  const px = W / 2 - pw / 2
+  const py = Math.max(10, H / 2 - ph / 2)
+  // 뒤쪽 클릭을 막는 어두운 배경 (배경을 누르면 닫힘)
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ui.hits.push({ x: 0, y: 0, w: canvas.width, h: canvas.height, fn: () => { ui.slotPanel = null } })
+  ctx.fillStyle = 'rgba(18,24,16,0.97)'
+  ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 16); ctx.fill()
+  ctx.strokeStyle = 'rgba(255,224,150,0.55)'; ctx.lineWidth = 2; ctx.stroke()
+  ui.hits.push({ x: px, y: py, w: pw, h: ph, fn: () => {} })
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#ffe066'
+  ctx.font = 'bold 20px sans-serif'
+  ctx.fillText(mode === 'save' ? '💾 어느 칸에 저장할까요?' : '📂 어느 도시를 불러올까요?', W / 2, py + 34)
+  ctx.font = '12px sans-serif'
+  ctx.fillStyle = '#b8b098'
+  ctx.fillText(mode === 'save' ? '직접 저장 5칸 · 이미 저장된 칸은 한 번 더 눌러야 덮어써요' : '칸을 누르면 그 도시로 바뀌어요 · 🗑 로 칸 비우기 · 지금 도시는 저장해 두세요', W / 2, py + 56)
+  const sm = slotSummaries()
+  const latest = latestSlotId()
+  const now = nowS()
+  SLOTS.forEach((sl, i) => {
+    const y = py + 70 + i * rowH
+    const info = sm[sl.id]
+    const canSave = mode === 'save' && sl.manual
+    const canLoad = mode === 'load' && !!info
+    const enabled = canSave || canLoad
+    const x0 = px + 14
+    const w0 = pw - 28 - (sl.manual && info ? 44 : 0)
+    const hover = enabled && inRect(ui.mouse.x, ui.mouse.y, { x: x0, y, w: w0, h: rowH - 8 })
+    const confirming = ui.confirmSlot && ui.confirmSlot.id === sl.id && ui.confirmSlot.kind === 'save' && now - ui.confirmSlot.t < 3
+    ctx.fillStyle = !enabled ? 'rgba(255,255,255,0.05)' : confirming ? 'rgba(255,140,80,0.45)' : hover ? 'rgba(255,224,102,0.33)' : 'rgba(255,255,255,0.12)'
+    ctx.beginPath(); ctx.roundRect(x0, y, w0, rowH - 8, 10); ctx.fill()
+    ctx.textAlign = 'left'
+    ctx.fillStyle = enabled ? '#fff' : '#8a8f84'
+    ctx.font = 'bold 14px sans-serif'
+    ctx.fillText(sl.name + (sl.id === latest && info ? '  ⭐ 최근' : ''), x0 + 12, y + 18)
+    ctx.font = '12px sans-serif'
+    ctx.fillStyle = enabled ? '#cfd8c0' : '#777c72'
+    let line = '비어 있음'
+    if (info) {
+      const d = new Date(info.savedAt)
+      line = `${info.month}개월차 · 인구 ${info.population}명 · 🪙 ${info.treasury} · ${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    }
+    if (confirming) line = '⚠ 이 칸에 덮어쓸까요? 한 번 더 누르세요'
+    else if (mode === 'save' && !sl.manual) line += ' (직접 저장 불가)'
+    ctx.fillText(line, x0 + 12, y + 35)
+    if (enabled) {
+      ui.hits.push({ x: x0, y, w: w0, h: rowH - 8, fn: () => {
+        sfx.click()
+        if (mode === 'load') {
+          if (loadGame(sl.id)) {
+            ui.slotPanel = null
+            if (state.phase === 'title') startPlay()
+            else say(`📂 ${sl.name.replace(/^\S+ /, '')}을(를) 불러왔어요`)
+          } else say('불러오지 못했어요')
+          return
+        }
+        if (info && !(ui.confirmSlot && ui.confirmSlot.id === sl.id && ui.confirmSlot.kind === 'save' && nowS() - ui.confirmSlot.t < 3)) {
+          ui.confirmSlot = { id: sl.id, kind: 'save', t: nowS() }
+          return
+        }
+        ui.confirmSlot = null
+        if (saveGame(true, sl.id)) ui.slotPanel = null
+      } })
+    }
+    // 칸 비우기 (직접 저장 칸만, 두 번 눌러 확인)
+    if (sl.manual && info) {
+      const bx = px + pw - 14 - 38
+      const del = ui.confirmSlot && ui.confirmSlot.id === sl.id && ui.confirmSlot.kind === 'del' && now - ui.confirmSlot.t < 3
+      const dh = inRect(ui.mouse.x, ui.mouse.y, { x: bx, y, w: 38, h: rowH - 8 })
+      ctx.fillStyle = del ? 'rgba(230,70,60,0.7)' : dh ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)'
+      ctx.beginPath(); ctx.roundRect(bx, y, 38, rowH - 8, 10); ctx.fill()
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#fff'
+      ctx.font = del ? 'bold 11px sans-serif' : '16px sans-serif'
+      ctx.fillText(del ? '확인' : '🗑', bx + 19, y + 24)
+      ui.hits.push({ x: bx, y, w: 38, h: rowH - 8, fn: () => {
+        sfx.click()
+        if (ui.confirmSlot && ui.confirmSlot.id === sl.id && ui.confirmSlot.kind === 'del' && nowS() - ui.confirmSlot.t < 3) { deleteSlot(sl.id); ui.confirmSlot = null; say(`${sl.name.replace('💾 ', '')}을 비웠어요`) } else ui.confirmSlot = { id: sl.id, kind: 'del', t: nowS() }
+      } })
+    }
+  })
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#9aa38a'
+  ctx.font = '12px sans-serif'
+  ctx.fillText('Esc: 닫기', W / 2, py + ph - 14)
 }
 
 // ---------- Loop ----------
@@ -1509,3 +1645,6 @@ function loop(time) {
 }
 
 requestAnimationFrame(loop)
+
+// 점검용 디버그 훅
+window.__city = { state, ui, tiles, saveGame, loadGame, slotSummaries, latestSlotId, SLOTS }
