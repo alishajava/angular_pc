@@ -1282,36 +1282,44 @@ function drawFx() {
 
 function drawLighting() {
   const th = themeOf(currentRoomKey)
-  // soft vignette + a little light around the player
-  const g = ctx.createRadialGradient(player.x, player.y, 60, canvas.width / 2, canvas.height / 2, 420)
+  const W = canvas.width
+  const H = canvas.height
+  const pp = toScreen(player.x, player.y)
+  const z = cam.z
+  // 가장자리만 살짝 어둡게 (플레이어 주변은 밝게)
+  const g = ctx.createRadialGradient(pp.x, pp.y, 120 * z, W / 2, H / 2, 560)
   g.addColorStop(0, `rgba(${th.fog},0)`)
-  g.addColorStop(1, `rgba(${th.fog},0.62)`)
+  g.addColorStop(1, `rgba(${th.fog},0.5)`)
   ctx.fillStyle = g
-  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillRect(0, 0, W, H)
   ctx.globalCompositeOperation = 'lighter'
-  const pg = ctx.createRadialGradient(player.x, player.y, 2, player.x, player.y, 70)
-  pg.addColorStop(0, `rgba(${th.glow},0.12)`)
+  const pr = 150 * z
+  const pg = ctx.createRadialGradient(pp.x, pp.y, 4, pp.x, pp.y, pr)
+  pg.addColorStop(0, `rgba(${th.glow},0.16)`)
   pg.addColorStop(1, `rgba(${th.glow},0)`)
   ctx.fillStyle = pg
-  ctx.fillRect(player.x - 70, player.y - 70, 140, 140)
+  ctx.fillRect(pp.x - pr, pp.y - pr, pr * 2, pr * 2)
   for (const s of room().signs) {
-    const sg = ctx.createRadialGradient(s.x, s.y, 2, s.x, s.y, 50)
-    sg.addColorStop(0, 'rgba(120,220,255,0.22)')
+    const sp = toScreen(s.x, s.y)
+    const sr = 60 * z
+    if (sp.x < -sr || sp.x > W + sr || sp.y < -sr || sp.y > H + sr) continue
+    const sg = ctx.createRadialGradient(sp.x, sp.y, 2, sp.x, sp.y, sr)
+    sg.addColorStop(0, 'rgba(120,220,255,0.26)')
     sg.addColorStop(1, 'rgba(120,220,255,0)')
     ctx.fillStyle = sg
-    ctx.fillRect(s.x - 50, s.y - 50, 100, 100)
+    ctx.fillRect(sp.x - sr, sp.y - sr, sr * 2, sr * 2)
   }
   ctx.globalCompositeOperation = 'source-over'
   if (hurtFlash > 0) {
-    const hg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 180, canvas.width / 2, canvas.height / 2, 400)
+    const hg = ctx.createRadialGradient(W / 2, H / 2, 180, W / 2, H / 2, 560)
     hg.addColorStop(0, 'rgba(255,40,40,0)')
     hg.addColorStop(1, `rgba(255,40,40,${hurtFlash * 1.4})`)
     ctx.fillStyle = hg
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillRect(0, 0, W, H)
   }
   if (flashWhite > 0) {
     ctx.fillStyle = `rgba(255,255,255,${flashWhite})`
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillRect(0, 0, W, H)
   }
 }
 
@@ -1665,6 +1673,19 @@ function drawOutro() {
   ctx.textAlign = 'left'
 }
 
+// 플레이어를 따라가는 확대 카메라: 캐릭터와 적이 크게 보이고, 가장자리는 방 경계에서 멈춘다
+const cam = { x: canvasW() / 2, y: canvasH() / 2, z: 1.5 }
+function updateCamera(dt, snap = false) {
+  const vw = canvas.width / cam.z
+  const vh = canvas.height / cam.z
+  const tx = Math.max(vw / 2, Math.min(canvas.width - vw / 2, player.x))
+  const ty = Math.max(vh / 2, Math.min(canvas.height - vh / 2, player.y))
+  const k = snap ? 1 : 1 - Math.pow(0.001, dt) // 프레임 시간과 무관한 부드러운 추적
+  cam.x += (tx - cam.x) * k
+  cam.y += (ty - cam.y) * k
+}
+const toScreen = (x, y) => ({ x: (x - cam.x) * cam.z + canvas.width / 2, y: (y - cam.y) * cam.z + canvas.height / 2 })
+
 function render() {
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   if (phase === 'title') {
@@ -1677,6 +1698,9 @@ function render() {
   }
   ctx.save()
   if (shake.t > 0) ctx.translate((Math.random() - 0.5) * shake.mag, (Math.random() - 0.5) * shake.mag)
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.scale(cam.z, cam.z)
+  ctx.translate(-cam.x, -cam.y)
   drawMap()
   drawSigns()
   drawItems()
@@ -1721,6 +1745,7 @@ function loop(time) {
     updateEnemies(dt)
   } else if (phase === 'outro' || phase === 'ending') endingT += dt
   updateFx(dt)
+  updateCamera(dt, phase !== 'playing')
 
   render()
   requestAnimationFrame(loop)
