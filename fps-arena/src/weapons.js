@@ -5,6 +5,7 @@ export const WEAPONS = [
   { id: 'pistol', name: '권총', dmg: 30, rate: 0.2, mag: 12, reserveMax: 96, reserve0: 48, reload: 1.15, auto: false, spread: 0.004, bloom: 0.01, pellets: 1, kick: 0.9 },
   { id: 'rifle', name: '돌격소총', dmg: 18, rate: 0.085, mag: 30, reserveMax: 180, reserve0: 90, reload: 1.8, auto: true, spread: 0.007, bloom: 0.022, pellets: 1, kick: 0.6 },
   { id: 'shotgun', name: '샷건', dmg: 12, rate: 0.8, mag: 6, reserveMax: 36, reserve0: 18, reload: 2.3, auto: false, spread: 0.05, bloom: 0, pellets: 9, kick: 2.2 },
+  { id: 'sniper', name: '드라구노프 SVD', dmg: 120, rate: 0.62, mag: 10, reserveMax: 50, reserve0: 30, reload: 3.1, auto: false, spread: 0.03, bloom: 0.03, pellets: 1, kick: 3.2, scope: true },
 ]
 
 const mat = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra })
@@ -124,6 +125,52 @@ export function makeViewModel(id) {
     parts.baseR = [0.0, -0.09, 0.06]
     parts.baseL = [0.0, -0.07, -0.42]
     parts.eject = [0.05, 0.03, -0.08]
+  } else if (id === 'sniper') {
+    // 드라구노프 SVD: 리시버 + 목재 핸드가드(윗덮개) + 가스튜브 + 긴 총열·소염기 + PSO-1 스코프 + 구멍 뚫린 개머리판
+    box(g, 0.064, 0.076, 0.34, GM, 0, 0.0, -0.02)
+    box(g, 0.06, 0.018, 0.32, STEEL, 0, 0.046, -0.02) // 리시버 덮개
+    box(g, 0.004, 0.034, 0.08, 0x070809, 0.033, 0.01, -0.06) // 탄피 배출구
+    const pg = box(g, 0.044, 0.11, 0.05, WOOD2, 0, -0.098, 0.08)
+    pg.rotation.x = 0.28
+    box(g, 0.01, 0.034, 0.1, GM, 0, -0.07, 0.0) // 방아쇠울
+    box(g, 0.01, 0.012, 0.09, GM, 0, -0.088, 0.04)
+    box(g, 0.01, 0.024, 0.012, STEEL, 0, -0.058, 0.0) // 방아쇠
+    box(g, 0.056, 0.036, 0.34, WOOD, 0, -0.012, -0.5) // 아래 핸드가드
+    box(g, 0.05, 0.026, 0.3, WOOD2, 0, 0.034, -0.5) // 윗 핸드가드
+    for (let i = 0; i < 5; i++) box(g, 0.054, 0.004, 0.012, 0x14100a, 0, -0.03, -0.38 - i * 0.055) // 손잡이 홈
+    cyl(g, 0.011, 0.34, STEEL, 0, 0.056, -0.52, 10) // 가스튜브
+    cyl(g, 0.0125, 0.55, STEEL, 0, 0.012, -0.98, 12) // 총열
+    box(g, 0.026, 0.03, 0.03, GM, 0, 0.03, -0.77) // 가스블록
+    box(g, 0.012, 0.034, 0.014, GM, 0, 0.04, -1.04) // 앞 가늠쇠 + 보호대
+    box(g, 0.03, 0.004, 0.02, GM, 0, 0.056, -1.04)
+    cyl(g, 0.019, 0.1, GM, 0, 0.012, -1.17, 14) // 소염기
+    for (let i = 0; i < 3; i++) box(g, 0.036, 0.006, 0.008, 0x0a0b0d, 0, 0.012, -1.14 - i * 0.025)
+    // PSO-1 스코프 (왼쪽 레일에 얹힘, 시점 중앙에 오도록 살짝만 치우침)
+    box(g, 0.03, 0.022, 0.12, GM, -0.012, 0.062, -0.08) // 마운트
+    cyl(g, 0.0235, 0.22, GM, -0.012, 0.094, -0.08, 14) // 경통
+    cyl(g, 0.03, 0.06, GM, -0.012, 0.094, -0.2, 14) // 대물부
+    cyl(g, 0.026, 0.004, new THREE.MeshBasicMaterial({ color: 0x4aa0d8, transparent: true, opacity: 0.55 }), -0.012, 0.094, -0.232, 14)
+    cyl(g, 0.02, 0.05, POLY, -0.012, 0.094, 0.05, 12) // 접안부
+    box(g, 0.012, 0.012, 0.03, STEEL, 0.008, 0.094, -0.07) // 조정 다이얼
+    // 개머리판: 구멍 뚫린 골조 + 볼 받침 + 고무 패드
+    for (const [y, rz] of [[0.03, -0.02], [-0.045, 0.04]]) box(g, 0.036, 0.018, 0.36, WOOD, 0, y, 0.34).rotation.x = rz
+    box(g, 0.036, 0.09, 0.02, WOOD, 0, -0.006, 0.2)
+    box(g, 0.036, 0.09, 0.02, WOOD, 0, -0.006, 0.4)
+    box(g, 0.05, 0.04, 0.13, WOOD2, 0, 0.056, 0.3) // 볼 받침
+    box(g, 0.05, 0.12, 0.018, mat(0x16181c), 0, -0.005, 0.52) // 어깨 패드
+    // 탄창 (휘어진 10발)
+    parts.mag = pivot(g, 0, -0.04, -0.03)
+    box(parts.mag, 0.046, 0.16, 0.07, 0x15171b, 0, -0.07, 0).rotation.x = -0.1
+    for (let i = 0; i < 4; i++) box(parts.mag, 0.05, 0.006, 0.072, 0x23262d, 0, -0.03 - i * 0.032, 0).rotation.x = -0.1
+    box(parts.mag, 0.05, 0.014, 0.076, GM, 0, -0.15, 0.016).rotation.x = -0.1
+    // 장전 손잡이 (오른쪽)
+    parts.bolt = pivot(g, 0.04, 0.024, -0.03)
+    box(parts.bolt, 0.034, 0.014, 0.012, STEEL, 0.012, 0, 0)
+    box(parts.bolt, 0.014, 0.018, 0.02, 0x15171b, 0.03, 0, 0)
+    muzzleZ = -1.24
+    parts.baseR = [0.0, -0.1, 0.1]
+    parts.baseL = [0.0, -0.05, -0.46]
+    parts.eject = [0.045, 0.02, -0.05]
   } else {
     // 리시버 + 장전구 + 방아쇠울 + 목재 개머리판(나뭇결 두 톤) + 고무 패드
     box(g, 0.074, 0.088, 0.27, GM, 0, -0.005, -0.04)
@@ -236,6 +283,30 @@ export function animateViewModel(vm, id, st) {
     const toMag = hand
     const hx = 0
     p.handL.position.set(hx, -0.07 - 0.13 * toMag, -0.42 + 0.27 * toMag)
+    p.handL.rotation.x = toMag * 0.4
+    // 오른손은 그대로, 장전 손잡이 당길 땐 오른쪽으로 살짝
+  } else if (id === 'sniper') {
+    // 발사: 장전 손잡이가 앞뒤로 움직인다
+    let bolt = shotT < 0.12 ? Math.sin((shotT / 0.12) * Math.PI) : 0
+    let magY = 0
+    let magVis = true
+    let hand = 0
+    if (reloading) {
+      hand = sm(0.03, 0.2, rk) * (1 - sm(0.62, 0.78, rk))
+      if (rk < 0.3) magY = -0.18 * sm(0.15, 0.3, rk)
+      else if (rk < 0.42) magVis = false
+      else magY = -0.2 * (1 - sm(0.42, 0.62, rk))
+      bolt = pulse(0.8, 0.95, rk)
+      vm.rotation.z = -0.3 * hand
+      vm.rotation.x = 0.12 * hand
+    } else { vm.rotation.z = 0; vm.rotation.x = 0 }
+    p.bolt.position.z = -0.03 + bolt * 0.08
+    p.mag.position.y = -0.04 + magY
+    p.mag.visible = magVis
+    // 왼손: 평소엔 핸드가드, 재장전 땐 탄창으로 내려갔다 올라온다
+    const toMag = hand
+    const hx = 0
+    p.handL.position.set(hx, -0.05 - 0.13 * toMag, -0.46 + 0.3 * toMag)
     p.handL.rotation.x = toMag * 0.4
     // 오른손은 그대로, 장전 손잡이 당길 땐 오른쪽으로 살짝
   } else {

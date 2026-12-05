@@ -77,7 +77,7 @@ $('best').textContent = best.score ? `최고 기록: ${best.score}점 (웨이브
 const P = {
   x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true,
   health: 100, maxHealth: 100, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, bob: 0,
-  grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0, ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
+  grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0, scoped: false, ammo: WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 })), lastHurt: -99, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0,
 }
 const RADIUS = 0.38
 const EYE = 1.65
@@ -130,6 +130,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Digit1') selectWeapon(0)
   if (e.code === 'Digit2') selectWeapon(1)
   if (e.code === 'Digit3') selectWeapon(2)
+  if (e.code === 'Digit4') selectWeapon(3)
+  if (e.code === 'KeyZ') toggleScope()
   if (e.code === 'KeyR') startReload()
   if (e.code === 'KeyG') gAiming = true
   if (e.code === 'KeyV') melee()
@@ -140,16 +142,17 @@ window.addEventListener('keyup', (e) => {
   if (e.code === 'KeyG' && gAiming) { gAiming = false; hideTrajectory(); throwGrenade() }
 })
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouseDown = false; gAiming = false; hideTrajectory(); if (state === 'playing') pause() })
-window.addEventListener('mousedown', (e) => { if (e.button === 0) mouseDown = true; if (e.button === 2 && state === 'playing') melee() })
+window.addEventListener('mousedown', (e) => { if (e.button === 0) mouseDown = true; if (e.button === 2 && state === 'playing') { if (WEAPONS[P.weapon].scope) toggleScope(); else melee() } })
 window.addEventListener('mouseup', (e) => { if (e.button === 0) mouseDown = false })
 window.addEventListener('contextmenu', (e) => e.preventDefault())
 window.addEventListener('mousemove', (e) => {
   if (state !== 'playing') return
   if (document.pointerLockElement !== canvas && lockEverGranted) return
-  P.yaw -= e.movementX * sens
-  P.pitch = clamp(P.pitch - e.movementY * sens, -1.5, 1.5)
+  const k = P.scoped ? 0.26 : 1 // 줌 중에는 조준이 느리고 정밀해진다
+  P.yaw -= e.movementX * sens * k
+  P.pitch = clamp(P.pitch - e.movementY * sens * k, -1.5, 1.5)
 })
-window.addEventListener('wheel', (e) => { if (state === 'playing') selectWeapon((P.weapon + (e.deltaY > 0 ? 1 : 2)) % 3) }, { passive: true })
+window.addEventListener('wheel', (e) => { if (state === 'playing') selectWeapon((P.weapon + (e.deltaY > 0 ? 1 : WEAPONS.length - 1)) % WEAPONS.length) }, { passive: true })
 function setSens(v) {
   sens = clamp(v, 0.0006, 0.008)
   try { localStorage.setItem(SENS_KEY, String(sens)) } catch { /* noop */ }
@@ -174,6 +177,7 @@ for (const id of ['ovStart', 'ovPause', 'ovDead']) {
 }
 function pause() {
   if (state !== 'playing') return
+  P.scoped = false
   state = 'paused'
   mouseDown = false
   $('ovPause').classList.add('on')
@@ -185,8 +189,18 @@ function resume() {
 }
 
 // ---------- 무기 ----------
+// 저격총 스코프: 줌 + 호흡 흔들림 (숙이면 안정). 장전·교체·칼질 땐 자동으로 풀린다
+function toggleScope(force) {
+  if (state !== 'playing' || !WEAPONS[P.weapon].scope) return
+  const on = force === undefined ? !P.scoped : force
+  if (on && (P.reloadT > 0 || P.swapT > 0 || P.meleeT > 0)) return
+  if (on === P.scoped) return
+  P.scoped = on
+  sfx.scope(on)
+}
 function selectWeapon(i) {
   if (i === P.weapon || P.swapT > 0) return
+  P.scoped = false
   P.wantWeapon = i
   P.swapT = 0.32
   P.reloadT = 0
@@ -196,6 +210,7 @@ function startReload() {
   const w = WEAPONS[P.weapon]
   const a = P.ammo[P.weapon]
   if (P.reloadT > 0 || P.swapT > 0 || a.mag >= w.mag || a.reserve <= 0) return
+  P.scoped = false
   P.reloadT = w.reload
   sfx.reload(w.id, w.reload)
   P.magDropped = false
@@ -240,7 +255,10 @@ function fire() {
   rgt.set(Math.cos(P.yaw), 0, -Math.sin(P.yaw))
   upv.crossVectors(rgt, fwd).normalize()
   const moving = Math.hypot(P.vx, P.vz) > 1
-  const sp = (w.spread + P.bloom + (moving ? 0.008 : 0) + (P.onGround ? 0 : 0.02)) * (1 - 0.35 * P.crouch)
+  // 저격총: 스코프로 가만히 쏘면 거의 정확, 줌 없이(허리 사격)나 움직이며 쏘면 크게 흔들린다
+  const scopedShot = w.scope && P.scoped
+  const baseSp = scopedShot ? 0.0004 : w.spread
+  const sp = (baseSp + P.bloom * (scopedShot ? 0.35 : 1) + (moving ? (scopedShot ? 0.02 : 0.008) : 0) + (P.onGround ? 0 : (scopedShot ? 0.05 : 0.02))) * (1 - 0.35 * P.crouch)
   // 총구 위치 (트레이서 시작점)
   const vm = vms[P.weapon]
   const mz = vm.userData.muzzleZ
@@ -493,6 +511,7 @@ function meleeTarget(range, minDot) {
 }
 function melee() {
   if (state !== 'playing' || P.meleeCd > 0 || P.meleeT > 0 || P.swapT > 0.16) return
+  P.scoped = false
   gAiming = false
   hideTrajectory()
   P.meleeT = MELEE_TIME
@@ -897,6 +916,7 @@ function damagePlayer(d, sx, sz) {
   if (P.health <= 0) die()
 }
 function die() {
+  P.scoped = false
   assist = clamp(assist + 0.15, 0, 1)
   saveAssist()
   P.health = 0
@@ -920,7 +940,7 @@ function startGame() {
   pickups = []
   clearGrenades()
   enemyEnv.others = enemies
-  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0 })
+  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0, scoped: false })
   P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
   resetAllies()
@@ -960,7 +980,7 @@ function updateHUD(dt) {
   $('weapon').textContent = (P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name) + (P.crouch > 0.5 ? '  · 숙임' : '')
   $('mag').textContent = a.mag
   $('res').textContent = a.reserve
-  $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]   🔪 칼 [V]`
+  $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]   🔪 칼 [V]` + (w.scope ? (P.scoped ? '   🔭 줌 중 [우클릭/Z]' : '   🔭 스코프 [우클릭/Z]') : '')
   $('gren').style.opacity = P.grenades > 0 ? '0.95' : '0.4'
   updateAlliesHUD()
   // 조준선: 퍼짐에 따라 벌어진다
@@ -1167,8 +1187,18 @@ function updateCameraAndViewmodel(dt) {
   if (P.throwAnim > 0) dip += Math.sin((1 - P.throwAnim / 0.4) * Math.PI) * 0.34
   vmHolder.position.set(0.22 + bobX * 0.4, -0.21 + bobY * 0.6 - dip, -0.36 + P.kick * 0.035)
   vmHolder.rotation.set(P.kick * 0.03, 0, 0)
-  const targetFov = 78 + (Math.hypot(P.vx, P.vz) > 8 ? 4 : 0)
-  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6)
+  const targetFov = P.scoped ? 12 : 78 + (Math.hypot(P.vx, P.vz) > 8 ? 4 : 0)
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * (P.scoped ? 14 : 6))
+  const scopeOn = P.scoped && camera.fov < 40
+  vmHolder.visible = !scopeOn
+  $('scope').classList.toggle('on', scopeOn)
+  $('cross').style.display = scopeOn ? 'none' : ''
+  if (P.scoped && state === 'playing') {
+    // 호흡 흔들림 (숙이면 줄고, 움직이면 커진다)
+    const calm = (1 - 0.55 * P.crouch) * (Math.hypot(P.vx, P.vz) > 1 ? 3 : 1)
+    camera.rotation.y += Math.sin(t * 1.3) * 0.0012 * calm
+    camera.rotation.x += Math.sin(t * 1.9 + 1) * 0.0011 * calm
+  }
   camera.updateProjectionMatrix()
 }
 

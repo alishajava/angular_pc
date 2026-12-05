@@ -80,6 +80,8 @@ function snap(at, v = 0.12) {
 export const sfx = {
   pistol: () => { noise(0.16, { f0: 4200, f1: 500, vol: 0.5 }); tone(160, 0.12, { vol: 0.3, type: 'triangle', slide: -90 }) },
   rifle: () => { noise(0.12, { f0: 3600, f1: 400, vol: 0.42 }); tone(120, 0.1, { vol: 0.28, type: 'triangle', slide: -60 }) },
+  sniper: () => { noise(0.4, { f0: 5600, f1: 260, vol: 0.9 }); tone(85, 0.4, { vol: 0.55, type: 'triangle', slide: -55 }); tone(190, 0.18, { vol: 0.3, type: 'sawtooth', slide: -120 }); noise(0.9, { f0: 1500, f1: 90, vol: 0.28, type: 'lowpass', delay: 0.12 }) },
+  scope: (on) => { tone(on ? 520 : 400, 0.05, { vol: 0.1, type: 'square' }); noise(0.08, { f0: 2400, f1: 900, vol: 0.12, type: 'bandpass', delay: 0.02 }) },
   shotgun: () => { noise(0.34, { f0: 3000, f1: 160, vol: 0.7 }); tone(70, 0.3, { vol: 0.45, type: 'sawtooth', slide: -40 }) },
   empty: () => tone(900, 0.04, { vol: 0.12, type: 'square' }),
   // 재장전 소리: 금속 부딪힘(비조화 배음) + 마찰음 + 둔탁한 충격음을 겹쳐 무기별 동작 순서대로 재생한다
@@ -102,7 +104,7 @@ export const sfx = {
       thunk(T(0.9), 0.34, 120) // 펌프 앞으로 '철컥'
       metal(T(0.9), 920, 0.3)
       metal(T(0.91), 1650, 0.14)
-    } else if (id === 'rifle') {
+    } else if (id === 'rifle' || id === 'sniper') {
       snap(T(0.1), 0.16) // 탄창 해제 버튼
       scrape(T(0.13), 0.14, 0.1, false) // 탄창이 빠지는 소리
       thunk(T(0.32), 0.13, 200) // 바닥에 툭
