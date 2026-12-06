@@ -1036,9 +1036,22 @@ import {
 } from './battle.js'
 
 const canvas = document.getElementById('game')
-canvas.width = CANVAS_W
-canvas.height = CANVAS_H
 const ctx = canvas.getContext('2d')
+// 창 크기에 맞춰 화면을 키운다 (논리 좌표는 그대로 980x640, 확대해도 흐려지지 않게 해상도도 함께 올린다)
+let SCALE = 1
+function fitCanvas() {
+  const hint = document.getElementById('hint')
+  const availW = window.innerWidth - 16
+  const availH = window.innerHeight - (hint ? hint.offsetHeight : 40) - 24
+  const css = Math.max(0.5, Math.min(availW / CANVAS_W, availH / CANVAS_H, 2.6))
+  canvas.style.width = Math.floor(CANVAS_W * css) + 'px'
+  canvas.style.height = Math.floor(CANVAS_H * css) + 'px'
+  SCALE = Math.max(1, Math.min(2.5, css * (window.devicePixelRatio || 1)))
+  canvas.width = Math.round(CANVAS_W * SCALE)
+  canvas.height = Math.round(CANVAS_H * SCALE)
+}
+window.addEventListener('resize', fitCanvas)
+fitCanvas()
 
 function regionAt(mx, my) {
   for (const r of state.regions) {
@@ -1051,58 +1064,67 @@ function regionAt(mx, my) {
 function bottomButtons() {
   const list = []
   const y0 = BOTTOM_Y0 + 8
+  const yp = BOTTOM_Y0 + 42 // 안내 문구 아래에서 시작하는 단계(출진·외교 등)의 버튼 줄
   if (state.phase === 'map' && state.selectedRegionId) {
     const r = region(state.selectedRegionId)
     const isMine = r.owner === 'player'
     const isNeighborMine = NEIGHBORS[r.id].some((id) => region(id).owner === 'player')
-    let x = 16
+    const f = faction('player')
+    const X = 348
     if (isMine) {
-      list.push({ id: 'dev_agri', label: `농업 투자 (${devCost(r.agriculture, 45)}금)`, x, y: y0, w: 150, h: 26 })
-      x += 158
-      list.push({ id: 'dev_comm', label: `상업 투자 (${devCost(r.commerce, 45)}금)`, x, y: y0, w: 150, h: 26 })
-      x += 158
-      list.push({ id: 'dev_def', label: `축성 (${devCost(r.defense, 55)}금)`, x, y: y0, w: 140, h: 26 })
-      const y1 = y0 + 32
-      list.push({ id: 'recruit_spear', label: `창병 모병 (+${RECRUIT_BATCH})`, x: 16, y: y1, w: 140, h: 26 })
-      list.push({ id: 'recruit_bow', label: `궁병 모병 (+${RECRUIT_BATCH})`, x: 164, y: y1, w: 140, h: 26 })
-      list.push({ id: 'recruit_cav', label: `기병 모병 (+${RECRUIT_BATCH})`, x: 312, y: y1, w: 140, h: 26 })
-      const y2 = y1 + 32
-      list.push({ id: 'attack', label: '출진', x: 16, y: y2, w: 100, h: 28 })
+      const dev = (id, name, kind, base, x) => {
+        const cost = devCost(r[kind], base)
+        const maxed = r[kind] >= 5
+        list.push({ id, label: maxed ? `${name} (최대)` : `${name} · ${cost}금`, x, y: BOTTOM_Y0 + 30, w: 136, h: 32, off: maxed || f.gold < cost })
+      }
+      dev('dev_agri', '농업 투자', 'agriculture', 45, X)
+      dev('dev_comm', '상업 투자', 'commerce', 45, X + 142)
+      dev('dev_def', '축성', 'defense', 55, X + 284)
+      const rec = (id, type, x) => {
+        const c = UNIT_COST[type]
+        const gold = c.gold * RECRUIT_BATCH
+        const rice = c.rice * RECRUIT_BATCH
+        list.push({ id, label: `${UNIT_LABEL[type]} +${RECRUIT_BATCH}`, sub: `${gold}금 · ${rice}쌀`, x, y: BOTTOM_Y0 + 84, w: 136, h: 38, off: f.gold < gold || f.rice < rice || totalTroops(r) + RECRUIT_BATCH > troopCap(r) })
+      }
+      rec('recruit_spear', 'spear', X)
+      rec('recruit_bow', 'bow', X + 142)
+      rec('recruit_cav', 'cavalry', X + 284)
+      list.push({ id: 'attack', label: '⚔ 출진 (인접 영지 공격)', x: X, y: BOTTOM_Y0 + 138, w: 420, h: 34, kind: 'danger' })
     } else if (isNeighborMine) {
-      list.push({ id: 'attack_from_neighbor', label: '이 영지로 출진 (인접한 내 영지에서)', x: 16, y: y0, w: 260, h: 28 })
+      list.push({ id: 'attack_from_neighbor', label: '⚔ 이 영지로 출진', x: X, y: BOTTOM_Y0 + 30, w: 420, h: 44, kind: 'danger' })
     }
   }
   if (state.phase === 'targeting') {
-    list.push({ id: 'cancel_target', label: '출진 취소', x: 16, y: y0, w: 120, h: 28 })
+    list.push({ id: 'cancel_target', label: '출진 취소', x: 16, y: yp, w: 140, h: 34 })
   }
   if (state.phase === 'forceSelect') {
-    list.push({ id: 'send_30', label: '소수 정예 (30%)', x: 16, y: y0, w: 150, h: 30 })
-    list.push({ id: 'send_60', label: '절반 출진 (60%)', x: 176, y: y0, w: 150, h: 30 })
-    list.push({ id: 'send_100', label: '전군 출진 (100%)', x: 336, y: y0, w: 150, h: 30 })
-    list.push({ id: 'cancel_force', label: '취소', x: 496, y: y0, w: 90, h: 30 })
+    list.push({ id: 'send_30', label: '소수 정예 (30%)', x: 16, y: yp, w: 170, h: 38 })
+    list.push({ id: 'send_60', label: '절반 출진 (60%)', x: 196, y: yp, w: 170, h: 38 })
+    list.push({ id: 'send_100', label: '전군 출진 (100%)', x: 376, y: yp, w: 170, h: 38, kind: 'danger' })
+    list.push({ id: 'cancel_force', label: '취소', x: 556, y: yp, w: 100, h: 38 })
   }
   if (state.phase === 'battle' && state.battle && !state.battle.resolved && state.battle.side === 'player') {
     const bb = state.battle
     ;['fire', 'inspire', 'phalanx'].forEach((id, i) => {
-      list.push({ id: `tactic_${id}`, label: `${TACTICS[id].icon} ${TACTICS[id].name} (${TACTICS[id].cost})`, x: 16 + i * 132, y: y0 + 62, w: 124, h: 34, tactic: id, off: !canUseTactic(bb, 'attacker', id) })
+      list.push({ id: `tactic_${id}`, label: `${TACTICS[id].icon} ${TACTICS[id].name} (${TACTICS[id].cost})`, x: 16 + i * 150, y: BOTTOM_Y0 + 90, w: 140, h: 38, tactic: id, off: !canUseTactic(bb, 'attacker', id) })
     })
-    list.push({ id: 'end_battle_turn', label: '턴 종료', x: CANVAS_W - 130, y: y0 + 62, w: 114, h: 34 })
+    list.push({ id: 'end_battle_turn', label: '턴 종료', x: CANVAS_W - 170, y: BOTTOM_Y0 + 90, w: 150, h: 38, kind: 'primary' })
   }
   if (state.phase === 'battle' && state.battle && state.battle.resolved) {
-    list.push({ id: 'close_battle', label: '계속 ▶', x: 16, y: y0 + 62, w: 110, h: 34 })
+    list.push({ id: 'close_battle', label: '계속 ▶', x: 16, y: BOTTOM_Y0 + 90, w: 130, h: 38, kind: 'primary' })
   }
   if (state.phase === 'map') {
-    list.push({ id: 'end_turn', label: `턴 종료 (${SEASON_NAMES[state.season]} ${state.year}년)`, x: CANVAS_W - 200, y: BOTTOM_Y0 + 8, w: 184, h: 30 })
+    list.push({ id: 'end_turn', label: `턴 종료  ▶`, sub: `${SEASON_NAMES[state.season]} ${state.year}년 → 다음 계절`, x: CANVAS_W - 204, y: BOTTOM_Y0 + 118, w: 188, h: 50, kind: 'primary' })
   }
   if (state.phase === 'diplomacy') {
     const fid = state.diplomacyFactionId
-    let y = y0
+    let x = 16
     for (const kind of ['nonaggression', 'alliance', 'marriage']) {
       const info = proposalInfo(kind)
-      list.push({ id: `propose_${kind}`, label: `${info.label} (${info.cost}금)`, x: 16, y, w: 220, h: 26 })
-      y += 32
+      list.push({ id: `propose_${kind}`, label: `${info.label} · ${info.cost}금`, x, y: yp, w: 170, h: 38, off: faction('player').gold < info.cost })
+      x += 180
     }
-    list.push({ id: 'close_diplomacy', label: '닫기', x: 16, y, w: 100, h: 26 })
+    list.push({ id: 'close_diplomacy', label: '닫기', x, y: yp, w: 100, h: 38 })
   }
   return list
 }
@@ -1156,8 +1178,8 @@ function rankingRowAt(mx, my) {
 canvas.addEventListener('mousemove', (e) => {
   if (state.phase !== 'battle' || !state.battle) { battleHover = null; return }
   const rect = canvas.getBoundingClientRect()
-  const mx = ((e.clientX - rect.left) * canvas.width) / rect.width
-  const my = ((e.clientY - rect.top) * canvas.height) / rect.height
+  const mx = ((e.clientX - rect.left) * CANVAS_W) / rect.width
+  const my = ((e.clientY - rect.top) * CANVAS_H) / rect.height
   const gx = Math.floor((mx - GRID_X0) / TILE_W)
   const gy = Math.floor((my - GRID_Y0) / TILE_H)
   battleHover = gx >= 0 && gx < GRID_COLS && gy >= 0 && gy < GRID_ROWS ? { gx, gy } : null
@@ -1169,8 +1191,8 @@ canvas.addEventListener('contextmenu', (e) => {
 canvas.addEventListener('click', (e) => {
   ensureAudio()
   const rect = canvas.getBoundingClientRect()
-  const scaleX = canvas.width / rect.width
-  const scaleY = canvas.height / rect.height
+  const scaleX = CANVAS_W / rect.width
+  const scaleY = CANVAS_H / rect.height
   const mx = (e.clientX - rect.left) * scaleX
   const my = (e.clientY - rect.top) * scaleY
 
@@ -1765,7 +1787,7 @@ function drawHud() {
   ctx.fillStyle = '#fff4d0'
   ctx.font = 'bold 15px sans-serif'
   ctx.fillText(`${state.year}년 ${SEASON_NAMES[state.season]}`, 50, 28)
-  ctx.font = '11px sans-serif'
+  ctx.font = '12px sans-serif'
   ctx.fillStyle = '#c9b98c'
   ctx.fillText(`${state.turnCount} / ${MAX_SEASONS} 계절`, 50, 46)
   // 진행 막대
@@ -1837,7 +1859,7 @@ function drawRankingPanel() {
     ctx.closePath()
     ctx.fill()
     ctx.fillStyle = f.alive ? '#fbf0cf' : '#888'
-    ctx.font = 'bold 12px sans-serif'
+    ctx.font = 'bold 14px sans-serif'
     ctx.fillText(`${f.name}${f.alive ? '' : ' (멸망)'}`, x0 + 40, y - 2)
     // 영지 수 막대(7칸)
     for (let i = 0; i < 7; i++) {
@@ -1845,7 +1867,7 @@ function drawRankingPanel() {
       ctx.fillRect(x0 + 40 + i * 20, y + 3, 17, 5)
     }
     ctx.fillStyle = '#e8d8a8'
-    ctx.font = '11px sans-serif'
+    ctx.font = 'bold 13px sans-serif'
     ctx.textAlign = 'right'
     ctx.fillText(`${row.count}`, x0 + PANEL_W - 14, y - 2)
     ctx.textAlign = 'left'
@@ -1854,8 +1876,8 @@ function drawRankingPanel() {
 
   y += 6
   ctx.fillStyle = '#f6e2a8'
-  ctx.font = 'bold 12px sans-serif'
-  ctx.fillText('외교 (클릭)', x0 + 14, y)
+  ctx.font = 'bold 14px sans-serif'
+  ctx.fillText('외교 (이름을 클릭)', x0 + 14, y)
   y += 4
   for (const id of FACTION_ORDER) {
     if (id === 'player') continue
@@ -1874,7 +1896,7 @@ function drawRankingPanel() {
     ctx.arc(x0 + 22, y - 6, 5, 0, Math.PI * 2)
     ctx.fill()
     ctx.fillStyle = f.alive ? '#fbf0cf' : '#777'
-    ctx.font = '11px sans-serif'
+    ctx.font = 'bold 13px sans-serif'
     const pactLabel = rel.pact ? ` ${rel.pact === 'nonaggression' ? '불가침' : rel.pact === 'alliance' ? '동맹' : '혼인'}` : ''
     ctx.fillText(`${f.name}${pactLabel}`, x0 + 32, y - 2)
     // 관계 수치 막대 (-100 ~ 100)
@@ -1885,39 +1907,136 @@ function drawRankingPanel() {
     ctx.fillRect(x0 + 170, y - 9, 40 * k, 5)
     ctx.fillRect(x0 + 170 - 0, y - 9, 0.01, 5)
     ctx.fillStyle = '#e8d8a8'
-    ctx.font = '10px sans-serif'
-    ctx.fillText(`${rel.score}`, x0 + 214, y - 3)
+    ctx.font = '12px sans-serif'
+    ctx.fillText(`${rel.score}`, x0 + 216, y - 2)
   }
 
-  if (state.selectedRegionId) {
-    const r = region(state.selectedRegionId)
-    let ry = y + 34
-    ctx.fillStyle = 'rgba(255,240,200,0.07)'
-    ctx.beginPath()
-    ctx.roundRect(x0 + 8, ry - 18, PANEL_W - 16, MAP_Y0 + MAP_H - ry + 10, 8)
-    ctx.fill()
-    ctx.fillStyle = '#f6e2a8'
-    ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(`${r.name} 상세`, x0 + 14, ry)
-    ry += 18
-    ctx.font = '11px sans-serif'
-    ctx.fillStyle = '#e8dcc0'
-    const lines = [
-      `소유: ${r.owner ? faction(r.owner).name : '독립'} / 지형: ${TERRAIN_LABEL[r.terrain]}`,
-      `농업 Lv${r.agriculture} 상업 Lv${r.commerce} 축성 Lv${r.defense}`,
-      `치안 ${r.security}`,
-      `창${r.spear} 궁${r.bow} 기${r.cavalry} (상한 ${troopCap(r)})`,
-      `장수: ${r.general.name} (통솔${r.general.lead}/정치${r.general.pol}/지략${r.general.int})`,
-    ]
-    for (const line of lines) {
-      ctx.fillText(line, x0 + 14, ry)
-      ry += 16
-    }
-  }
+
+  // 내 세력 요약 (남는 공간 활용)
+  const mine = state.regions.filter((r) => r.owner === 'player')
+  const troops = mine.reduce((a, r) => a + totalTroops(r), 0)
+  const sy = MAP_Y0 + MAP_H - 78
+  ctx.fillStyle = 'rgba(255,240,200,0.07)'
+  ctx.beginPath()
+  ctx.roundRect(x0 + 10, sy, PANEL_W - 20, 66, 8)
+  ctx.fill()
+  ctx.fillStyle = '#f6e2a8'
+  ctx.font = 'bold 13px sans-serif'
+  ctx.textAlign = 'left'
+  ctx.fillText('내 세력', x0 + 20, sy + 20)
+  ctx.fillStyle = '#e8dcc0'
+  ctx.font = '13px sans-serif'
+  ctx.fillText(`영지 ${mine.length}곳 · 총 병력 ${troops}명`, x0 + 20, sy + 40)
+  ctx.fillStyle = '#bba'
+  ctx.font = '12px sans-serif'
+  ctx.fillText(`목표: 7곳 모두 통일 (남은 ${state.regions.length - mine.length}곳)`, x0 + 20, sy + 58)
 }
 
+
+function drawBtn(btn) {
+  const kind = btn.kind
+  const base = kind === 'primary' ? [220, 170, 60] : kind === 'danger' ? [200, 70, 60] : [255, 255, 255]
+  ctx.fillStyle = btn.off ? 'rgba(255,255,255,0.05)' : kind ? `rgba(${base[0]},${base[1]},${base[2]},0.38)` : 'rgba(255,255,255,0.13)'
+  ctx.beginPath()
+  ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 7)
+  ctx.fill()
+  ctx.strokeStyle = btn.off ? 'rgba(255,255,255,0.12)' : kind ? `rgb(${base[0]},${base[1]},${base[2]})` : 'rgba(255,255,255,0.4)'
+  ctx.lineWidth = kind ? 1.8 : 1.2
+  ctx.stroke()
+  ctx.fillStyle = btn.off ? 'rgba(255,255,255,0.38)' : '#fff'
+  ctx.textAlign = 'center'
+  if (btn.sub) {
+    const big = btn.h >= 46
+    ctx.font = `bold ${big ? 17 : 13}px sans-serif`
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + (big ? 23 : 16))
+    ctx.font = `${big ? 12 : 11}px sans-serif`
+    ctx.fillStyle = btn.off ? 'rgba(255,255,255,0.3)' : 'rgba(255,255,255,0.78)'
+    ctx.fillText(btn.sub, btn.x + btn.w / 2, btn.y + (big ? 41 : 31))
+  } else {
+    ctx.font = 'bold 13px sans-serif'
+    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 5)
+  }
+}
+function pips(x, y, n, max, col) {
+  for (let i = 0; i < max; i++) {
+    ctx.fillStyle = i < n ? col : 'rgba(255,255,255,0.14)'
+    ctx.beginPath()
+    ctx.roundRect(x + i * 17, y, 14, 9, 3)
+    ctx.fill()
+  }
+}
+// 선택한 영지의 정보 카드 (아래 패널 왼쪽)
+function drawRegionCard(r) {
+  const x = 16
+  const y = BOTTOM_Y0 + 10
+  const w = 318
+  const h = BOTTOM_H - 20
+  ctx.fillStyle = 'rgba(255,240,200,0.07)'
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 10)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(201,168,92,0.4)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  const own = r.owner ? faction(r.owner) : null
+  ctx.fillStyle = own ? own.color : '#8a8a8a'
+  ctx.beginPath()
+  ctx.arc(x + 20, y + 24, 8, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#fff4d0'
+  ctx.font = 'bold 19px sans-serif'
+  ctx.fillText(r.name, x + 36, y + 31)
+  const nameW = ctx.measureText(r.name).width
+  ctx.font = '13px sans-serif'
+  ctx.fillStyle = '#d8c89c'
+  ctx.fillText(`${own ? own.name : '독립 세력'} · ${TERRAIN_LABEL[r.terrain]}`, x + 36 + nameW + 10, y + 31)
+  const rows = [['농업', r.agriculture, '#9fd86a'], ['상업', r.commerce, '#f2c83a'], ['축성', r.defense, '#8ab4e8']]
+  rows.forEach(([name, lv, col], i) => {
+    const ry = y + 52 + i * 21
+    ctx.fillStyle = '#e8dcc0'
+    ctx.font = '13px sans-serif'
+    ctx.fillText(name, x + 14, ry + 9)
+    pips(x + 56, ry, lv, 5, col)
+    ctx.fillStyle = '#bba'
+    ctx.fillText(`Lv${lv}`, x + 144, ry + 9)
+  })
+  // 오른쪽 칸: 치안 · 병력
+  const cx = x + 176
+  ctx.fillStyle = '#e8dcc0'
+  ctx.font = '13px sans-serif'
+  ctx.fillText('치안', cx, y + 61)
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'
+  ctx.fillRect(cx + 34, y + 53, 56, 8)
+  ctx.fillStyle = r.security > 60 ? '#7fd08a' : r.security > 35 ? '#e0b040' : '#e07060'
+  ctx.fillRect(cx + 34, y + 53, 56 * clamp(r.security / 100, 0, 1), 8)
+  ctx.fillStyle = '#bba'
+  ctx.fillText(`${Math.round(r.security)}`, cx + 96, y + 61)
+  ctx.fillStyle = '#e8dcc0'
+  ctx.fillText('병력', cx, y + 82)
+  const tt = totalTroops(r)
+  ctx.fillStyle = 'rgba(255,255,255,0.14)'
+  ctx.fillRect(cx + 34, y + 74, 56, 8)
+  ctx.fillStyle = '#d8a060'
+  ctx.fillRect(cx + 34, y + 74, 56 * clamp(tt / troopCap(r), 0, 1), 8)
+  ctx.fillStyle = '#bba'
+  ctx.fillText(`${tt}/${troopCap(r)}`, cx + 96, y + 82)
+  // 병종
+  ctx.fillStyle = '#fbf0cf'
+  ctx.font = 'bold 14px sans-serif'
+  ctx.fillText(`창 ${r.spear}   궁 ${r.bow}   기 ${r.cavalry}`, x + 14, y + 128)
+  // 장수
+  ctx.font = '13px sans-serif'
+  ctx.fillStyle = '#e8dcc0'
+  ctx.fillText(`장수 ${r.general.name}`, x + 14, y + 148)
+  ctx.fillStyle = '#bba'
+  ctx.fillText(`통솔 ${r.general.lead} · 정치 ${r.general.pol} · 지략 ${r.general.int}`, x + 96, y + 148)
+}
 function drawBottomPanel() {
-  ctx.fillStyle = '#2b2317'
+  const g = ctx.createLinearGradient(0, BOTTOM_Y0, 0, BOTTOM_Y0 + BOTTOM_H)
+  g.addColorStop(0, '#34291a')
+  g.addColorStop(1, '#241b10')
+  ctx.fillStyle = g
   ctx.fillRect(0, BOTTOM_Y0, CANVAS_W, BOTTOM_H)
   ctx.strokeStyle = '#c9a85c'
   ctx.lineWidth = 2
@@ -1927,43 +2046,50 @@ function drawBottomPanel() {
     drawBattlePanel()
     return
   }
-  if (state.phase === 'diplomacy') {
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 13px sans-serif'
-    ctx.textAlign = 'left'
-    ctx.fillText(`${faction(state.diplomacyFactionId).name}과(와)의 외교`, 16, BOTTOM_Y0 + 2)
+  ctx.textAlign = 'left'
+  const title = (t) => {
+    ctx.fillStyle = '#ffe9b0'
+    ctx.font = 'bold 17px sans-serif'
+    ctx.fillText(t, 16, BOTTOM_Y0 + 30)
   }
+  if (state.phase === 'diplomacy') title(`${faction(state.diplomacyFactionId).name}과(와)의 외교`)
   if (state.phase === 'forceSelect') {
     const { fromId, toId } = state.pendingAttack
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(`${region(fromId).name} → ${region(toId).name} 출진 규모 선택`, 16, BOTTOM_Y0 + 2)
+    title(`${region(fromId).name} → ${region(toId).name}  출진 규모를 고르세요`)
   }
-  if (state.phase === 'targeting') {
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 13px sans-serif'
-    ctx.fillText('공격할 인접 영지를 지도에서 클릭하세요 (노란 테두리)', 16, BOTTOM_Y0 + 2)
+  if (state.phase === 'targeting') title('공격할 인접 영지를 지도에서 클릭하세요 (노란 테두리)')
+
+  if (state.phase === 'map' && state.selectedRegionId) {
+    const r = region(state.selectedRegionId)
+    drawRegionCard(r)
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillStyle = '#c9a85c'
+    if (r.owner === 'player') {
+      ctx.fillText('내정', 348, BOTTOM_Y0 + 24)
+      ctx.fillText('모병 (10명 단위)', 348, BOTTOM_Y0 + 79)
+      ctx.fillText('전투', 348, BOTTOM_Y0 + 134)
+    } else if (!bottomButtons().length) {
+      ctx.fillStyle = '#e8dcc0'
+      ctx.font = '14px sans-serif'
+      ctx.fillText('내 영지와 맞닿아 있지 않아 출진할 수 없어요.', 348, BOTTOM_Y0 + 60)
+      ctx.fillStyle = '#bba'
+      ctx.font = '12px sans-serif'
+      ctx.fillText('내 영지에서 출발해 인접한 영지부터 차례로 정복하세요.', 348, BOTTOM_Y0 + 84)
+    }
   }
 
-  for (const btn of bottomButtons()) {
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'
-    ctx.beginPath()
-    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 5)
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)'
-    ctx.lineWidth = 1
-    ctx.stroke()
-    ctx.fillStyle = '#fff'
-    ctx.font = '12px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 4)
-  }
+  for (const btn of bottomButtons()) drawBtn(btn)
 
   if (state.phase === 'map' && !state.selectedRegionId) {
-    ctx.fillStyle = 'rgba(255,255,255,0.6)'
-    ctx.font = '12px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#ffe9b0'
+    ctx.font = 'bold 17px sans-serif'
+    ctx.fillText('지도에서 영지를 선택하세요', 420, BOTTOM_Y0 + 70)
+    ctx.fillStyle = '#d8c89c'
+    ctx.font = '14px sans-serif'
+    ctx.fillText('내 영지(초록 깃발)를 누르면 내정·모병·출진을, 다른 영지를 누르면 정보를 볼 수 있어요.', 420, BOTTOM_Y0 + 100)
+    ctx.fillText('오른쪽 세력 이름을 누르면 외교 창이 열립니다.', 420, BOTTOM_Y0 + 124)
     ctx.textAlign = 'left'
-    ctx.fillText('지도에서 영지를 클릭해 내정/모병/출진하세요. 오른쪽 세력 이름을 클릭하면 외교 창이 열립니다.', 16, BOTTOM_Y0 + 2)
   }
 }
 
@@ -2696,12 +2822,13 @@ function drawBattlePanel() {
   const b = state.battle
   ctx.textAlign = 'left'
   ctx.fillStyle = '#fff'
-  ctx.font = 'bold 13px sans-serif'
-  ctx.fillText(`${region(b.fromId).name} 공격군 vs ${region(b.toId).name} 수비군 - ${b.turn}/${b.maxTurns}턴`, 16, BOTTOM_Y0 + 2)
+  ctx.font = 'bold 17px sans-serif'
+  ctx.fillStyle = '#ffe9b0'
+  ctx.fillText(`${region(b.fromId).name} 공격군 vs ${region(b.toId).name} 수비군 · ${b.turn}/${b.maxTurns}턴`, 16, BOTTOM_Y0 + 28)
 
   // 안내 / 선택한 부대 정보
-  ctx.font = '11px sans-serif'
-  ctx.fillStyle = 'rgba(255,255,255,0.7)'
+  ctx.font = '13px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.82)'
   let hint = ''
   const sel = selectedSquad(b)
   if (b.resolved) hint = ''
@@ -2710,40 +2837,30 @@ function drawBattlePanel() {
   else if (b.mode === 'moving') hint = '파란 칸으로 이동(⚔ 표시 칸에서는 공격 가능)하거나, 사거리 안의 적(빨간 칸)을 눌러 제자리 공격!'
   else if (b.mode === 'targeting') hint = '공격할 적(빨간 칸)을 클릭하세요. 다른 곳을 누르면 취소됩니다.'
   else if (b.mode === 'tactic') hint = `${TACTICS[b.tactic].icon} ${TACTICS[b.tactic].name}: ${TACTICS[b.tactic].desc} — 대상을 클릭하세요.`
-  ctx.fillText(hint, 16, BOTTOM_Y0 + 20)
+  ctx.fillText(hint, 16, BOTTOM_Y0 + 50)
   if (sel && !b.resolved) {
     ctx.fillStyle = '#ffe9b8'
-    ctx.fillText(`선택: ${UNIT_NAME[sel.type]} ${sel.count}/${sel.max}명 · 사기 ${Math.round(sel.morale)} · ${TILE[b.tiles[sel.gy][sel.gx]].name}${sel.burn ? ' · 화염' : ''}${sel.buff ? ' · 고무' : ''}${sel.brace ? ' · 방진' : ''}`, 16, BOTTOM_Y0 + 38)
+    ctx.fillText(`선택: ${UNIT_NAME[sel.type]} ${sel.count}/${sel.max}명 · 사기 ${Math.round(sel.morale)} · ${TILE[b.tiles[sel.gy][sel.gx]].name}${sel.burn ? ' · 화염' : ''}${sel.buff ? ' · 고무' : ''}${sel.brace ? ' · 방진' : ''}`, 16, BOTTOM_Y0 + 72)
   } else if (!b.resolved && b.side === 'player') {
     ctx.fillStyle = 'rgba(255,233,184,0.8)'
-    ctx.fillText(`전술 포인트 ${'●'.repeat(b.tp.attacker)}${'○'.repeat(Math.max(0, 5 - b.tp.attacker))} (턴마다 +1) · 전술은 한 턴에 한 번`, 16, BOTTOM_Y0 + 38)
+    ctx.fillText(`전술 포인트 ${'●'.repeat(b.tp.attacker)}${'○'.repeat(Math.max(0, 5 - b.tp.attacker))} (턴마다 +1) · 전술은 한 턴에 한 번`, 16, BOTTOM_Y0 + 72)
   }
   if (b.resolved) {
     ctx.fillStyle = b.outcome === 'attacker' ? '#9fe08a' : '#ff9f9f'
-    ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(b.outcome === 'attacker' ? '승리! 영지를 점령했습니다.' : '패배... 병력을 물렸습니다.', 16, BOTTOM_Y0 + 38)
+    ctx.font = 'bold 16px sans-serif'
+    ctx.fillText(b.outcome === 'attacker' ? '승리! 영지를 점령했습니다.' : '패배... 병력을 물렸습니다.', 16, BOTTOM_Y0 + 72)
   }
 
   for (const btn of bottomButtons()) {
     const active = btn.tactic && b.mode === 'tactic' && b.tactic === btn.tactic
-    ctx.fillStyle = active ? 'rgba(255,200,90,0.45)' : btn.off ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.14)'
-    ctx.beginPath()
-    ctx.roundRect(btn.x, btn.y, btn.w, btn.h, 5)
-    ctx.fill()
-    ctx.strokeStyle = active ? '#ffd36b' : btn.off ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.35)'
-    ctx.lineWidth = active ? 2 : 1
-    ctx.stroke()
-    ctx.fillStyle = btn.off ? 'rgba(255,255,255,0.35)' : '#fff'
-    ctx.font = '12px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2 + 4)
+    drawBtn(active ? { ...btn, kind: 'primary' } : btn)
   }
   // 도움말 (지형 · 보너스)
   ctx.textAlign = 'left'
-  ctx.font = '11px sans-serif'
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'
-  ctx.fillText('지형: 🌲숲(받는 피해 -20% · 이동 2칸) ⛰언덕(피해 -13% · 궁병 사거리+1) · 바위/강은 통과 불가', 16, BOTTOM_Y0 + 118)
-  ctx.fillText('보너스: 측면 +15% · 후방 +30% · 기병 2칸 이상 돌격 +35%(창벽에는 막힘) · 인접 아군 지원 +8% · 사기가 0이면 패주', 16, BOTTOM_Y0 + 134)
+  ctx.font = '12px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'
+  ctx.fillText('지형: 🌲숲(받는 피해 -20% · 이동 2칸) ⛰언덕(피해 -13% · 궁병 사거리+1) · 바위/강은 통과 불가', 16, BOTTOM_Y0 + 146)
+  ctx.fillText('보너스: 측면 +15% · 후방 +30% · 기병 2칸 이상 돌격 +35%(창벽에는 막힘) · 인접 아군 지원 +8% · 사기가 0이면 패주', 16, BOTTOM_Y0 + 166)
 }
 
 function drawToast() {
@@ -3226,6 +3343,7 @@ function drawAdvisorScene() {
 function render() {
   if (toastTimer > 0) toastTimer -= 1 / 60
   updateFloatingTexts()
+  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0)
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H)
   if (state.phase === 'title') return drawTitle()
   if (state.phase === 'intro') return drawIntro()
