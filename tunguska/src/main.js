@@ -159,14 +159,83 @@ function clearSave() {
 function continueGame() {
   const d = readSave()
   if (!d) return false
+  applySave(d)
+  return true
+}
+function applySave(d) {
+  closeCodeModal()
   state = { ...makeInitialState(), scene: d.scene, inventory: d.inventory, flags: { ...makeInitialState().flags, ...d.flags }, logs: d.logs || [], message: d.message || '', started: true }
   fade.t = 1
   fade.target = null
   syncUI()
+}
+// ---- 저장 슬롯 3개 (직접 저장/불러오기) ----
+const SLOT_KEY = 'tunguska-slots-v1'
+const SLOT_COUNT = 3
+function readSlots() {
+  try {
+    const a = JSON.parse(localStorage.getItem(SLOT_KEY) || '[]')
+    return Array.from({ length: SLOT_COUNT }, (_, i) => { const d = a && a[i]; return d && d.scene && Array.isArray(d.inventory) && d.flags && SCENES[d.scene] ? d : null })
+  } catch { return Array(SLOT_COUNT).fill(null) }
+}
+function writeSlots(a) { try { localStorage.setItem(SLOT_KEY, JSON.stringify(a)); return true } catch { return false } }
+function saveToSlot(i) {
+  if (!state.started || state.completed) return false
+  const a = readSlots()
+  a[i] = { scene: fade.target || state.scene, inventory: state.inventory.slice(), flags: JSON.parse(JSON.stringify(state.flags)), logs: state.logs.slice(), message: state.message, savedAt: Date.now() }
+  return writeSlots(a)
+}
+function loadFromSlot(i) {
+  const d = readSlots()[i]
+  if (!d) return false
+  applySave(d)
+  saveGame()
   return true
 }
+function deleteSlot(i) { const a = readSlots(); a[i] = null; writeSlots(a) }
+const fmtTime = (ms) => { const d = new Date(ms); const z = (n) => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${d.getDate()} ${z(d.getHours())}:${z(d.getMinutes())}` }
+const slotInfo = (d) => `${SCENES[d.scene].title} · 기록 ${d.logs.length}/${Object.keys(LOGS).length} · 소지품 ${d.inventory.length}${d.savedAt ? ' · ' + fmtTime(d.savedAt) : ''}`
+let confirmSlot = -1
+let slotMsg = ''
+function renderSlots() {
+  const el = document.getElementById('save-list')
+  const canSave = state.started && !state.completed
+  const rows = []
+  const auto = readSave()
+  rows.push(`<div class="slot"><div><b>자동 저장</b><span>${auto ? slotInfo(auto) : '아직 없어요'}</span></div><div class="sb"><button data-act="auto" ${auto ? '' : 'disabled'}>불러오기</button></div></div>`)
+  readSlots().forEach((d, i) => {
+    rows.push(`<div class="slot"><div><b>슬롯 ${i + 1}</b><span>${d ? slotInfo(d) : '비어 있음'}</span></div><div class="sb"><button data-act="save" data-i="${i}" ${canSave ? '' : 'disabled'}>${confirmSlot === i ? '덮어쓸까요?' : '저장'}</button><button data-act="load" data-i="${i}" ${d ? '' : 'disabled'}>불러오기</button><button data-act="del" data-i="${i}" ${d ? '' : 'disabled'}>🗑</button></div></div>`)
+  })
+  el.innerHTML = rows.join('') + `<p class="sn">${slotMsg || (canSave ? '게임을 시작한 뒤 슬롯에 저장할 수 있어요. 단서를 조사할 때마다 자동 저장도 돼요.' : state.completed ? '엔딩을 본 뒤에는 저장할 수 없어요. 슬롯에서 불러오거나 다시 시작하세요.' : '게임을 시작하면 슬롯에 저장할 수 있어요. 저장된 게임은 여기서 바로 불러오세요.')}</p>`
+  el.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      const i = Number(b.dataset.i)
+      const act = b.dataset.act
+      if (act === 'save') {
+        if (readSlots()[i] && confirmSlot !== i) { confirmSlot = i; slotMsg = ''; renderSlots(); return }
+        confirmSlot = -1
+        slotMsg = saveToSlot(i) ? `슬롯 ${i + 1} 에 저장했어요.` : '저장하지 못했어요 (저장 공간 확인).'
+        if (slotMsg.startsWith('슬롯')) sfx.pickup()
+      } else if (act === 'load' || act === 'auto') {
+        const ok = act === 'auto' ? continueGame() : loadFromSlot(i)
+        if (ok) { state.started = true; sfx.start(); closeSaveModal(); return }
+        slotMsg = '불러오지 못했어요.'
+      } else if (act === 'del') {
+        deleteSlot(i); confirmSlot = -1; slotMsg = `슬롯 ${i + 1} 을 비웠어요.`
+      }
+      renderSlots()
+    }
+  })
+}
+function openSaveModal() { confirmSlot = -1; slotMsg = ''; renderSlots(); document.getElementById('save-modal').classList.remove('hidden') }
+function closeSaveModal() { document.getElementById('save-modal').classList.add('hidden') }
+document.getElementById('save-btn').onclick = openSaveModal
+document.getElementById('save-close').onclick = closeSaveModal
 window.addEventListener('keydown', (e) => {
-  if (!state.started && e.code === 'KeyC' && continueGame()) sfx.start()
+  const saveOpen = !document.getElementById('save-modal').classList.contains('hidden')
+  if (e.code === 'Escape' && saveOpen) { closeSaveModal(); return }
+  if (e.code === 'KeyL' && !e.ctrlKey && !e.metaKey && document.getElementById('modal').classList.contains('hidden')) { saveOpen ? closeSaveModal() : openSaveModal(); return }
+  if (!state.started && !saveOpen && e.code === 'KeyC' && continueGame()) sfx.start()
 })
 window.addEventListener('beforeunload', saveGame)
 
@@ -1377,6 +1446,8 @@ function drawTitleCard() {
     ctx.fillStyle = '#9fe8c8'
     ctx.fillText('C 키: 이어하기', W / 2, 410)
   }
+  ctx.font = '14px sans-serif'; ctx.fillStyle = '#9fb8c8'
+  ctx.fillText('L 키 / 💾 버튼: 저장 슬롯 불러오기', W / 2, readSave() ? 436 : 410)
 }
 
 function render() {

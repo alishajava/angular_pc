@@ -161,7 +161,7 @@
         cursor: pointer;
         flex-shrink: 0;
       }
-      #ending-modal, #journal-modal {
+      #ending-modal, #journal-modal, #save-modal {
         position: fixed;
         inset: 0;
         background: rgba(5, 8, 12, 0.78);
@@ -171,7 +171,14 @@
         z-index: 12;
         padding: 1rem;
       }
-      #ending-modal.hidden, #journal-modal.hidden { display: none; }
+      #ending-modal.hidden, #journal-modal.hidden, #save-modal.hidden { display: none; }
+      #save-modal .choice-box { max-width: 560px; text-align: left; }
+      .slot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.55rem 0; border-bottom: 1px solid #34465a; }
+      .slot b { display: block; font-size: 0.95rem; } .slot span { font-size: 0.78rem; opacity: 0.75; }
+      .sb { display: flex; gap: 0.3rem; flex-shrink: 0; }
+      #save-modal .slot button { width: auto; margin: 0; padding: 0.4rem 0.7rem; font-size: 0.8rem; }
+      #save-modal .slot button:disabled { opacity: 0.35; cursor: default; }
+      .sn { font-size: 0.78rem; opacity: 0.8; margin: 0.7rem 0 0.4rem; line-height: 1.5; }
       .choice-box { max-width: 460px; width: 100%; background: var(--panel); border-radius: 12px; padding: 1.4rem; text-align: center; }
       .choice-box button { display: block; width: 100%; margin: 0.5rem 0; padding: 0.8rem; font-family: inherit; font-size: 0.95rem; background: var(--panel-light); color: #fff; border: 1px solid #55708a; border-radius: 8px; cursor: pointer; }
       .choice-box button:hover { background: #38506a; }
@@ -195,6 +202,7 @@
         <span id="inventory-label">소지품:</span>
         <div id="inventory"></div>
         <button id="journal-btn" class="small-btn">📓 기록</button>
+        <button id="save-btn" class="small-btn">💾 저장/불러오기 (L)</button>
         <button id="restart-btn">다시 시작</button>
       </div>
       <div id="hint">사물을 클릭해 조사하세요 · 아이템을 선택한 뒤 다른 사물을 클릭하면 사용합니다 · M 소리 켜기/끄기</div>
@@ -214,6 +222,13 @@
         <button id="end-stop">전원을 뽑아 장치를 멈춘다</button>
         <button id="end-leave">기록만 챙겨 이곳을 떠난다</button>
         <button id="end-cancel" style="background:transparent;border-color:#444;color:#aaa">조금 더 둘러본다</button>
+      </div>
+    </div>
+    <div id="save-modal" class="hidden">
+      <div class="choice-box">
+        <h3 style="margin-top:0">💾 저장 / 불러오기</h3>
+        <div id="save-list"></div>
+        <button id="save-close">닫기 (Esc)</button>
       </div>
     </div>
     <div id="journal-modal" class="hidden">
