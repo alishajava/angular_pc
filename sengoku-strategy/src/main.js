@@ -286,6 +286,7 @@ function makeInitialState() {
     diplomacyFactionId: null,
     battle: null,
     toast: null, // { text, until }
+    report: null, // 지난 계절 결과(수입·소식) — 부관이 보고한다
     gameOverText: null,
   }
 }
@@ -866,6 +867,8 @@ function pushTurnEvent(text) {
 function endTurn() {
   if (state.phase !== 'map') return
   turnEvents = []
+  const pf0 = faction('player')
+  const before = { gold: pf0.gold, rice: pf0.rice, regions: regionCountFor('player') }
 
   for (const r of state.regions) {
     if (!r.owner) continue
@@ -900,7 +903,8 @@ function endTurn() {
     runAiFaction(id)
   }
 
-  if (turnEvents.length > 0) say(turnEvents.slice(0, 2).join(' / '))
+  const pf1 = faction('player')
+  state.report = { gold: Math.round(pf1.gold - before.gold), rice: Math.round(pf1.rice - before.rice), events: turnEvents.slice(0, 5), more: Math.max(0, turnEvents.length - 5), regionDelta: regionCountFor('player') - before.regions }
 
   state.turnCount += 1
   state.season = (state.season + 1) % 4
@@ -1175,16 +1179,26 @@ function rankingRowAt(mx, my) {
   return null
 }
 
+let mapHoverId = null
+let mouseLogical = { x: 0, y: 0 }
 canvas.addEventListener('mousemove', (e) => {
-  if (state.phase !== 'battle' || !state.battle) { battleHover = null; return }
   const rect = canvas.getBoundingClientRect()
   const mx = ((e.clientX - rect.left) * CANVAS_W) / rect.width
   const my = ((e.clientY - rect.top) * CANVAS_H) / rect.height
+  mouseLogical = { x: mx, y: my }
+  if (state.phase === 'map' || state.phase === 'targeting') {
+    const r = regionAt(mx, my)
+    mapHoverId = r ? r.id : null
+  } else mapHoverId = null
+  const overBtn = bottomButtons().some((b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h)
+  const overFaction = state.phase === 'map' && rankingRowAt(mx, my)
+  canvas.style.cursor = mapHoverId || overBtn || overFaction || state.phase === 'title' || state.phase === 'turnStart' ? 'pointer' : 'default'
+  if (state.phase !== 'battle' || !state.battle) { battleHover = null; return }
   const gx = Math.floor((mx - GRID_X0) / TILE_W)
   const gy = Math.floor((my - GRID_Y0) / TILE_H)
   battleHover = gx >= 0 && gx < GRID_COLS && gy >= 0 && gy < GRID_ROWS ? { gx, gy } : null
 })
-canvas.addEventListener('mouseleave', () => { battleHover = null })
+canvas.addEventListener('mouseleave', () => { battleHover = null; mapHoverId = null })
 canvas.addEventListener('contextmenu', (e) => {
   if (state.phase === 'battle' && state.battle) { e.preventDefault(); deselectBattle(state.battle) }
 })
@@ -1248,10 +1262,29 @@ canvas.addEventListener('click', (e) => {
   }
 })
 
+let resetArmedAt = 0
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && state.phase === 'battle' && state.battle) deselectBattle(state.battle)
-  if (e.key.toLowerCase() === 'r') {
-    state = makeInitialState()
+  if (e.ctrlKey || e.metaKey || e.altKey) return
+  ensureAudio()
+  const k = e.key.toLowerCase()
+  if (e.key === 'Escape') {
+    if (state.phase === 'battle' && state.battle) deselectBattle(state.battle)
+    else if (state.phase === 'targeting') cancelTargeting()
+    else if (state.phase === 'forceSelect') { state.pendingAttack = null; state.phase = 'map' }
+    else if (state.phase === 'diplomacy') { state.diplomacyFactionId = null; state.phase = 'map' }
+    else if (state.phase === 'map') state.selectedRegionId = null
+  }
+  if (e.key === ' ' || e.key === 'Enter') {
+    if (state.phase === 'turnStart') { state.phase = 'map'; e.preventDefault() }
+    else if (state.phase === 'intro') { state.phase = 'turnStart'; e.preventDefault() }
+    else if (state.phase === 'title') { state = { ...makeInitialState(), phase: 'intro' }; e.preventDefault() }
+  }
+  if (k === 't' && state.phase === 'map') endTurn()
+  if (k === 'r') {
+    // 실수로 눌러 진행이 날아가지 않도록 3초 안에 한 번 더 눌러야 재시작
+    const now = performance.now()
+    if (state.phase === 'title' || now - resetArmedAt < 3000) { state = makeInitialState(); resetArmedAt = 0 }
+    else { resetArmedAt = now; say('R 을 한 번 더 누르면 처음부터 다시 시작합니다.') }
   }
   if (state.phase === 'title' && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) continueGame()
   if (e.code === 'KeyM') {
@@ -1721,7 +1754,7 @@ function drawHud() {
   const w = 232
   ctx.fillStyle = 'rgba(40,29,14,0.92)'
   ctx.beginPath()
-  ctx.roundRect(8, 8, w, 50, [0, 0, 12, 12])
+  ctx.roundRect(8, 8, w, 68, [0, 0, 12, 12])
   ctx.fill()
   ctx.strokeStyle = '#c9a85c'
   ctx.lineWidth = 1.5
@@ -1817,7 +1850,13 @@ function drawHud() {
   ctx.ellipse(199, 45, 4, 7, -0.5, 0, Math.PI * 2)
   ctx.fill()
   ctx.fillStyle = '#c8f0a8'
+  ctx.font = 'bold 13px sans-serif'
   ctx.fillText(`${Math.floor(f.rice)}`, 206, 50)
+  const mineR = state.regions.filter((r) => r.owner === 'player')
+  ctx.font = '11px sans-serif'
+  ctx.fillStyle = '#9fd88a'
+  ctx.textAlign = 'left'
+  ctx.fillText(`매 계절 수입  금 +${mineR.reduce((a, r) => a + goldIncome(r), 0)}  쌀 +${mineR.reduce((a, r) => a + riceIncome(r), 0)}`, 20, 70)
 }
 
 function drawRankingPanel() {
@@ -2031,6 +2070,39 @@ function drawRegionCard(r) {
   ctx.fillText(`장수 ${r.general.name}`, x + 14, y + 148)
   ctx.fillStyle = '#bba'
   ctx.fillText(`통솔 ${r.general.lead} · 정치 ${r.general.pol} · 지략 ${r.general.int}`, x + 96, y + 148)
+}
+// 지도에서 영지에 마우스를 올리면 간단한 정보 말풍선
+function drawMapTooltip() {
+  if (!mapHoverId || (state.phase !== 'map' && state.phase !== 'targeting')) return
+  const r = region(mapHoverId)
+  if (!r) return
+  const own = r.owner ? faction(r.owner) : null
+  const lines = [
+    [`${r.name}`, '#fff4d0', 'bold 15px sans-serif'],
+    [`${own ? own.name : '독립 세력'} · ${TERRAIN_LABEL[r.terrain]}`, own ? own.color : '#cfcfcf', 'bold 12px sans-serif'],
+    [`병력 ${totalTroops(r)}  (창${r.spear} 궁${r.bow} 기${r.cavalry})`, '#e8dcc0', '12px sans-serif'],
+    [`장수 ${r.general.name}  통솔 ${r.general.lead}`, '#e8dcc0', '12px sans-serif'],
+  ]
+  const w = 210
+  const h = 14 + lines.length * 20
+  const c = worldToCanvas(r)
+  let x = c.x + 40
+  let y = c.y - h / 2
+  if (x + w > PANEL_X0 - 4) x = c.x - 40 - w
+  y = clamp(y, MAP_Y0 - 50, BOTTOM_Y0 - h - 6)
+  ctx.fillStyle = 'rgba(30,22,10,0.94)'
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 8)
+  ctx.fill()
+  ctx.strokeStyle = '#c9a85c'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.textAlign = 'left'
+  lines.forEach(([t, col, font], i) => {
+    ctx.fillStyle = col
+    ctx.font = font
+    ctx.fillText(t, x + 12, y + 22 + i * 20)
+  })
 }
 function drawBottomPanel() {
   const g = ctx.createLinearGradient(0, BOTTOM_Y0, 0, BOTTOM_Y0 + BOTTOM_H)
@@ -3308,36 +3380,90 @@ function drawAdvisor(cx, baseY) {
   ctx.beginPath(); ctx.moveTo(cx - 3, hy + 15.2); ctx.lineTo(cx + 3, hy + 15.2); ctx.lineTo(cx, hy + 21); ctx.closePath(); ctx.fill()
 }
 
+function wrapLines(text, maxW, font) {
+  ctx.font = font
+  const out = []
+  let line = ''
+  for (const ch of text) {
+    if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch } else line += ch
+  }
+  if (line) out.push(line)
+  return out
+}
+const ADVISOR_TIPS = [
+  '내정(농업·상업)을 먼저 키우면 매 계절 금과 쌀이 늘어납니다.',
+  '병력이 상한에 닿으면 농업을 올려야 더 모병할 수 있습니다.',
+  '이웃 세력과 불가침을 맺어 두고 한 방향으로 집중하세요.',
+  '지형을 활용하세요. 숲은 받는 피해가 줄고, 언덕은 궁병 사거리가 늘어납니다.',
+  '치안이 낮아지면 반란이 일어납니다. 방치하지 마세요.',
+]
 function drawAdvisorScene() {
   ctx.fillStyle = 'rgba(20, 15, 8, 0.6)'
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H)
 
-  const panelW = 640
-  const panelH = 150
+  const rep = state.report
+  const events = rep ? rep.events : []
+  const lines = []
+  events.forEach((t) => lines.push(...wrapLines('· ' + t, 470, '14px sans-serif')))
+  const extra = rep && rep.more ? 1 : 0
+  const panelW = 700
+  const tipLines = rep ? 0 : wrapLines('조언: ' + ADVISOR_TIPS[(state.turnCount || 0) % ADVISOR_TIPS.length], 470, '14px sans-serif').length
+  const panelH = rep ? 176 + Math.max(1, Math.min(lines.length, 8)) * 20 + extra * 20 : 150 + tipLines * 20
   const panelX = CANVAS_W / 2 - panelW / 2
-  const panelY = CANVAS_H - panelH - 50
+  const panelY = Math.min(CANVAS_H - panelH - 30, 300)
 
   ctx.fillStyle = '#2b2317'
-  ctx.fillRect(panelX, panelY, panelW, panelH)
+  ctx.beginPath()
+  ctx.roundRect(panelX, panelY, panelW, panelH, 12)
+  ctx.fill()
   ctx.lineWidth = 2
   ctx.strokeStyle = '#c9a85c'
-  ctx.strokeRect(panelX, panelY, panelW, panelH)
+  ctx.stroke()
 
   drawAdvisor(panelX + 80, panelY - 6)
 
+  const tx = panelX + 170
   ctx.textAlign = 'left'
   ctx.fillStyle = '#ffe9b8'
-  ctx.font = 'bold 16px sans-serif'
-  ctx.fillText('부관', panelX + 160, panelY + 32)
+  ctx.font = 'bold 17px sans-serif'
+  ctx.fillText('부관', tx, panelY + 32)
 
   ctx.fillStyle = '#fff'
-  ctx.font = '15px sans-serif'
-  ctx.fillText(`주공, ${state.year}년 ${SEASON_NAMES[state.season]}이 시작되었습니다.`, panelX + 160, panelY + 64)
-  ctx.fillText('무엇을 하시겠습니까?', panelX + 160, panelY + 90)
-
-  ctx.fillStyle = 'rgba(255,255,255,0.6)'
+  ctx.font = 'bold 16px sans-serif'
+  ctx.fillText(`주공, ${state.year}년 ${SEASON_NAMES[state.season]}이 시작되었습니다.`, tx, panelY + 62)
+  let y = panelY + 90
+  if (rep) {
+    ctx.font = '14px sans-serif'
+    ctx.fillStyle = '#ffe9a0'
+    ctx.fillText(`지난 계절 수입  금 ${rep.gold >= 0 ? '+' : ''}${rep.gold}`, tx, y)
+    ctx.fillStyle = '#c8f0a8'
+    ctx.fillText(`쌀 ${rep.rice >= 0 ? '+' : ''}${rep.rice}`, tx + 190, y)
+    y += 26
+    if (lines.length) {
+      ctx.fillStyle = '#ffcf9a'
+      ctx.font = 'bold 13px sans-serif'
+      ctx.fillText('천하의 소식', tx, y)
+      y += 20
+      ctx.fillStyle = '#f0e6d0'
+      ctx.font = '14px sans-serif'
+      lines.slice(0, 8).forEach((l) => { ctx.fillText(l, tx, y); y += 20 })
+      if (rep.more) { ctx.fillStyle = '#bba'; ctx.fillText(`…외 ${rep.more}건`, tx, y); y += 20 }
+    } else {
+      ctx.fillStyle = '#bba'
+      ctx.font = '14px sans-serif'
+      ctx.fillText('지난 계절은 조용히 지나갔습니다.', tx, y)
+      y += 20
+    }
+  } else {
+    ctx.fillStyle = '#e8dcc0'
+    ctx.font = '14px sans-serif'
+    const tip = ADVISOR_TIPS[(state.turnCount || 0) % ADVISOR_TIPS.length]
+    wrapLines('조언: ' + tip, 470, '14px sans-serif').forEach((l) => { ctx.fillText(l, tx, y); y += 20 })
+  }
+  ctx.textAlign = 'left'
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'
   ctx.font = '12px sans-serif'
-  ctx.fillText('(클릭하여 계속)', panelX + 160, panelY + 118)
+  ctx.fillText('무엇을 하시겠습니까?  (클릭 또는 Space / Enter 로 계속)', tx, panelY + panelH - 16)
 }
 
 function render() {
@@ -3355,6 +3481,7 @@ function render() {
   drawHud()
   drawRankingPanel()
   drawBottomPanel()
+  drawMapTooltip()
   drawToast()
 
   if (state.phase === 'turnStart') drawAdvisorScene()
