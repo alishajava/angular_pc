@@ -1,6 +1,7 @@
 // 협곡 아레나 — 화면 · 입력 · HUD
 import { Game, SKILL_KEYS } from './sim.js'
 import { MAP, BASE, LANES, CHAMPS, CHAMP_IDS, ITEMS, MINION, TURRET, XP_TABLE, SUMMONERS, LANE_NAMES } from './data.js'
+import { paintChamp, paintMinion } from './art.js'
 import { sfx, unlock, toggleMute, isMuted, bgm } from './sfx.js'
 
 const $ = (id) => document.getElementById(id)
@@ -25,8 +26,9 @@ try { Object.assign(sel, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}) } cat
 function buildMenu() {
   $('cards').innerHTML = CHAMP_IDS.map((id) => {
     const c = CHAMPS[id]
-    return `<div class="card ${sel.champ === id ? 'sel' : ''}" data-id="${id}"><div class="em">${c.emoji}</div><b>${c.name}</b> <small>${c.title} · ${c.role}</small><p>${c.blurb}</p><div class="skills">${c.skills.map((s) => `<span title="${s.key} ${s.name}: ${s.desc}">${s.icon}</span>`).join('')}</div></div>`
+    return `<div class="card ${sel.champ === id ? 'sel' : ''}" data-id="${id}"><canvas class="em" width="140" height="110" data-champ="${id}"></canvas><b>${c.name}</b> <small>${c.title} · ${c.role}</small><p>${c.blurb}</p><div class="skills">${c.skills.map((s) => `<span title="${s.key} ${s.name}: ${s.desc}">${s.icon}</span>`).join('')}</div></div>`
   }).join('')
+  for (const cv of $('cards').querySelectorAll('canvas.em')) { const g = cv.getContext('2d'); g.clearRect(0, 0, 140, 110); paintChamp(g, cv.dataset.champ, { x: 52, y: 55, r: 34, face: 0, team: 0, t: 0 }) }
   for (const el of $('cards').children) el.onclick = () => { sel.champ = el.dataset.id; sfx.click(); buildMenu() }
   const seg = (id, items, key) => {
     $(id).innerHTML = items.map(([v, label]) => `<button data-v="${v}" class="${String(sel[key]) === String(v) ? 'on' : ''}">${label}</button>`).join('')
@@ -154,6 +156,18 @@ function statText(it) {
   if (it.ms) t.push(`이속 +${it.ms}`)
   if (it.ls) t.push(`흡혈 ${Math.round(it.ls * 100)}%`)
   return t.join(' · ')
+}
+function doRecall() {
+  const p = G.player
+  if (p.dead) return
+  if (G.inBase(p)) { toggleShop(true); return }
+  if (G.startRecall(p)) { sfx.recall(); toast('귀환 중… 도착하면 상점이 열려요 (움직이거나 맞으면 취소)', 1.6) }
+}
+let prevRecall = 0
+function shopOnArrival() {
+  const p = G.player
+  if (prevRecall > 0 && p.recall === 0 && G.inBase(p) && !p.dead && !shopOpen()) toggleShop(true)
+  prevRecall = p.recall
 }
 function shopOpen() { return $('shop').classList.contains('on') }
 function toggleShop(force) {
@@ -320,7 +334,7 @@ window.addEventListener('keydown', (e) => {
   if (kbMode && MOVE_WASD[k] && !e.ctrlKey) { e.preventDefault(); held[k] = true; return }
   if (k === 'm') { toast(toggleMute() ? '소리 끔' : '소리 켬', 0.8); return }
   if (k === 'p') { toggleShop(); e.preventDefault(); return }
-  if (k === 'b') { if (G.startRecall(p)) { sfx.recall(); toast('귀환 중… (움직이거나 맞으면 취소)', 1.4) } e.preventDefault(); return }
+  if (k === 'b') { doRecall(); e.preventDefault(); return }
   if (e.code === 'Space') { e.preventDefault(); lastKb = performance.now(); if (!e.repeat) { spaceHeld = true; if (!p.dead && autoAttack(p)) { spaceOrder = true; sfx.attackOrder() } } return }
   if (NUM_SKILL[e.key]) { e.preventDefault(); lastKb = performance.now(); castKey(p, NUM_SKILL[e.key], e); return }
   if (!kbMode && k === 's') { G.stop(p); return }
@@ -449,24 +463,10 @@ function drawChampion(u) {
   // 그림자
   ctx.fillStyle = 'rgba(0,0,0,0.3)'
   ctx.beginPath(); ctx.ellipse(u.x, u.y + r * 0.7, r * 0.95, r * 0.4, 0, 0, 7); ctx.fill()
-  // 몸통
-  ctx.fillStyle = TEAM_COL[u.team]
-  ctx.beginPath(); ctx.arc(u.x, u.y, r + 4, 0, 7); ctx.fill()
-  ctx.fillStyle = u.champ.color
-  ctx.beginPath(); ctx.arc(u.x, u.y, r, 0, 7); ctx.fill()
-  ctx.strokeStyle = hover ? '#fff' : 'rgba(0,0,0,0.5)'
-  ctx.lineWidth = hover ? 4 : 2
-  ctx.stroke()
-  // 방향
-  ctx.fillStyle = '#fff'
-  ctx.beginPath()
-  ctx.moveTo(u.x + Math.cos(u.face) * (r + 9), u.y + Math.sin(u.face) * (r + 9))
-  ctx.lineTo(u.x + Math.cos(u.face + 2.5) * (r - 2), u.y + Math.sin(u.face + 2.5) * (r - 2))
-  ctx.lineTo(u.x + Math.cos(u.face - 2.5) * (r - 2), u.y + Math.sin(u.face - 2.5) * (r - 2))
-  ctx.closePath(); ctx.fill()
-  ctx.font = `${Math.round(r * 1.2)}px sans-serif`
+  // 몸통 (챔피언마다 다른 모습)
+  paintChamp(ctx, u.champId, { x: u.x, y: u.y, r, face: u.face, team: u.team, t: G.time + u.id, speed: Math.hypot(u.vx || 0, u.vy || 0), atk: G.time - (u.atkAt === undefined ? -9 : u.atkAt) })
+  if (hover) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, r * 1.32, 0, 7); ctx.stroke() }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  ctx.fillText(u.champ.emoji, u.x, u.y + 1)
   // 상태
   if (G.hasSt(u, 'stun')) { ctx.font = '20px sans-serif'; ctx.fillText('💫', u.x, u.y - r - 34) }
   if (G.slowAmt(u) > 0) { ctx.strokeStyle = 'rgba(120,200,255,0.9)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, r + 9, 0, 7); ctx.stroke() }
@@ -519,19 +519,10 @@ function drawMinion(u) {
   const [hx, hy] = hitOffset(u)
   ctx.save()
   ctx.translate(ox0 + hx, oy0 + hy)
-  const col = u.team === 0 ? '#7ab8ff' : '#ff8a8a'
-  const dark = u.team === 0 ? '#2a5a9a' : '#9a2a2a'
   ctx.fillStyle = 'rgba(0,0,0,0.25)'
   ctx.beginPath(); ctx.ellipse(u.x, u.y + r * 0.7, r * 0.9, r * 0.35, 0, 0, 7); ctx.fill()
-  ctx.fillStyle = col
-  ctx.beginPath(); ctx.arc(u.x, u.y, r, 0, 7); ctx.fill()
-  ctx.strokeStyle = dark; ctx.lineWidth = 3; ctx.stroke()
-  ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 3
-  const fx = Math.cos(u.face), fy = Math.sin(u.face)
-  if (u.k === 'melee') { ctx.beginPath(); ctx.moveTo(u.x + fx * r * 0.4, u.y + fy * r * 0.4); ctx.lineTo(u.x + fx * (r + 12), u.y + fy * (r + 12)); ctx.stroke() }
-  else if (u.k === 'ranged') { ctx.fillStyle = '#ffe36a'; ctx.beginPath(); ctx.arc(u.x + fx * (r + 4), u.y + fy * (r + 4), 4, 0, 7); ctx.fill() }
-  else { ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(u.x, u.y); ctx.lineTo(u.x + fx * (r + 12), u.y + fy * (r + 12)); ctx.stroke() }
-  if (flashing(u)) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(u.x, u.y, r, 0, 7); ctx.fill() }
+  paintMinion(ctx, u.k, { x: u.x, y: u.y, r, face: u.face, team: u.team, t: G.time + u.id, speed: Math.hypot(u.vx || 0, u.vy || 0), atk: G.time - (u.atkAt === undefined ? -9 : u.atkAt) })
+  if (flashing(u)) { ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(u.x, u.y, r, 0, 7); ctx.fill() }
   if (mouse.over === u) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(u.x, u.y, r + 4, 0, 7); ctx.stroke() }
   ctx.restore()
   if (G.hasSt(u, 'stun')) { ctx.font = '16px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('💫', u.x, u.y - r - 18) }
@@ -754,8 +745,9 @@ function drawHud() {
     const idx = G.champs.filter((x) => x.team === c.team).indexOf(c)
     const cx = W / 2 + (c.team === 0 ? -170 - idx * 26 : 170 + idx * 26)
     ctx.globalAlpha = c.dead ? 0.35 : 1
-    ctx.fillStyle = TEAM_COL[c.team]; ctx.beginPath(); ctx.arc(cx, 28, 11, 0, 7); ctx.fill()
-    ctx.font = '13px sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(c.champ.emoji, cx, 29)
+    ctx.fillStyle = '#10182a'; ctx.beginPath(); ctx.arc(cx, 28, 12, 0, 7); ctx.fill()
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, 28, 12, 0, 7); ctx.clip(); paintChamp(ctx, c.champId, { x: cx - 3, y: 28, r: 7, face: 0, team: c.team, t: 0 }); ctx.restore()
+    ctx.strokeStyle = TEAM_COL[c.team]; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, 28, 12, 0, 7); ctx.stroke()
     ctx.globalAlpha = 1
   }
   // 조작 안내
@@ -805,8 +797,9 @@ function drawHud() {
   ctx.strokeStyle = '#33465f'; ctx.lineWidth = 2; ctx.stroke()
   // 초상화 + 레벨 + 경험치
   const cx = px + 66, cy = py + 62
-  ctx.fillStyle = p.champ.color; ctx.beginPath(); ctx.arc(cx, cy, 42, 0, 7); ctx.fill()
-  ctx.font = '40px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(p.champ.emoji, cx, cy + 2)
+  ctx.fillStyle = '#16213a'; ctx.beginPath(); ctx.arc(cx, cy, 42, 0, 7); ctx.fill()
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, 42, 0, 7); ctx.clip(); paintChamp(ctx, p.champId, { x: cx - 8, y: cy, r: 22, face: 0, team: 0, t: G.time }); ctx.restore()
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, cy, 46, 0, 7); ctx.stroke()
   const xpFrac = p.lvl >= 18 ? 1 : p.xp / XP_TABLE(p.lvl)
   ctx.strokeStyle = '#c8a0ff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(cx, cy, 46, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * xpFrac); ctx.stroke()
@@ -883,12 +876,16 @@ function drawHud() {
   stats.forEach((row, i) => { ctx.fillText(row[0], sx, py + 24 + i * 22); ctx.fillText(row[1], sx + 62, py + 24 + i * 22) })
   ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 18px sans-serif'; ctx.fillText(`💰 ${Math.floor(p.gold)}`, sx, py + 114)
   ctx.font = '12px sans-serif'; ctx.fillStyle = '#9fb0c6'; ctx.fillText(`CS ${p.cs}  ${p.k}/${p.d}/${p.a}`, sx, py + 90)
-  // 상점 버튼
+  // 상점 버튼: 기지 밖에서는 '귀환' 버튼으로 바뀐다 (누르면 7초 뒤 기지에 도착해 상점이 자동으로 열려요)
   const sbx = px + pw - 104, sby = py + 76
-  ctx.fillStyle = G.inBase(p) || p.dead ? '#e8c060' : '#3a4558'
+  const atBase = G.inBase(p) || p.dead
+  const recalling = p.recall > 0
+  ctx.fillStyle = atBase ? '#e8c060' : recalling ? '#2a6a8a' : '#4a8ad8'
   roundRect(sbx, sby, 92, 38, 10); ctx.fill()
-  ctx.fillStyle = G.inBase(p) || p.dead ? '#2a1c06' : '#9fb0c6'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🛒 상점 (P)', sbx + 46, sby + 20)
-  hudRects.push({ x: sbx, y: sby, w: 92, h: 38, fn: () => toggleShop() })
+  if (recalling) { ctx.save(); roundRect(sbx, sby, 92, 38, 10); ctx.clip(); ctx.fillStyle = 'rgba(160,230,255,0.45)'; ctx.fillRect(sbx, sby, 92 * (1 - p.recall / 7), 38); ctx.restore() }
+  ctx.fillStyle = atBase ? '#2a1c06' : '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'
+  ctx.fillText(atBase ? '🛒 상점 (P)' : recalling ? '귀환 중…' : '🏠 귀환 (B)', sbx + 46, sby + 20)
+  hudRects.push({ x: sbx, y: sby, w: 92, h: 38, fn: () => (atBase ? toggleShop() : doRecall()) })
   if (p.sp > 0 && Object.keys(p.skills).some((k) => G.canLevel(p, k))) { ctx.fillStyle = '#ffe36a'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'left'; ctx.fillText(`▲ 스킬 포인트 ${p.sp} — 노란 + 를 누르세요`, px + 8, py - 10) }
 
   // 툴팁
@@ -931,6 +928,7 @@ function frame(now) {
       shakeAmt = Math.max(0, shakeAmt - dt * 28)
       G.update(dt * sc)
       updateMusic(dt)
+      shopOnArrival()
       if (shopOpen()) updateShopLive()
     }
     const p = G.player
