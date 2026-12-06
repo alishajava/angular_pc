@@ -225,7 +225,7 @@ canvas.addEventListener('mousedown', (e) => {
 })
 function addClickFx(x, y, color) { clickFx.push({ x, y, t: performance.now(), color }) }
 // ---------- 키보드 조작 ----------
-// 방향키: 항상 이동 · Space: 가까운 적 공격 · 1 2 3 4: 스킬 · 5 6: 점멸/회복 · Tab: WASD 이동 모드(켜면 W A S D 가 이동)
+// 방향키: 항상 이동 · Space: 가까운 적 공격 · Q E R T: 스킬 · C F: 점멸/회복 · Tab: WASD 이동 모드(켜면 W A S D 가 이동)
 const KB_KEY = 'moba-kbmode-v1'
 let kbMode = true // 기본: WASD/방향키 이동 (Tab 으로 롤 방식 QWER 모드와 전환)
 try { const v = localStorage.getItem(KB_KEY); if (v === '0') kbMode = false } catch { /* noop */ }
@@ -234,8 +234,10 @@ let kbMoving = false
 let lastKb = 0
 const MOVE_ARROWS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
 const MOVE_WASD = { w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0] }
+// WASD 모드: 이동 키(W A S D)와 겹치지 않도록 스킬은 Q E R T, 점멸 C, 회복 F (손가락이 닿는 거리)
+const KB_CAST = { q: 'Q', e: 'W', r: 'E', t: 'R', c: 'D', f: 'F' }
 const NUM_SKILL = { 1: 'Q', 2: 'W', 3: 'E', 4: 'R', 5: 'D', 6: 'F' }
-const skillLabel = (key) => (kbMode ? { Q: '1', W: '2', E: '3', R: '4', D: '5', F: '6' }[key] || key : key)
+const skillLabel = (key) => (kbMode ? { Q: 'Q', W: 'E', E: 'R', R: 'T', D: 'C', F: 'F' }[key] || key : key)
 // 스킬 조준: 마우스를 쓰고 있으면 커서, 키보드로 움직이는 중이면 가까운 적 챔피언(없으면 바라보는 방향)
 function aimWorld() {
   const p = G.player
@@ -310,7 +312,7 @@ window.addEventListener('keydown', (e) => {
     kbMode = !kbMode
     try { localStorage.setItem(KB_KEY, kbMode ? '1' : '0') } catch { /* noop */ }
     for (const h in held) held[h] = false
-    toast(kbMode ? 'WASD 이동 모드 켬 — 스킬은 1 2 3 4 (점멸 5 · 회복 6)' : 'WASD 이동 모드 끔 — 스킬은 Q W E R', 2)
+    toast(kbMode ? 'WASD 이동 모드 켬 — 스킬은 Q E R T (점멸 C · 회복 F)' : 'WASD 이동 모드 끔 — 스킬은 Q W E R', 2)
     return
   }
   if (shopOpen()) { if (k === 'p') { toggleShop(); e.preventDefault() } return }
@@ -324,9 +326,8 @@ window.addEventListener('keydown', (e) => {
   if (!kbMode && k === 's') { G.stop(p); return }
   if (!kbMode && k === 'a') { amove = true; return }
   if (!kbMode && ['q', 'w', 'e', 'r'].includes(k)) { e.preventDefault(); castKey(p, k.toUpperCase(), e); return }
-  if (kbMode && ['q', 'e', 'r'].includes(k)) { e.preventDefault(); castKey(p, k.toUpperCase(), e); return }
+  if (kbMode && KB_CAST[k]) { e.preventDefault(); lastKb = performance.now(); castKey(p, KB_CAST[k], e); return }
   if (!kbMode && (k === 'd' || k === 'f')) { castKey(p, k.toUpperCase(), e); e.preventDefault(); return }
-  if (kbMode && k === 'f') { castKey(p, 'F', e); e.preventDefault() }
 })
 window.addEventListener('keyup', (e) => {
   delete held[e.key]; delete held[e.key.toLowerCase()]
@@ -759,7 +760,7 @@ function drawHud() {
   }
   // 조작 안내
   ctx.textAlign = 'left'; ctx.font = '12px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.75)'
-  ctx.fillText(`⌨ 이동: ${kbMode ? 'WASD / 방향키' : '우클릭 / 방향키'} · Space(누르고 있기): 자동 공격 · Tab: WASD 모드 ${kbMode ? '켬(스킬 1 2 3 4)' : '끔'}`, 12, 22)
+  ctx.fillText(`⌨ 이동: ${kbMode ? 'WASD / 방향키' : '우클릭 / 방향키'} · Space(누르고 있기): 자동 공격 · Tab: WASD 모드 ${kbMode ? '켬(스킬 Q E R T)' : '끔'}`, 12, 22)
   // 알림 피드
   ctx.textAlign = 'right'
   ctx.font = 'bold 13px sans-serif'
@@ -850,7 +851,7 @@ function drawHud() {
       ctx.fillStyle = '#2a1c06'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('+', bxr + 11, byr + 12)
       hudRects.push({ x: bxr - 2, y: byr - 2, w: 26, h: 26, fn: () => { if (G.levelSkill(p, key)) sfx.click() } })
     }
-    if (mouse.x >= x && mouse.x <= x + sz && mouse.y >= y && mouse.y <= y + sz) tooltip = { x, y, title: `${key} — ${def.name}${rank > 0 ? ` (${rank}랭크)` : ''}`, lines: [def.desc, rank > 0 ? `재사용 ${def.cd[rank - 1]}초 · 마나 ${def.cost[rank - 1]}` : '아직 배우지 않았어요 (+ 또는 Ctrl+' + key + ')'] }
+    if (mouse.x >= x && mouse.x <= x + sz && mouse.y >= y && mouse.y <= y + sz) tooltip = { x, y, title: `${skillLabel(key)} — ${def.name}${rank > 0 ? ` (${rank}랭크)` : ''}`, lines: [def.desc, rank > 0 ? `재사용 ${def.cd[rank - 1]}초 · 마나 ${def.cost[rank - 1]}` : '아직 배우지 않았어요 (+ 또는 Ctrl+' + (kbMode ? '1234'['QWER'.indexOf(key)] : key) + ')'] }
   })
   // 소환사 주문
   ;['D', 'F'].forEach((key, i) => {
