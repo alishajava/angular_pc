@@ -122,34 +122,35 @@ export const sfx = {
 }
 
 // ================= 배경음악 =================
-// A단조. 평화로울 땐 Am-F-C-G, 교전이 격해지면 Am-F-Dm-E 로 바뀌고 템포·리듬·멜로디 층이 더해진다.
+// 모험 영웅담 풍. D장조 — 평화로울 땐 D-Bm-G-A 위로 하프 아르페지오와 플루트 선율이 흐르고,
+// 교전이 격해지면 Bm-G-D-A 로 바뀌며 행진 북·킥·브라스 리드가 더해진다.
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12)
-const PROG_CALM = [[57, [0, 3, 7]], [53, [0, 4, 7]], [48, [0, 4, 7]], [55, [0, 4, 7]]]
-const PROG_FIGHT = [[57, [0, 3, 7]], [53, [0, 4, 7]], [50, [0, 3, 7]], [52, [0, 4, 7]]]
-const LEAD = [[0, 12], [3, 14], [6, 16], [8, 19], [11, 16]] // [16분음표 위치, 코드 루트 위 반음 수]
-const music = { on: false, timer: null, next: 0, step: 0, intensity: 0.15, target: 0.15, bpm: 88, prog: PROG_CALM, duckT: 0 }
+const PROG_CALM = [[50, [0, 4, 7]], [47, [0, 3, 7]], [43, [0, 4, 7]], [45, [0, 4, 7]]] // [베이스 음, 화음 구성]
+const PROG_FIGHT = [[47, [0, 3, 7]], [43, [0, 4, 7]], [50, [0, 4, 7]], [45, [0, 4, 7]]]
+// [16분음표 위치, MIDI 음]
+const MEL_CALM = [[[0, 74], [4, 73], [6, 69], [8, 66], [12, 69]], [[0, 71], [4, 74], [8, 73], [10, 71], [12, 66]], [[0, 67], [4, 71], [6, 74], [8, 76], [12, 74]], [[0, 73], [4, 69], [8, 71], [10, 73], [12, 76]]]
+const MEL_FIGHT = [[[0, 71], [3, 74], [6, 78], [8, 76], [12, 74]], [[0, 74], [3, 79], [6, 78], [8, 74], [12, 71]], [[0, 74], [3, 78], [6, 81], [8, 78], [12, 76]], [[0, 76], [2, 73], [4, 76], [6, 78], [8, 81], [12, 76]]]
+const music = { on: false, timer: null, next: 0, step: 0, intensity: 0.15, target: 0.15, bpm: 96, prog: PROG_CALM, duckT: 0 }
 function pad(freq, dur, vol) {
   if (!ac) return
   const t = ac.currentTime + 0.02
   const g = ac.createGain()
   const f = ac.createBiquadFilter()
-  f.type = 'lowpass'; f.frequency.value = 1300 + music.intensity * 1200
+  f.type = 'lowpass'; f.frequency.value = 1400 + music.intensity * 1400
   g.gain.setValueAtTime(0.0001, t)
-  g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3)
+  g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.35)
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-  for (const det of [-7, 7]) {
+  for (const det of [-6, 6]) {
     const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq; o.detune.value = det
     o.connect(f); o.start(t); o.stop(t + dur + 0.05)
   }
   f.connect(g); g.connect(musicBus)
 }
-// 평화로울 때 흐르는 느린 멜로디 (A단조 펜타토닉, 마디마다 4음)
-const CALM_MEL = [[0, 7, 5, 3], [0, 5, 7, 10], [7, 4, 0, 4], [2, 7, 5, 2]] // 코드 루트 위 반음 수
 function musicSchedule() {
   if (!ac || !music.on) return
   music.intensity += (music.target - music.intensity) * 0.08
   const I = music.intensity
-  music.bpm += ((90 + 24 * I) - music.bpm) * 0.1
+  music.bpm += ((96 + 30 * I) - music.bpm) * 0.1
   const s16 = 60 / music.bpm / 4
   musicBus.gain.value = (muted ? 0 : 2.0) * (music.duckT > ac.currentTime ? 0.3 : 1)
   while (music.next < ac.currentTime + 0.35) {
@@ -157,34 +158,37 @@ function musicSchedule() {
     const k = music.step % 16
     const bar = Math.floor(music.step / 16) % 4
     if (k === 0 && bar === 0) music.prog = I > 0.5 ? PROG_FIGHT : PROG_CALM
+    const fight = music.prog === PROG_FIGHT
     const [root, ints] = music.prog[bar]
     const B = { bus: musicBus, delay: d }
-    // 패드: 마디마다 코드 (한 옥타브 위, 귀에 잘 들리는 음역)
-    if (k === 0) for (const iv of ints) pad(mtof(root + 12 + iv), s16 * 16, 0.05 + I * 0.025)
-    // 베이스: 중저음 + 서브
-    if (k % 4 === 0) { tone(mtof(root), s16 * 3.4, { type: 'triangle', vol: 0.15, ...B }); tone(mtof(root - 12), s16 * 3.4, { type: 'sine', vol: 0.12, ...B }) }
-    if (I > 0.3 && k % 8 === 6) tone(mtof(root + 7), s16 * 1.8, { type: 'triangle', vol: 0.1, ...B })
-    // 아르페지오: 처음부터 흐른다 (평화로울 땐 느리고 부드럽게)
-    const fast = I > 0.5
-    if (fast ? k % 2 === 0 : k % 4 === 2) { const iv = ints[((k / (fast ? 2 : 4)) | 0) % 3]; tone(mtof(root + 24 + iv), s16 * (fast ? 1.8 : 3), { type: 'triangle', vol: 0.075 + I * 0.03, ...B }); tone(mtof(root + 36 + iv), s16 * 1.2, { type: 'sine', vol: 0.025, ...B }) }
-    // 평화 멜로디: 박마다 한 음 (교전이 격해지면 리드로 교체)
-    if (I <= 0.5 && k % 4 === 0) { const iv = CALM_MEL[bar][(k / 4) | 0]; tone(mtof(root + 12 + iv), s16 * 3.6, { type: 'sine', vol: 0.11, ...B }); tone(mtof(root + 24 + iv), s16 * 3, { type: 'triangle', vol: 0.04, ...B }) }
-    // 드럼
-    if (I > 0.3 && (k === 0 || k === 8 || (I > 0.7 && k === 10))) tone(140, 0.16, { type: 'sine', vol: 0.3, to: 45, ...B })
-    if (I > 0.35 && (k === 4 || k === 12)) noise(0.13, { vol: 0.2, freq: 2200, type: 'bandpass', q: 0.7, ...B })
-    if (I > 0.25 && k % 2 === 0) noise(0.04, { vol: 0.05 + (k % 4 === 2 ? 0.03 : 0), freq: 7000, type: 'highpass', ...B })
-    if (I > 0.7 && k % 2 === 1) noise(0.03, { vol: 0.035, freq: 7500, type: 'highpass', ...B })
-    if (I > 0.6 && bar === 3 && k >= 12) tone(200 - (k - 12) * 20, 0.11, { type: 'sine', vol: 0.15, to: 100, ...B }) // 마디 끝 톰
-    // 리드: 교전이 격해지면 영웅적인 멜로디
-    if (I > 0.5 && bar % 2 === 0) for (const [pos, iv] of LEAD) if (k === pos) tone(mtof(root + iv + 12), s16 * 2.4, { type: 'square', vol: 0.06 + (I - 0.5) * 0.05, ...B })
+    // 패드: 따뜻한 화음 (마디마다)
+    if (k === 0) for (const iv of ints) pad(mtof(root + 12 + iv), s16 * 16, 0.045 + I * 0.02)
+    // 베이스: 근음-5도로 걷는다 (교전 땐 8분음표로 달린다)
+    if (fight ? k % 2 === 0 : k % 8 === 0 || k === 6 || k === 12) tone(mtof(k % 8 === 6 || k % 8 === 4 ? root + 7 : root), s16 * (fight ? 1.8 : 3), { type: 'triangle', vol: 0.15, ...B })
+    if (k === 0) tone(mtof(root - 12), s16 * 7, { type: 'sine', vol: 0.12, ...B })
+    // 하프 아르페지오: 짧게 튕기는 소리 (처음부터 흐른다)
+    if (k % 2 === 0) { const iv = ints[((k / 2) | 0) % 3]; tone(mtof(root + 24 + iv), s16 * (fight ? 2.2 : 3.2), { type: 'triangle', vol: fight ? 0.07 : 0.085, ...B }); if (k % 4 === 0) tone(mtof(root + 36 + iv), s16 * 1.4, { type: 'sine', vol: 0.03, ...B }) }
+    // 선율: 평화 — 플루트 같은 부드러운 사인 / 교전 — 브라스 같은 밝은 리드
+    const mel = (fight ? MEL_FIGHT : MEL_CALM)[bar]
+    for (const [pos, m] of mel) if (k === pos) {
+      if (fight) { tone(mtof(m), s16 * 2.6, { type: 'sawtooth', vol: 0.05 + (I - 0.5) * 0.05, ...B }); tone(mtof(m + 12), s16 * 2, { type: 'square', vol: 0.02, ...B }) }
+      else { tone(mtof(m), s16 * 3.8, { type: 'sine', vol: 0.12, ...B }); tone(mtof(m + 12), s16 * 3, { type: 'triangle', vol: 0.035, ...B }) }
+    }
+    // 드럼: 점점 쌓인다
+    if (I > 0.3 && (k === 0 || k === 8 || (I > 0.5 && (k === 4 || k === 12)))) tone(130, 0.17, { type: 'sine', vol: 0.3, to: 42, ...B })
+    if (I > 0.35 && (k === 4 || k === 12)) noise(0.12, { vol: 0.2, freq: 2400, type: 'bandpass', q: 0.8, ...B }) // 스네어(행진 북)
+    if (I > 0.55 && k % 4 === 2) noise(0.05, { vol: 0.09, freq: 2600, type: 'bandpass', q: 1, ...B }) // 뒷박 고스트 노트
+    if (I > 0.25 && k % 2 === 0) noise(0.035, { vol: 0.045 + (k % 4 === 2 ? 0.025 : 0), freq: 7200, type: 'highpass', ...B })
+    if (I > 0.6 && bar === 3 && k >= 12) { tone(190 - (k - 12) * 18, 0.12, { type: 'sine', vol: 0.17, to: 90, ...B }); noise(0.05, { vol: 0.1, freq: 2600, type: 'bandpass', q: 1, ...B }) } // 마디 끝 북 롤
     music.next += s16
     music.step++
   }
 }
+
 export const bgm = {
   start() {
     if (!ac || music.on) return
-    music.on = true; music.step = 0; music.next = ac.currentTime + 0.1; music.intensity = music.target = 0.15
+    music.on = true; music.step = 0; music.next = ac.currentTime + 0.1; music.intensity = music.target = 0.15; music.bpm = 96
     if (ac.state === 'suspended') ac.resume()
     music.timer = setInterval(musicSchedule, 100)
   },

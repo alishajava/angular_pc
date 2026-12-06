@@ -1,15 +1,16 @@
 // 협곡 아레나 — 화면 · 입력 · HUD
 import { Game, SKILL_KEYS } from './sim.js'
 import { MAP, BASE, LANES, CHAMPS, CHAMP_IDS, ITEMS, MINION, TURRET, XP_TABLE, SUMMONERS, LANE_NAMES } from './data.js'
-import { paintChamp, paintMinion } from './art.js'
+import { paintChamp, paintMinion, getPortrait } from './art.js'
 import { sfx, unlock, toggleMute, isMuted, bgm } from './sfx.js'
 
 const $ = (id) => document.getElementById(id)
 const canvas = $('view')
-const ctx = canvas.getContext('2d')
+const ctx = canvas.getContext('2d', { alpha: false })
 let W = 0, H = 0, DPR = 1, Z = 1
+let dprCap = 2 // 화면이 느리면 해상도를 자동으로 낮춘다 (2 → 1.5 → 1)
 function resize() {
-  DPR = Math.min(2, window.devicePixelRatio || 1)
+  DPR = Math.min(dprCap, window.devicePixelRatio || 1)
   W = window.innerWidth
   H = window.innerHeight
   canvas.width = Math.round(W * DPR)
@@ -587,6 +588,7 @@ function drawFx() {
   for (const f of G.fx) {
     const k = (now - f.t) / f.max
     if (k < 0 || k > 1) continue
+    if (typeof f.x === 'number' && !onScreen(f.x, f.y, 520)) continue
     if (f.k === 'tele') {
       const cx = f.follow && !f.follow.dead ? f.follow.x : f.x, cy = f.follow && !f.follow.dead ? f.follow.y : f.y
       ctx.fillStyle = f.color + '2a'; ctx.strokeStyle = f.color + 'cc'; ctx.lineWidth = 3
@@ -640,21 +642,20 @@ function drawFx() {
 }
 function drawProjs() {
   for (const p of G.projs) {
+    if (!onScreen(p.x, p.y, 200)) continue
     if (p.type === 'auto') {
       if (p.dx !== undefined && p.src.kind !== 'minion') { ctx.strokeStyle = p.color; ctx.globalAlpha = 0.55; ctx.lineWidth = p.src.kind === 'turret' ? 8 : 5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(p.x - p.dx * 34, p.y - p.dy * 34); ctx.lineTo(p.x, p.y); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt' }
       ctx.fillStyle = p.color
-      ctx.shadowColor = p.color; ctx.shadowBlur = p.src.kind === 'minion' ? 0 : 14
+      if (p.src.kind !== 'minion') { ctx.globalAlpha = 0.28; ctx.beginPath(); ctx.arc(p.x, p.y, p.src.kind === 'turret' ? 15 : 12, 0, 7); ctx.fill(); ctx.globalAlpha = 1 }
       ctx.beginPath(); ctx.arc(p.x, p.y, p.src.kind === 'turret' ? 9 : p.src.kind === 'champ' ? 7 : 5, 0, 7); ctx.fill()
-      ctx.shadowBlur = 0
       if (p.src.kind === 'turret') { ctx.fillStyle = 'rgba(255,170,60,0.4)'; ctx.beginPath(); ctx.arc(p.x, p.y, 16, 0, 7); ctx.fill() }
     } else {
       ctx.save()
       ctx.translate(p.x, p.y)
       ctx.rotate(Math.atan2(p.dy, p.dx))
       ctx.fillStyle = p.color
-      ctx.shadowColor = p.color; ctx.shadowBlur = 14
+      ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.ellipse(0, 0, Math.max(18, p.w * 0.9 + 10) + 8, Math.max(6, p.w * 0.55) + 6, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1
       ctx.beginPath(); ctx.ellipse(0, 0, Math.max(18, p.w * 0.9 + 10), Math.max(6, p.w * 0.55), 0, 0, 7); ctx.fill()
-      ctx.shadowBlur = 0
       ctx.restore()
     }
   }
@@ -676,6 +677,8 @@ function drawFloaters() {
   ctx.globalAlpha = 1
 }
 
+// 화면 밖(여유 m)이면 그리지 않는다
+function onScreen(x, y, m = 160) { return Math.abs(x - cam.x) < W / 2 / Z + m && Math.abs(y - cam.y) < H / 2 / Z + m }
 function drawWorld() {
   const p = G.player
   ctx.save()
@@ -688,9 +691,9 @@ function drawWorld() {
   mouse.over = running && !paused ? enemyAt(mouse.wx, mouse.wy) : null
   canvas.style.cursor = mouse.over ? 'url("data:image/svg+xml;utf8,<svg xmlns=%27http://www.w3.org/2000/svg%27 width=%2732%27 height=%2732%27><text y=%2724%27 font-size=%2722%27>⚔️</text></svg>") 6 6, crosshair' : ''
   drawFx()
-  for (const u of G.units) if (u.kind === 'nexus') drawNexus(u)
-  for (const u of G.units) if (u.kind === 'turret') drawTurret(u)
-  const mobile = G.units.filter((u) => !u.dead && (u.kind === 'minion' || u.kind === 'champ')).sort((a, b) => a.y - b.y)
+  for (const u of G.units) if (u.kind === 'nexus' && onScreen(u.x, u.y, 260)) drawNexus(u)
+  for (const u of G.units) if (u.kind === 'turret' && onScreen(u.x, u.y, TURRET.range + 60)) drawTurret(u)
+  const mobile = G.units.filter((u) => !u.dead && (u.kind === 'minion' || u.kind === 'champ') && onScreen(u.x, u.y, 140)).sort((a, b) => a.y - b.y)
   for (const u of mobile) (u.kind === 'minion' ? drawMinion : drawChampion)(u)
   drawProjs()
   // 클릭 표시
@@ -745,8 +748,7 @@ function drawHud() {
     const idx = G.champs.filter((x) => x.team === c.team).indexOf(c)
     const cx = W / 2 + (c.team === 0 ? -170 - idx * 26 : 170 + idx * 26)
     ctx.globalAlpha = c.dead ? 0.35 : 1
-    ctx.fillStyle = '#10182a'; ctx.beginPath(); ctx.arc(cx, 28, 12, 0, 7); ctx.fill()
-    ctx.save(); ctx.beginPath(); ctx.arc(cx, 28, 12, 0, 7); ctx.clip(); paintChamp(ctx, c.champId, { x: cx - 3, y: 28, r: 7, face: 0, team: c.team, t: 0 }); ctx.restore()
+    ctx.drawImage(getPortrait(c.champId, c.team, 24), cx - 12, 16, 24, 24)
     ctx.strokeStyle = TEAM_COL[c.team]; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, 28, 12, 0, 7); ctx.stroke()
     ctx.globalAlpha = 1
   }
@@ -797,8 +799,7 @@ function drawHud() {
   ctx.strokeStyle = '#33465f'; ctx.lineWidth = 2; ctx.stroke()
   // 초상화 + 레벨 + 경험치
   const cx = px + 66, cy = py + 62
-  ctx.fillStyle = '#16213a'; ctx.beginPath(); ctx.arc(cx, cy, 42, 0, 7); ctx.fill()
-  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, 42, 0, 7); ctx.clip(); paintChamp(ctx, p.champId, { x: cx - 8, y: cy, r: 22, face: 0, team: 0, t: G.time }); ctx.restore()
+  ctx.drawImage(getPortrait(p.champId, 0, 84, 2), cx - 42, cy - 42, 84, 84)
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
   ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, cy, 46, 0, 7); ctx.stroke()
   const xpFrac = p.lvl >= 18 ? 1 : p.xp / XP_TABLE(p.lvl)
@@ -915,9 +916,18 @@ function drawHud() {
 
 // ---------- 루프 ----------
 let last = performance.now()
+let perfSum = 0, perfN = 0
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000)
+  const rawMs = now - last
   last = now
+  if (running && !paused && rawMs < 250) {
+    perfSum += rawMs; perfN++
+    if (perfN >= 120) {
+      if (perfSum / perfN > 22 && dprCap > 1 && (window.devicePixelRatio || 1) > 1) { dprCap = dprCap > 1.5 ? 1.5 : 1; resize() }
+      perfSum = 0; perfN = 0
+    }
+  }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on') }
   if (running && G) {
     if (!paused) {

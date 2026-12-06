@@ -1,6 +1,9 @@
 // 캐릭터·미니언 그림 (위에서 내려다본 모습). 로컬 좌표: 앞쪽 = +x, 길이 단위 = 반지름(r)
 // paintChamp(ctx, id, {x, y, r, face, team, t, speed, atk})  atk = 마지막 공격 후 지난 시간(초)
 const TAU = Math.PI * 2
+const PERIOD = 2.4 // 애니메이션 한 바퀴(초): 모든 움직임이 이 안에서 반복돼서 그림을 미리 만들어 둘 수 있다
+const W0 = TAU / PERIOD
+const FRAMES = 16
 
 function ell(g, x, y, rx, ry, fill, stroke, lw = 0.06, rot = 0) {
   g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, TAU)
@@ -28,7 +31,7 @@ function rrect(g, x, y, w, h, rad, fill, stroke, lw = 0.06) {
 // 걸을 때 번갈아 움직이는 발
 function feet(g, t, speed, col, spread = 0.46, len = 0.34) {
   const mv = Math.min(1, speed / 220)
-  const s = Math.sin(t * 11) * len * mv
+  const s = Math.sin(t * W0 * 4) * len * mv
   ell(g, s, -spread, 0.26, 0.17, col, 'rgba(0,0,0,0.45)', 0.04)
   ell(g, -s, spread, 0.26, 0.17, col, 'rgba(0,0,0,0.45)', 0.04)
 }
@@ -39,7 +42,7 @@ const ART = {
     const sw = o.atk < 0.2 // 휘두르는 중에는 별도 궤적이 그려진다
     feet(g, o.t, o.speed, '#5a2a1c')
     // 망토
-    poly(g, [[-0.2, -0.55], [-1.15, -0.35 + Math.sin(o.t * 6) * 0.05], [-1.2, 0.35 - Math.sin(o.t * 6) * 0.05], [-0.2, 0.55]], '#b8321e', '#6e1a0f')
+    poly(g, [[-0.2, -0.55], [-1.15, -0.35 + Math.sin(o.t * W0 * 2) * 0.05], [-1.2, 0.35 - Math.sin(o.t * W0 * 2) * 0.05], [-0.2, 0.55]], '#b8321e', '#6e1a0f')
     // 몸통
     ell(g, 0, 0, 0.58, 0.9, '#d9552b', '#6e2a14', 0.07)
     ell(g, 0.1, 0, 0.36, 0.58, '#ee7a4a')
@@ -78,30 +81,30 @@ const ART = {
     line(g, 0.05, 0.75, 0.55, 0.88, '#7a4ad0', 0.24); circ(g, 0.62, 0.9, 0.12, '#f3d2b0')
     // 지팡이
     line(g, -0.5, 0.9, 1.75, 0.9, '#7a4a22', 0.11)
-    const pulse = 1 + Math.sin(o.t * 5) * 0.12
+    const pulse = 1 + Math.sin(o.t * W0 * 2) * 0.12
     const gl = g.createRadialGradient(1.8, 0.9, 0.02, 1.8, 0.9, 0.62 * pulse)
     gl.addColorStop(0, 'rgba(255,255,255,0.95)'); gl.addColorStop(0.35, 'rgba(210,150,255,0.8)'); gl.addColorStop(1, 'rgba(160,90,255,0)')
     g.fillStyle = gl; g.beginPath(); g.arc(1.8, 0.9, 0.62 * pulse, 0, TAU); g.fill()
     circ(g, 1.8, 0.9, 0.2, '#fff', '#c58aff', 0.05)
     // 모자: 챙 + 뒤로 휜 뿔
     circ(g, 0.05, 0, 0.82, '#4a2a8c', '#241058', 0.07)
-    poly(g, [[0.3, -0.34], [-1.05, 0.12 + Math.sin(o.t * 3) * 0.04], [0.3, 0.34]], '#6a3ec2', '#241058', 0.05)
+    poly(g, [[0.3, -0.34], [-1.05, 0.12 + Math.sin(o.t * W0) * 0.04], [0.3, 0.34]], '#6a3ec2', '#241058', 0.05)
     circ(g, 0.05, 0, 0.38, '#7a4ad8', '#241058', 0.05)
     circ(g, 0.05, 0, 0.38, null, '#ffd86a', 0.1)
     // 별 장식
     for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i * TAU * 2) / 5, b = -Math.PI / 2 + ((i + 1) * TAU * 2) / 5; line(g, 0.05 + Math.cos(a) * 0.17, Math.sin(a) * 0.17, 0.05 + Math.cos(b) * 0.17, Math.sin(b) * 0.17, '#ffe9a0', 0.04) }
     // 떠다니는 마력 구슬
     for (let i = 0; i < 3; i++) {
-      const a = o.t * 2 + (i * TAU) / 3
+      const a = o.t * W0 + (i * TAU) / 3
       circ(g, Math.cos(a) * 1.18, Math.sin(a) * 1.18, 0.1, '#e6ceff', '#9a6af0', 0.04)
     }
   },
   // 🏹 실비아: 초록 후드 망토, 땋은 머리, 큰 활과 화살통
   archer(g, o) {
-    const pulled = o.atk < 0.16
+    const pulled = o.atk < 0.2
     feet(g, o.t, o.speed, '#4a3320', 0.42)
     // 망토 자락
-    poly(g, [[-0.1, -0.6], [-1.1, -0.15 + Math.sin(o.t * 7) * 0.04], [-1.1, 0.15 - Math.sin(o.t * 7) * 0.04], [-0.1, 0.6]], '#256b3c', '#123c20')
+    poly(g, [[-0.1, -0.6], [-1.1, -0.15 + Math.sin(o.t * W0 * 3) * 0.04], [-1.1, 0.15 - Math.sin(o.t * W0 * 3) * 0.04], [-0.1, 0.6]], '#256b3c', '#123c20')
     ell(g, 0, 0, 0.5, 0.78, '#34a85e', '#14502c', 0.07)
     ell(g, 0.1, 0, 0.28, 0.46, '#5fd185')
     // 화살통 (등 뒤)
@@ -122,7 +125,7 @@ const ART = {
     line(g, 0.1, -0.7, bx - 0.2, -0.12, '#34a85e', 0.2); circ(g, bx - 0.15, -0.1, 0.12, '#f3d2b0')
     line(g, 0.1, 0.7, tipX + pull, 0.05, '#34a85e', 0.18)
     // 후드 + 머리카락
-    ell(g, -0.78 + Math.sin(o.t * 6) * 0.05, 0.1, 0.5, 0.12, '#d9a24a', '#8a5a1a', 0.03)
+    ell(g, -0.78 + Math.sin(o.t * W0 * 2) * 0.05, 0.1, 0.5, 0.12, '#d9a24a', '#8a5a1a', 0.03)
     circ(g, 0.08, 0, 0.45, '#1f6a3a', '#0f3820', 0.07)
     ell(g, 0.25, 0, 0.26, 0.3, '#f3d2b0') // 얼굴
     poly(g, [[-0.1, -0.15], [-0.55, 0.0], [-0.1, 0.15]], '#38b866', '#0f3820', 0.04) // 후드 끝
@@ -165,6 +168,32 @@ const ART = {
   },
 }
 
+// ---- 미리 그려 둔 그림 (프레임 캐시) ----
+// 같은 챔피언/동작이면 한 번만 그려서 저장하고 이후엔 한 장짜리 이미지를 돌려서 찍는다 → 화면에 유닛이 많아도 가볍다
+const REF = 28, SC = 1.0, EXT = 2.45 // 기준 반지름, 해상도 배율, 그림이 차지하는 범위(반지름 단위)
+const SZ = Math.ceil(EXT * 2 * REF * SC)
+const cache = new Map()
+function frameOf(t) { return Math.floor((((t % PERIOD) + PERIOD) % PERIOD) / PERIOD * FRAMES) % FRAMES }
+function getSprite(key, draw, frame, extra) {
+  const k = key + '|' + frame + '|' + extra
+  let cv = cache.get(k)
+  if (!cv) {
+    cv = document.createElement('canvas'); cv.width = cv.height = SZ
+    const g = cv.getContext('2d')
+    g.translate(SZ / 2, SZ / 2); g.scale(REF * SC, REF * SC)
+    draw(g, (frame / FRAMES) * PERIOD)
+    cache.set(k, cv)
+  }
+  return cv
+}
+function blit(g, cv, o) {
+  g.save(); g.translate(o.x, o.y); g.rotate(o.face || 0)
+  const k = (o.r / REF) / SC
+  g.scale(k, k)
+  g.drawImage(cv, -SZ / 2, -SZ / 2)
+  g.restore()
+}
+
 export function paintChamp(g, id, o) {
   const fn = ART[id]
   g.save()
@@ -178,29 +207,44 @@ export function paintChamp(g, id, o) {
   g.lineWidth = 0.05; g.strokeStyle = 'rgba(255,255,255,0.55)'
   g.beginPath(); g.arc(0, 0, 1.17, 0, TAU); g.stroke()
   g.fillStyle = tc + '0.14)'; g.beginPath(); g.arc(0, 0, 1.2, 0, TAU); g.fill()
-  if (fn) fn(g, { t: o.t || 0, speed: o.speed || 0, atk: o.atk === undefined ? 9 : o.atk, team: o.team })
   g.restore()
+  if (!fn) return
+  const moving = (o.speed || 0) > 40 ? 1 : 0
+  const atk = o.atk === undefined ? 9 : o.atk
+  const st = atk < 0.2 ? 1 : 0
+  const cv = getSprite('c' + id, (gg, t) => fn(gg, { t, speed: moving ? 220 : 0, atk: st ? 0 : 9 }), frameOf(o.t || 0), moving + ':' + st)
+  blit(g, cv, o)
 }
 
-// 메뉴·HUD 용 초상화: 앞을 오른쪽으로 보게 그린 확대 그림
-export function paintPortrait(g, id, size, team = 0, t = 0) {
-  g.clearRect(0, 0, size, size)
-  paintChamp(g, id, { x: size * 0.38, y: size * 0.5, r: size * 0.27, face: 0, team, t, speed: 0, atk: 9 })
+// HUD 용 둥근 초상화 (한 번만 만들어 두고 재사용): 앞을 오른쪽으로 보게 그린 그림
+const portraits = new Map()
+export function getPortrait(id, team, size, scale = 1.5) {
+  const k = id + team + ':' + size
+  let cv = portraits.get(k)
+  if (!cv) {
+    const px = Math.round(size * scale)
+    cv = document.createElement('canvas'); cv.width = cv.height = px
+    const g = cv.getContext('2d')
+    g.fillStyle = '#16213a'; g.beginPath(); g.arc(px / 2, px / 2, px / 2, 0, TAU); g.fill()
+    g.save(); g.beginPath(); g.arc(px / 2, px / 2, px / 2, 0, TAU); g.clip()
+    const fn = ART[id]
+    g.translate(px * 0.42, px / 2); g.scale(px * 0.2, px * 0.2)
+    if (fn) fn(g, { t: 0, speed: 0, atk: 9, team })
+    g.restore()
+    portraits.set(k, cv)
+  }
+  return cv
 }
 
 // ---------- 미니언 ----------
-export function paintMinion(g, kind, o) {
-  g.save()
-  g.translate(o.x, o.y)
-  g.rotate(o.face || 0)
-  g.scale(o.r, o.r)
+function drawMinionArt(g, kind, o) {
   const blue = o.team === 0
   const body = blue ? '#5aa8ff' : '#ff6a6a'
   const light = blue ? '#a8d4ff' : '#ffb0b0'
   const dark = blue ? '#1f4a8a' : '#8a1f1f'
   const sw = o.atk < 0.2
   if (kind === 'melee') {
-    const s = Math.sin(o.t * 12) * 0.25 * Math.min(1, o.speed / 200)
+    const s = Math.sin(o.t * W0 * 4) * 0.25 * Math.min(1, o.speed / 200)
     ell(g, s, -0.5, 0.25, 0.15, '#2a2a2a'); ell(g, -s, 0.5, 0.25, 0.15, '#2a2a2a')
     ell(g, 0, 0, 0.62, 0.95, body, dark, 0.09)
     circ(g, 0.05, 0, 0.5, light, dark, 0.08) // 투구
@@ -208,24 +252,30 @@ export function paintMinion(g, kind, o) {
     if (!sw) { line(g, 0.5, 0.75, 1.9, 0.75, '#e6ebf2', 0.2, 'butt'); line(g, 0.55, 0.52, 0.55, 1.0, '#c9a24a', 0.13) }
     circ(g, 0.5, -0.85, 0.42, dark, '#e6ebf2', 0.08); circ(g, 0.5, -0.85, 0.14, light) // 방패
   } else if (kind === 'ranged') {
-    const s = Math.sin(o.t * 12) * 0.22 * Math.min(1, o.speed / 200)
+    const s = Math.sin(o.t * W0 * 4) * 0.22 * Math.min(1, o.speed / 200)
     ell(g, s, -0.4, 0.24, 0.14, '#2a2a2a'); ell(g, -s, 0.4, 0.24, 0.14, '#2a2a2a')
     ell(g, 0, 0, 0.55, 0.85, body, dark, 0.09)
     circ(g, 0.05, 0, 0.45, light, dark, 0.08)
     poly(g, [[0.3, -0.34], [-0.85, 0], [0.3, 0.34]], body, dark, 0.07) // 뾰족 두건
     line(g, -0.3, 0.85, 1.5, 0.85, '#7a4a22', 0.1)
-    const pu = 1 + Math.sin(o.t * 6) * 0.15
+    const pu = 1 + Math.sin(o.t * W0 * 2) * 0.15
     circ(g, 1.6, 0.85, 0.3 * pu, 'rgba(255,230,120,0.4)'); circ(g, 1.6, 0.85, 0.17, '#ffe36a', '#b8860b', 0.05)
   } else {
     // 대포 미니언: 바퀴 달린 포대
     rrect(g, -0.95, -0.95, 1.9, 1.9, 0.35, '#6a4a2a', dark, 0.1)
     rrect(g, -0.7, -0.7, 1.4, 1.4, 0.25, body)
     for (const sy of [-1.05, 1.05]) { ell(g, -0.4, sy, 0.4, 0.2, '#2a2a2a'); ell(g, 0.45, sy, 0.4, 0.2, '#2a2a2a') }
-    const rec = o.atk < 0.25 ? -0.25 * (1 - o.atk / 0.25) : 0
+    const rec = o.atk < 0.2 ? -0.16 : 0
     rrect(g, 0.1 + rec, -0.3, 1.5, 0.6, 0.2, '#4a4f5c', '#1c1f28', 0.07)
     rrect(g, 1.35 + rec, -0.38, 0.25, 0.76, 0.1, '#8a93a6')
     circ(g, -0.1, 0, 0.36, light, dark, 0.07)
     line(g, -0.1, 0, -0.1, 0, dark, 0.2)
   }
-  g.restore()
+}
+
+export function paintMinion(g, kind, o) {
+  const moving = (o.speed || 0) > 40 ? 1 : 0
+  const st = (o.atk === undefined ? 9 : o.atk) < 0.2 ? 1 : 0
+  const cv = getSprite('m' + kind + o.team, (gg, t) => drawMinionArt(gg, kind, { t, speed: moving ? 220 : 0, atk: st ? 0 : 9, team: o.team }), frameOf(o.t || 0), moving + ':' + st)
+  blit(g, cv, o)
 }
