@@ -19,8 +19,8 @@ window.addEventListener('resize', resize)
 resize()
 
 // ---------- 메뉴 ----------
-const SAVE_KEY = 'moba-arena-v1'
-let sel = { champ: 'blade', lane: 'mid', diff: 1 }
+const SAVE_KEY = 'moba-arena-v2'
+let sel = { champ: 'blade', lane: 'mid', diff: 0 }
 try { Object.assign(sel, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}) } catch { /* noop */ }
 function buildMenu() {
   $('cards').innerHTML = CHAMP_IDS.map((id) => {
@@ -33,9 +33,12 @@ function buildMenu() {
     for (const b of $(id).children) b.onclick = () => { sel[key] = key === 'diff' ? Number(b.dataset.v) : b.dataset.v; sfx.click(); buildMenu() }
   }
   seg('segLane', [['top', '탑'], ['mid', '미드'], ['bot', '바텀']], 'lane')
-  seg('segDiff', [[0, '쉬움'], [1, '보통'], [2, '어려움']], 'diff')
+  const HINTS = ['초보자용: 적이 약하고 먼저 싸움을 걸지 않아요. 내가 받는 피해는 줄고, 부활도 빨라요. 마음 편히 연습하세요!', '적이 조금 약해요. 기본 조작에 익숙해진 뒤 추천해요.', '보통 세기의 적이에요.', '적이 정확하고 공격적이에요. 숙련자용!']
+  $('diffHint').textContent = HINTS[sel.diff] || ''
+  seg('segDiff', [[0, '입문 🌱'], [1, '쉬움'], [2, '보통'], [3, '어려움']], 'diff')
 }
 buildMenu()
+try { $('buildStamp').textContent = __BUILD__ } catch { /* noop */ }
 
 // ---------- 게임 ----------
 let G = null

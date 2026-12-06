@@ -5,15 +5,19 @@ const rnd = (a, b) => a + Math.random() * (b - a)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const DEG = Math.PI / 180
+// 난이도: 0 입문(초보자용) · 1 쉬움 · 2 보통 · 3 어려움
+// foeDmg = 적이 우리 팀에게 주는 피해 배율, allyDmg = 우리 팀이 적에게 주는 피해 배율, humanTaken = 내가 받는 피해 추가 배율
+// passive = 이 시간(초) 전에는 적 챔피언이 먼저 싸움을 걸지 않는다, humanRegen = 내 체력 재생 배율, humanRespawn = 내 부활 대기 배율
 const DIFF = [
-  { aim: 10 * DEG, think: 0.34, skillP: 0.5, retreat: 0.36, gold: 0.9 },
-  { aim: 5 * DEG, think: 0.2, skillP: 0.8, retreat: 0.3, gold: 1.0 },
-  { aim: 1.5 * DEG, think: 0.12, skillP: 1.0, retreat: 0.26, gold: 1.1 },
+  { aim: 24 * DEG, think: 0.55, skillP: 0.18, retreat: 0.6, gold: 0.55, foeDmg: 0.45, allyDmg: 1.35, humanTaken: 0.65, passive: 240, humanRegen: 2.5, humanRespawn: 0.4, startGold: 900 },
+  { aim: 14 * DEG, think: 0.34, skillP: 0.45, retreat: 0.42, gold: 0.8, foeDmg: 0.7, allyDmg: 1.15, humanTaken: 0.85, passive: 120, humanRegen: 1.6, humanRespawn: 0.7, startGold: 700 },
+  { aim: 5 * DEG, think: 0.2, skillP: 0.8, retreat: 0.3, gold: 1.0, foeDmg: 1, allyDmg: 1, humanTaken: 1, passive: 0, humanRegen: 1, humanRespawn: 1, startGold: 500 },
+  { aim: 1.5 * DEG, think: 0.12, skillP: 1.0, retreat: 0.26, gold: 1.1, foeDmg: 1, allyDmg: 1, humanTaken: 1, passive: 0, humanRegen: 1, humanRespawn: 1, startGold: 500 },
 ]
 export const SKILL_KEYS = ['Q', 'W', 'E', 'R']
 
 export class Game {
-  constructor({ player = 'blade', difficulty = 1, lane = 'mid', botPlayer = false } = {}) {
+  constructor({ player = 'blade', difficulty = 0, lane = 'mid', botPlayer = false } = {}) {
     this.time = 0
     this.units = []
     this.projs = []
@@ -26,7 +30,7 @@ export class Game {
     this.waveN = 0
     this.nextWave = 12
     this.winner = null
-    this.diff = DIFF[difficulty] || DIFF[1]
+    this.diff = DIFF[difficulty] || DIFF[2]
     this.teamKills = [0, 0]
     this.firstBlood = false
     this.botPlayer = botPlayer
@@ -77,7 +81,7 @@ export class Game {
       id: this.nextId++, kind: 'champ', team, champ: d, champId, name, human, lane,
       x: b.x + (team === 0 ? 120 : -120) + rnd(-40, 40), y: b.y + (team === 0 ? -120 : 120) + rnd(-40, 40), px: 0, py: 0, vx: 0, vy: 0,
       r: d.radius, dead: false, lvl: 1, xp: 0, sp: 1, skills: { Q: 0, W: 0, E: 0, R: 0 }, cd: { Q: 0, W: 0, E: 0, R: 0, D: 0, F: 0 },
-      items: [], gold: 500, k: 0, d: 0, a: 0, cs: 0, respawn: 0, recall: 0, st: [], order: null, atkCd: 0, face: team === 0 ? -Math.PI / 4 : (3 * Math.PI) / 4,
+      items: [], gold: team === 0 && human ? this.diff.startGold : 500, k: 0, d: 0, a: 0, cs: 0, respawn: 0, recall: 0, st: [], order: null, atkCd: 0, face: team === 0 ? -Math.PI / 4 : (3 * Math.PI) / 4,
       dmgBy: new Map(), streak: { t: -99, n: 0 }, dealt: 0, forced: null, hp: 1, maxHp: 1, mp: 1, maxMp: 1, ai: { t: rnd(0, 0.3), mode: 'lane', buyIdx: 0, lastRecall: -99, kiteUntil: 0 }, tookDamageAt: -99,
     }
     u.px = u.x
@@ -183,6 +187,10 @@ export class Game {
   dealDamage(src, dst, raw, type = 'phys', opts = {}) {
     if (!dst || dst.dead || !this.targetable(dst)) return 0
     let dmg = this.mitigate(dst, raw, type)
+    if (src) {
+      if (src.team === 1 && dst.team === 0) dmg *= this.diff.foeDmg * (dst.human ? this.diff.humanTaken : 1)
+      else if (src.team === 0 && dst.team === 1) dmg *= this.diff.allyDmg
+    }
     // 방패
     for (const e of dst.st) {
       if (e.t === 'shield' && e.until > this.time && e.v > 0 && dmg > 0) {
@@ -235,7 +243,7 @@ export class Game {
     if (dst.kind === 'champ') {
       this.emit(dst.human ? 'death' : killer && killer.human ? 'kill' : 'champdie', dst)
       dst.d++
-      dst.respawn = 5 + dst.lvl * 2.6 + this.time / 60 * 0.6
+      dst.respawn = (5 + dst.lvl * 2.6 + this.time / 60 * 0.6) * (dst.human ? this.diff.humanRespawn : 1)
       dst.order = null
       dst.recall = 0
       dst.forced = null
@@ -639,7 +647,7 @@ export class Game {
     }
     this.recalc(u)
     // 재생
-    u.hp = Math.min(u.maxHp, u.hp + u.champ.hpRegen * dt * (this.time < 2 ? 1 : 1) / 5 * 1.0)
+    u.hp = Math.min(u.maxHp, u.hp + u.champ.hpRegen * dt / 5 * (u.human ? this.diff.humanRegen : 1))
     u.mp = Math.min(u.maxMp, u.mp + u.champ.mpRegen * dt / 5 * (1 + u.lvl * 0.05))
     u.gold += 1.9 * dt * (u.team === 1 ? this.diff.gold : 1)
     for (const k in u.cd) u.cd[k] = Math.max(0, u.cd[k] - dt)
@@ -911,7 +919,9 @@ export class Game {
       return
     }
     // 교전
-    const foe = this.nearestEnemyChamp(u, 760)
+    let foe = this.nearestEnemyChamp(u, 760)
+    // 쉬운 난이도: 초반에는 적 챔피언이 먼저 싸움을 걸지 않는다 (맞으면 반격)
+    if (foe && tm === 1 && this.time < this.diff.passive && this.time - u.tookDamageAt > 3) foe = null
     if (foe) {
       const underTurret = this.inEnemyTurretRange(foe)
       const myTurret = this.inEnemyTurretRange(u)
