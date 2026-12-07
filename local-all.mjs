@@ -40,6 +40,7 @@ const TARGETS = [
   ['moba', 'moba-arena', 'vite'],
   ['starshard', 'starshard', 'vite'],
   ['track', 'track-field', 'vite'],
+  ['career', 'racing-career', 'vite'],
   ['engine', 'engine2d', 'vite'],
   ['loan', 'loan-office', 'vite'],
   ['todo', 'app-todo', 'html'],
