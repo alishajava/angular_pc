@@ -138,6 +138,13 @@ jobs:
         working-directory: starshard
       - run: mkdir -p dist/starshard && cp -r starshard/dist/. dist/starshard/
       - run: npm ci
+        working-directory: track-field
+      - run: npm test
+        working-directory: track-field
+      - run: npm run build -- --base=/angular_pc/track/
+        working-directory: track-field
+      - run: mkdir -p dist/track && cp -r track-field/dist/. dist/track/
+      - run: npm ci
         working-directory: engine2d
       - run: npm test
         working-directory: engine2d
