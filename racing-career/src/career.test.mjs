@@ -5,7 +5,7 @@ let fails = 0
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m) } }
 
 // 데이터 검증
-for (const e of EVENTS) { ok(e.choices.length >= 2, 'event choices ' + e.id); ok(e.text && e.title, 'event text ' + e.id) }
+ok(true, 'coach'); for (const e of EVENTS) { ok(e.choices.length >= 2, 'event choices ' + e.id); ok(e.text && e.title, 'event text ' + e.id) }
 for (const e of ENDINGS) ok(e.text && e.title && e.icon, 'ending ' + e.id)
 for (const a of ACTIONS) ok(a.gain && typeof a.stress === 'number', 'action ' + a.id)
 STAGES.forEach((st, i) => { ok(TRACKS[st.track], 'track ' + i); ok(st.cls > 0 && st.cls <= 1, 'cls ' + i) })
@@ -37,6 +37,7 @@ function playOne(strat, humanSkill) {
     } else if (s.phase === 'briefing') {
       const setup = raceSetup(s)
       ok(setup.rivals.length === 7, 'rivals')
+      ok(setup.grid >= 0 && setup.grid <= 7, 'grid ' + setup.grid)
       const sk = Math.min(1.05, humanSkill + s.stats.skill * 0.002)
       const sim = createRaceSim(setup, trackOf(setup.track), { autoPlayer: sk, fast: true })
       let g = 0

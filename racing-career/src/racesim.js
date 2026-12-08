@@ -16,13 +16,14 @@ export function teamFor(i, playerTeam) {
   return rest[i % rest.length]
 }
 
+export const slotToRival = (k, playerSlot) => (k < playerSlot ? k : k - 1)
 // setup = career.raceSetup() 결과. tr = buildTrack() 결과. opts.autoPlayer = 숫자면 내 차도 AI 가 운전(테스트용, 그 숫자가 실력)
 export function createRaceSim(setup, tr, opts = {}) {
   const cars = []
-  const playerSlot = 4
+  const playerSlot = typeof setup.grid === 'number' ? setup.grid : 4
   for (let k = 0; k < 8; k++) {
     const isPlayer = k === playerSlot
-    const rv = isPlayer ? null : setup.rivals[k < playerSlot ? k : k - 1]
+    const rv = isPlayer ? null : setup.rivals[slotToRival(k, playerSlot)]
     const team = isPlayer ? TEAMS[setup.team] : TEAMS[teamFor(k, setup.team)]
     const c = makeCar(k, team, isPlayer ? 'YOU' : rv.name, isPlayer ? 7 : 3 + k * 11, isPlayer)
     const g = gridSlot(k)

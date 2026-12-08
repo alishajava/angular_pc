@@ -173,7 +173,8 @@ function renderHub() {
   $('monthSub').textContent = `— 시즌 최종전까지 ${left}개월`
   renderSlots()
   renderActs()
-  $('tip').innerHTML = G.turns === 0 ? '💡 아래에서 활동 <b>2개</b>를 고른 뒤 「한 달 보내기」를 눌러요. 처음엔 <b>실전 주행 연습</b>과 <b>시뮬레이터</b>가 좋아요.' : G.stress >= 70 ? '😣 스트레스가 높아요! <b>푹 쉬기</b>를 넣어 주세요. 번아웃이면 훈련 효과가 반으로 줄어요.' : `💡 레이스 전에 부품을 사 두세요. 승급하면 새 머신에 적응하느라 부품이 2단계 줄어요.`
+  const ct = C.coachTip(G)
+  $('tip').innerHTML = G.turns === 0 ? '💡 아래에서 활동 <b>2개</b>를 고른 뒤 「한 달 보내기」를 눌러요. 처음엔 <b>실전 주행 연습</b>과 <b>시뮬레이터</b>가 좋아요.' : G.stress >= 70 ? '😣 스트레스가 높아요! <b>푹 쉬기</b>를 넣어 주세요. 번아웃이면 훈련 효과가 반으로 줄어요.' : `${ct.icon} <b>코치</b>: ${ct.text}`
   $('logBox').innerHTML = G.monthLog && G.monthLog.length ? `<b>지난 달</b><br>` + G.monthLog.map((l) => `<div ${l.bad ? 'style="color:#ff9a8a"' : ''}>${l.t}</div>`).join('') : '<span class="sub">아직 기록이 없어요. 첫 달을 시작해 보세요!</span>'
   show('hub')
 }
@@ -265,10 +266,11 @@ function renderBrief() {
   renderParts('partsB')
   const ref = st.base * C.DIFFS[G.diff].ai
   const rating = (s) => Math.max(1, Math.min(5, Math.round(3 + (s - ref) / 0.02)))
-  $('rivals').innerHTML = `<tr><th>#</th><th>선수</th><th>팀</th><th>실력</th></tr>` + setup.rivals.map((r, i) => `<tr class="${r.main ? 'rival' : ''}"><td>${i + 1}</td><td>${r.name}${r.main ? ' 🔥라이벌' : ''}</td><td>${TEAMS[teamFor(i < 4 ? i : i + 1, setup.team)].name}</td><td>${'★'.repeat(rating(r.skill))}${'☆'.repeat(5 - rating(r.skill))}</td></tr>`).join('') + `<tr class="me"><td>★</td><td>${G.name} (나)</td><td>${TEAMS[st.team].name}</td><td>?</td></tr>`
+  $('rivals').innerHTML = `<tr><th>#</th><th>선수</th><th>팀</th><th>실력</th></tr>` + setup.rivals.map((r, i) => `<tr class="${r.main ? 'rival' : ''}"><td>${i + 1}</td><td>${r.name}${r.main ? ' 🔥라이벌' : ''}</td><td>${TEAMS[teamFor(i < setup.grid ? i : i + 1, setup.team)].name}</td><td>${'★'.repeat(rating(r.skill))}${'☆'.repeat(5 - rating(r.skill))}</td></tr>`).join('') + `<tr class="me"><td>★</td><td>${G.name} (나)</td><td>${TEAMS[st.team].name}</td><td>?</td></tr>`
   const need = C.needRank(G)
   const sp = G.stage !== C.FINAL_STAGE ? `<br><span class="sub">🌟 인지도 ${G.stats.fame}/${C.sponsorFame(G)} — ${G.stats.fame >= C.sponsorFame(G) ? `${need + 1}위여도 후원사 추천으로 진급!` : `${need + 1}위일 때 후원사 추천을 받으려면 인지도가 더 필요해요`}</span>` : ''
-  $('needBox').innerHTML = `🎯 <b>${need}위 이내</b>면 ${G.stage === C.FINAL_STAGE ? '월드 챔피언!' : '진급'}<br><span class="sub">못 넘으면 이 길은 끝… 다른 인생이 기다려요. 부품을 점검하세요!</span>${sp}`
+  const gridTxt = `🏁 예선 결과: <b>${setup.grid + 1}번째</b> 출발 (능력치와 머신 성능이 반영돼요)`
+  $('needBox').innerHTML = `${gridTxt}<br>🎯 <b>${need}위 이내</b>면 ${G.stage === C.FINAL_STAGE ? '월드 챔피언!' : '진급'}<br><span class="sub">못 넘으면 이 길은 끝… 다른 인생이 기다려요. 부품을 점검하세요!</span>${sp}`
   show('brief')
 }
 $('bRace').onclick = () => startRace()
@@ -296,7 +298,9 @@ function onRaceDone(r) {
   const rows = r.order.map((o) => `<tr class="${o.you ? 'me' : o.main ? 'rival' : ''}"><td>${o.rank}</td><td>${o.you ? G.name + ' (나)' : o.name}${o.main ? ' 🔥' : ''}</td><td>${o.t ? fmtT(o.t) : '미완주'}</td></tr>`).join('')
   const head = r.forfeit ? '기권…' : r.rank === 1 ? '🏆 우승!' : `${r.rank}위`
   const table = `<table><tr><th>순위</th><th>선수</th><th>기록</th></tr>${rows}</table>`
-  const prize = `<div class="fx"><span>상금 💰+${res.prize}</span>${res.fameGain ? `<span>인지도 +${res.fameGain}</span>` : ''}</div>`
+  const rv = r.order.find((o) => o.main)
+  const rivalTxt = rv ? `<span>🔥 라이벌 ${rv.name}: ${rv.rank}위${rv.rank > r.rank ? ' — 내가 앞섰다!' : rv.rank < r.rank ? ' — 졌다…' : ''}</span>` : ''
+  const prize = `<div class="fx"><span>상금 💰+${res.prize}</span>${rivalTxt}${res.fameGain ? `<span>인지도 +${res.fameGain}</span>` : ''}</div>`
   if (res.kind === 'promote' || res.kind === 'sponsor') {
     const nx = C.STAGES[G.stage]
     modal(`<div class="center"><div class="big">${head}</div><div class="sub">${st.name} 시즌 최종전 (목표 ${res.need}위 이내)</div></div>${table}${prize}<div class="center" style="margin:12px 0"><div class="big gold">🎉 진급!</div><p>${res.kind === 'sponsor' ? `아깝게 ${r.rank}위였지만, 인지도 덕분에 <b>후원사의 추천</b>을 받아 ` : ''}<b>${nx.name}</b>에 진출해요! 새 후원금 💰+${res.bonus}</p><p class="sub">새 머신에 적응하느라 부품이 2단계 줄었어요.</p></div><div class="row" style="justify-content:center"><button class="pri" id="mOk">다음 무대로 ▶</button></div>`)

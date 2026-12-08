@@ -115,6 +115,18 @@ export const EVENTS = [
   { id: 'model_watch', title: '롤모델의 레이스 영상', min: 0, text: '{model} 의 명장면 모음을 밤새 돌려 봤다. 저 코너링, 저 판단… 나도 저렇게 달리고 싶다!', choices: [
     { label: '주행 라인을 따라 해 본다', fx: { skill: 4, courage: 2, stress: 6 }, res: '눈으로 본 라인을 몸으로 옮겨 봤다. 감이 잡힌다!' },
     { label: '레이스 운영과 인터뷰를 눈여겨본다', fx: { focus: 4, fame: 3, stress: -4 }, res: '달리기 밖의 자세도 배웠다. 마음이 단단해졌다.' } ] },
+  { id: 'rival_help', title: '라이벌의 뜻밖의 친절', min: 1, text: '{rival} 가 내 차의 타이어 압력이 이상하다며 먼저 알려줬다. "공정하게 붙고 싶어서 말이야."', choices: [
+    { label: '고맙다고 하고 같이 점검한다', fx: { tech: 4, fame: 3, stress: -6 }, res: '라이벌이지만 서로를 인정하게 됐다. 훈훈한 소문이 났다.' },
+    { label: '속마음을 의심하며 직접 점검한다', fx: { tech: 2, focus: 3 }, res: '확인해 보니 정말 이상이 있었다. 괜히 의심했나 싶다.' } ] },
+  { id: 'invite_cup', title: '초청 레이스', min: 1, text: '지역 레이싱 클럽이 친선 레이스에 초대했다. 상금은 적지만 팬을 만날 기회다.', choices: [
+    { label: '출전한다', fx: { skill: 3, fame: 4, money: 50, stress: 9 }, res: '친선전이라 마음 편히 달렸다. 팬도 늘었다!', scale: true },
+    { label: '정중히 사양하고 쉰다', fx: { stamina: 2, stress: -12 }, res: '몸을 아끼기로 했다.' } ] },
+  { id: 'team_meeting', title: '팀 미팅', min: 2, text: '엔지니어가 세팅 방향을 묻는다. "직선 속도 중심으로 갈까요, 코너 그립 중심으로 갈까요?"', choices: [
+    { label: '직선 속도 중심', fx: { part: 'engine', stress: 4 }, res: '엔진 쪽에 투자한 세팅으로 바뀌었다.' },
+    { label: '코너 그립 중심', fx: { part: 'aero', stress: 4 }, res: '에어로 쪽에 투자한 세팅으로 바뀌었다.' } ] },
+  { id: 'night_sim', title: '새벽의 시뮬레이터', min: 0, text: '잠이 안 와서 새벽까지 시뮬레이터를 돌렸다. 기록이 점점 줄어드는 게 재밌다.', choices: [
+    { label: '조금만 더…', fx: { reflex: 3, focus: 3, stamina: -2, stress: 8 }, res: '기록은 좋아졌지만 눈이 뻑뻑하다.' },
+    { label: '적당히 하고 잔다', fx: { focus: 1, stress: -6 }, res: '푹 자고 개운하게 일어났다.' } ] },
   { id: 'pro_advice', title: '현역 선수의 조언', min: 2, text: '유명 드라이버가 패독에서 지나가다 네 주행을 지켜봤다. "브레이킹 포인트가 너무 이르군."', choices: [
     { label: '조언을 받아 적는다', fx: { skill: 5, fame: 2 }, res: '프로의 시선은 날카로웠다. 코너링이 달라졌다.' },
     { label: '"저만의 방식이 있어요"', fx: { courage: 4, focus: 2 }, res: '자신감이 붙었다.' } ] },
@@ -295,8 +307,16 @@ export function raceSetup(s) {
     const skill = clamp(aiBase + (6 - i) * 0.0085 + (isMain ? 0.035 : 0) + (Math.random() - 0.5) * 0.03, 0.35, 1.05)
     rivals.push({ name: isMain ? s.rivalName : names[(i + s.stage * 2) % names.length], skill, main: isMain })
   }
+  // 예선: 내 머신·능력치로 낸 기록으로 출발 순서가 정해진다 (좋을수록 앞)
+  const playerPw = clamp(pw, 0.9, 1.2), playerGr = clamp(gr + (perk.gr || 0), 0.9, 1.25)
+  const q = st.base * diffAi * 0.9 + (playerPw - 1) * 1.1 + (playerGr - 1) * 1.1 + (sx.skill / 100) * 0.12 + (sx.focus / 100) * 0.05 - stressPenalty * 0.04 + (Math.random() - 0.5) * 0.03
+  const sorted = [...rivals].sort((a, b) => b.skill + (Math.random() - 0.5) * 0.03 - (a.skill + (Math.random() - 0.5) * 0.03))
+  let grid = 0
+  for (const r of sorted) if (r.skill > q) grid++
+  rivals.length = 0
+  rivals.push(...sorted)
   return {
-    stage: s.stage, track: st.track, laps: st.laps, cls: st.cls, disp: st.disp, car: st.car, diff: s.diff,
+    grid, stage: s.stage, track: st.track, laps: st.laps, cls: st.cls, disp: st.disp, car: st.car, diff: s.diff,
     player: {
       pw: clamp(pw, 0.9, 1.2), gr: clamp(gr + (perk.gr || 0), 0.9, 1.25),
       damageScale: [0.55, 0.85, 1.15][s.diff] * (1 - 0.45 * (sx.focus / 100)) * (perk.damage || 1),
@@ -312,6 +332,19 @@ export function raceSetup(s) {
 export function powerRating(s) {
   const r = raceSetup(s)
   return Math.round(((r.player.pw - 1) * 400 + (r.player.gr - 1) * 300 + 50) * 10) / 10
+}
+
+// ---------- 코치의 조언 ----------
+export function coachTip(s) {
+  const sx = s.stats
+  const st = STAGES[s.stage]
+  if (s.stress >= 70) return { icon: '😣', text: '스트레스가 너무 높아요. 이번 달엔 "푹 쉬기"를 꼭 넣으세요. 번아웃이면 훈련 효과가 반으로 줄어요.' }
+  const left = st.prep - s.month
+  if (left <= 1 && PARTS.some((p) => s.car[p.id] < 2 && partCost(p, s.car[p.id], s.stage) <= s.money)) return { icon: '🔧', text: '최종전이 코앞이에요! 부품 업그레이드로 머신부터 점검하세요.' }
+  if (s.money < 60 && s.turns > 1) return { icon: '💰', text: '자금이 부족해요. 아르바이트나 정비소 견습으로 보충하세요.' }
+  const key = ['skill', 'reflex', 'focus', 'stamina'].sort((a, b) => sx[a] - sx[b])[0]
+  const act = { skill: '실전 주행 연습', reflex: '시뮬레이터', focus: '시뮬레이터나 레이스 분석', stamina: '체력 단련' }[key]
+  return { icon: '🧑‍🏫', text: `${STAT_NAME[key]}(${Math.round(sx[key])})이 가장 낮아요. "${act}"을 추천해요.` }
 }
 
 // ---------- 레이스 결과 → 진급/실패 ----------

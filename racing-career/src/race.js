@@ -552,8 +552,9 @@ export function createRaceView(canvas) {
   }
   function stop() { running = false; paused = false; updateEngine(0.2, 0, 0, false) }
   function finish(forfeit) {
-    const order = finalOrder(race)
+    let order = finalOrder(race)
     const p = race.player
+    if (forfeit) order = [...order.filter((c) => c !== p), p] // 기권하면 맨 뒤
     const rank = forfeit ? 8 : order.indexOf(p) + 1
     running = false
     updateEngine(0.2, 0, 0, false)
