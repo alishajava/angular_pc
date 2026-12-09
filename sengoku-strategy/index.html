@@ -34,6 +34,7 @@
         line-height: 1.4;
       }
     </style>
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🏯&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="영토를 넓혀 천하를 통일하는 전략 게임." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
   </head>
   <body>
     <canvas id="game"></canvas>
@@ -349,5 +350,52 @@ function createSync(cfg) {
 })()
 SaveBackup.start()
 </script><!--SAVEBK:END-->
+<!--SITENAV:BEGIN--><script>window.SITENAV_CFG = {"landscape": true, "name": "천하제패"};
+/* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
+ * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
+(function () {
+  if (window.__sitenav) return
+  window.__sitenav = true
+  var cfg = window.SITENAV_CFG || {}
+  var home = /github\.io$/.test(location.hostname) ? 'https://alishajava.github.io/TestGitHub/' : '/'
+  var css = '#sn-home{position:fixed;left:50%;top:6px;transform:translate(-50%,-140%);z-index:2147483000;background:rgba(12,18,32,.88);color:#eef3ff;border:1px solid rgba(140,170,230,.5);border-radius:999px;padding:6px 14px;font:600 13px/1.2 system-ui,"Malgun Gothic",sans-serif;text-decoration:none;transition:transform .25s ease,opacity .25s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.35)}' +
+    '#sn-home.on{transform:translate(-50%,0);opacity:1}#sn-home:hover{background:rgba(30,50,90,.95)}' +
+    '#sn-rot{position:fixed;inset:0;z-index:2147483001;background:rgba(6,10,20,.92);color:#fff;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;font:600 16px/1.5 system-ui,"Malgun Gothic",sans-serif;padding:24px}' +
+    '#sn-rot.on{display:flex}#sn-rot .ic{font-size:56px;animation:snr 1.6s ease-in-out infinite}#sn-rot small{opacity:.7;font-weight:400}' +
+    '#sn-rot button{margin-top:8px;font:inherit;background:#2f6fff;color:#fff;border:0;border-radius:10px;padding:8px 18px}' +
+    '@keyframes snr{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}'
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+  function ready(fn) { if (document.body) fn(); else document.addEventListener('DOMContentLoaded', fn) }
+  ready(function () {
+    var a = document.createElement('a')
+    a.id = 'sn-home'; a.href = home; a.textContent = '← 게임 목록'; a.title = '모든 게임·앱 목록으로'
+    document.body.appendChild(a)
+    var hideT = null
+    function show(ms) { a.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(function () { if (!a.matches(':hover')) a.classList.remove('on') }, ms || 2500) }
+    show(3500)
+    document.addEventListener('mousemove', function (e) { if (e.clientY < 14) show(2500) }, { passive: true })
+    a.addEventListener('mouseleave', function () { show(1200) })
+    // 가로 화면 게임: 휴대폰 세로일 때 안내 (한 번 닫으면 이번 접속 동안은 다시 안 나온다)
+    if (cfg.landscape) {
+      var r = document.createElement('div')
+      r.id = 'sn-rot'
+      r.innerHTML = '<div class="ic">📱</div><div>휴대폰을 <b>가로로 돌리면</b> 화면이 훨씬 크게 보여요</div><small>세로로 계속하려면 아래 버튼을 누르세요</small><button type="button">세로로 계속하기</button>'
+      document.body.appendChild(r)
+      var closed = false
+      try { closed = sessionStorage.getItem('sn-rot-' + location.pathname) === '1' } catch (e) { /* noop */ }
+      r.querySelector('button').onclick = function (e) { e.stopPropagation(); closed = true; try { sessionStorage.setItem('sn-rot-' + location.pathname, '1') } catch (er) { /* noop */ } r.classList.remove('on') }
+      function check() {
+        var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches
+        var portrait = innerHeight > innerWidth * 1.15
+        r.classList.toggle('on', !!(touch && portrait && !closed && innerWidth < 760))
+        if (touch && !portrait) show(2500)
+      }
+      check()
+      addEventListener('resize', check)
+      addEventListener('orientationchange', function () { setTimeout(check, 300) })
+    }
+  })
+})()
+</script><!--SITENAV:END-->
 </body>
 </html>
