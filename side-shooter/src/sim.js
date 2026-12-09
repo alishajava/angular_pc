@@ -32,6 +32,7 @@ export const EDEF = {
   swarm: { hp: 1, r: 14, score: 120 },
   darter: { hp: 4, r: 18, score: 250 },
   gunship: { hp: 18, r: 32, score: 900 },
+  elite: { hp: 150, r: 44, score: 8000 },
   carrier: { hp: 6, r: 22, score: 300 },
   turret: { hp: 5, r: 18, score: 300 },
   mine: { hp: 3, r: 16, score: 150 },
@@ -114,6 +115,8 @@ function buildScript(si) {
     add(line(81, 5, 0, 0.5, 'mine')); one(85, 'carrier', { y: 270, drop: 'W' })
     add(swarmGroup(89, 8, 270, 150)); add(line(94, 6, 0, 0.35, 'kamikaze')); one(98, 'gunship', { y: 270, drop: 'H' })
   }
+  // 중간 보스: 스테이지 한가운데
+  S.push([[47, 48, 50, 52][si], 'elite', { y: 270, drop: 'P' }])
   return S.sort((a, b) => a[0] - b[0])
 }
 
@@ -130,7 +133,7 @@ export class Game {
     this.ev = []
     const d = this.diff
     this.player = { x: 150, y: H / 2, r: 5, hp: d.hp, maxHp: d.hp, lives: d.lives, bombs: d.bombs, power: 1, weapon, inv: 2, fireCd: 0, hist: [], dead: false, tilt: 0, bombT: 0 }
-    this.stats = { kills: 0, hits: 0, bombsUsed: 0, deaths: 0 }
+    this.stats = { kills: 0, hits: 0, bombsUsed: 0, deaths: 0, graze: 0, maxChain: 0 }
     this.startStage(stage)
   }
   emit(type, data = {}) { this.ev.push({ type, ...data }) }
@@ -153,6 +156,7 @@ export class Game {
     this.chain = 0
     this.chainT = 0
     this.groups = {}
+    this.st = { kills: 0, graze: 0, maxChain: 0, hits: 0, spawned: 0 } // 이번 스테이지 통계
     this.terrainK = 0 // 지형 높이 배율 (0 → 1)
     const p = this.player
     p.x = 150; p.y = H / 2; p.inv = Math.max(p.inv, 2); p.hist = []
@@ -178,8 +182,8 @@ export class Game {
       if (this.phaseT > 2.6) {
         this.boss = null
         const p = this.player
-        this.bonus = { hp: p.hp * 1000 * (this.stageIdx + 1), bomb: p.bombs * 500 }
-        this.addScore(this.bonus.hp + this.bonus.bomb)
+        this.bonus = { hp: p.hp * 1000 * (this.stageIdx + 1), bomb: p.bombs * 500, nomiss: this.st.hits === 0 ? 20000 * (this.stageIdx + 1) : 0 }
+        this.addScore(this.bonus.hp + this.bonus.bomb + this.bonus.nomiss)
         this.phase = 'clear'; this.phaseT = 0; this.emit('clear')
       }
     } else if (this.phase === 'clear') {
@@ -288,6 +292,7 @@ export class Game {
     if (this.god || p.inv > 0 || p.dead || this.phase === 'clear') return
     p.hp--
     this.stats.hits++
+    this.st.hits++
     p.inv = this.diff.inv
     p.power = Math.max(1, p.power - 1)
     this.chain = 0
@@ -313,12 +318,14 @@ export class Game {
     if (type === 'swarm') e.vx = -210
     if (type === 'darter') { e.vx = -520; e.stopX = rnd(560, 760) }
     if (type === 'gunship') { e.vx = -90; e.stopX = rnd(700, 780) }
+    if (type === 'elite') { e.vx = -120; e.stopX = 740; e.hp = e.maxHp = Math.round(def.hp * this.diff.bossHp); this.emit('elite') }
     if (type === 'carrier') e.vx = -130
     if (type === 'mine') { e.vx = -75; e.y = e.y0 = o.y || rnd(90, H - 90) }
     if (type === 'kamikaze') { e.y = e.y0 = o.y || rnd(60, H - 60); e.vx = -160 }
     if (type === 'rock' || type === 'rockS') { e.vx = -rnd(70, 130); e.vy = rnd(-25, 25); e.rot = rnd(0, TAU); e.vr = rnd(-1, 1); e.shape = Array.from({ length: 9 }, () => rnd(0.78, 1.08)) }
     if (type === 'turret') { e.side = o.side || 'bot'; e.x = W + 30 }
     this.enemies.push(e)
+    if (this.st) this.st.spawned++
     return e
   }
   aimed(x, y, speed, n = 1, spread = 0.22, opt = {}) {
@@ -362,6 +369,22 @@ export class Game {
           else { e.y = e.y0 + 60 * Math.sin(e.t * 0.9); if (e.t > 13) e.x -= 120 * dt }
           if (canFire) { e.fireT -= dt * rate; if (e.fireT <= 0) { e.fireT = 1.7; if (e.t % 2 < 1) this.aimed(e.x - 24, e.y, 230, 5, 0.18); else this.ring(e.x, e.y, 160, this.diffIdx === 0 ? 8 : 12, e.t) } }
           break
+        case 'elite': {
+          if (e.x > e.stopX) e.x += e.vx * dt
+          else { e.y = e.y0 + 110 * Math.sin(e.t * 0.8); if (e.t > 26) e.x -= 140 * dt }
+          if (canFire) {
+            e.fireT -= dt * (0.6 + 0.4 * rate)
+            if (e.fireT <= 0) {
+              e.pat = (e.pat || 0) + 1
+              const easy = this.diffIdx === 0
+              if (e.pat % 3 === 0) this.ring(e.x, e.y, 170, easy ? 10 : 16, e.t)
+              else if (e.pat % 3 === 1) this.aimed(e.x - 30, e.y, 250, easy ? 3 : 5, 0.17)
+              else { for (let k = 0; k < (easy ? 2 : 3); k++) this.aimed(e.x - 30, e.y + (k - 1) * 30, 230, 1) }
+              e.fireT = 1.1
+            }
+          }
+          break
+        }
         case 'carrier':
           e.x += e.vx * dt; e.y = e.y0 + 22 * Math.sin(e.t * 2)
           break
@@ -403,12 +426,16 @@ export class Game {
   kill(e) {
     e.dead = true
     this.stats.kills++
+    this.st.kills++
     this.chain++
+    this.st.maxChain = Math.max(this.st.maxChain, this.chain)
+    this.stats.maxChain = Math.max(this.stats.maxChain, this.chain)
     this.chainT = 1.6
     const mult = this.mult()
     const def = EDEF[e.type]
     this.addScore(def.score * mult)
-    const big = e.type === 'gunship' || e.type === 'rock'
+    const big = e.type === 'gunship' || e.type === 'rock' || e.type === 'elite'
+    if (e.type === 'elite') { this.dropItem(e.x, e.y - 20, 'B'); this.emit('elitedown', { x: e.x, y: e.y }) }
     this.emit('explode', { x: e.x, y: e.y, size: big ? 1.4 : e.r / 22, color: e.type === 'rock' || e.type === 'rockS' ? '#b89a7a' : '#ffb347', big })
     if (e.drop) this.dropItem(e.x, e.y, e.drop)
     else if (e.type === 'gunship') this.dropItem(e.x, e.y, 'P')
@@ -595,7 +622,7 @@ export class Game {
       const d2 = (b.x - p.x) ** 2 + (b.y - p.y) ** 2
       if (d2 < (b.r * 0.7 + p.r) ** 2) { b.gone = true; this.hurt('bullet'); break }
       // 스침(그레이즈): 가까이 스치면 점수
-      if (!b.grazed && d2 < 26 * 26) { b.grazed = true; this.addScore(20); this.emit('graze', { x: b.x, y: b.y }) }
+      if (!b.grazed && d2 < 26 * 26) { b.grazed = true; this.addScore(20); this.st.graze++; this.stats.graze++; this.emit('graze', { x: b.x, y: b.y }) }
     }
     // 적 몸통 → 나
     for (const e of this.enemies) {

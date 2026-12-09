@@ -16,7 +16,7 @@ addEventListener('resize', resize); resize()
 
 // ---------- 저장 ----------
 const KEY = 'shmup-v1'
-const save = { hi: 0, unlocked: 0, diff: 0, weapon: 'vulcan', auto: true, stage: 0, clears: 0 }
+const save = { hi: 0, unlocked: 0, diff: 0, weapon: 'vulcan', auto: true, stage: 0, clears: 0, rank: [], tutDone: false }
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {}) } catch { /* noop */ }
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)) } catch { /* noop */ } }
 
@@ -29,6 +29,7 @@ function buildTitle() {
   seg('segAuto', [[1, '자동 사격 (추천)'], [0, '직접 누르기']], save.auto ? 1 : 0, (v) => (save.auto = v === '1'))
   $('wDesc').textContent = '— ' + WEAPONS[save.weapon].desc
   $('hiTxt').textContent = `최고 점수 ${save.hi.toLocaleString()}${save.clears ? ` · 전체 클리어 ${save.clears}회` : ''}`
+  $('rankBox').innerHTML = save.rank.length ? '<b>🏆 내 기록 TOP 5</b><br>' + save.rank.map((r, i) => `${i + 1}. ${r.score.toLocaleString()}점 · ${DIFFS[r.diff].name} · ${r.clear ? 'ALL CLEAR' : `STAGE ${r.stage + 1}`} · ${WEAPONS[r.weapon].name} · ${r.date}`).join('<br>') : ''
   persist()
 }
 buildTitle()
@@ -125,9 +126,12 @@ function handleEvents() {
       case 'groupbonus': floatText(ev.x, ev.y - 10, '편대 격파!', '#ffd23f'); break
       case 'bomb': sfx.bomb(); fx.bombT = 1.0; fx.flash = 0.8; fx.shake = 0.8; break
       case 'warning': sfx.warning(); bgm.stop(); break
+      case 'elite': sfx.item(); floatText(W / 2, 110, '⚠ 중간 보스 ELITE 출현!', '#ff7a8a', 22); break
+      case 'elitedown': floatText(ev.x, ev.y - 30, 'ELITE 격파! +8000', '#ffd23f', 20); fx.shake = Math.max(fx.shake, 0.8); break
       case 'boss': bgm.play('boss'); break
       case 'bossdown': sfx.explode(true); fx.shake = 1.2; fx.flash = 1; explode(ev.x, ev.y, 3, '#ffb347'); bgm.stop(); break
-      case 'clear': sfx.clear(); save.unlocked = Math.max(save.unlocked, Math.min(STAGES.length - 1, game.stageIdx + 1)); persist(); break
+      case 'clear': if (game.stageIdx === 0) { save.tutDone = true }
+        sfx.clear(); save.unlocked = Math.max(save.unlocked, Math.min(STAGES.length - 1, game.stageIdx + 1)); persist(); break
       case 'stage': playMusic(); break
       case 'extend': sfx.extend(); floatText(game.player.x, game.player.y - 30, '1UP!', '#7dff7a', 20); break
       case 'gameover': sfx.gameover(); bgm.stop(); setTimeout(showGameOver, 900); break
@@ -137,11 +141,23 @@ function handleEvents() {
   }
   game.ev.length = 0
 }
+let lastRankIdx = -1
+function recordRank(clear) {
+  const d = new Date()
+  const entry = { score: game.score, diff: save.diff, stage: game.stageIdx, weapon: game.player.weapon, clear, date: `${d.getMonth() + 1}/${d.getDate()}` }
+  save.rank.push(entry)
+  save.rank.sort((a, b) => b.score - a.score)
+  save.rank = save.rank.slice(0, 5)
+  lastRankIdx = save.rank.indexOf(entry)
+  persist()
+}
+function rankHtml() { return lastRankIdx >= 0 ? `<p class="center" style="color:#ffd23f">🏆 내 기록 TOP 5 중 ${lastRankIdx + 1}위!</p>` : '' }
 function recordHi() { if (game.score > save.hi) { save.hi = game.score; persist(); return true } return false }
 function showGameOver() {
   mode = 'over'; syncTouch()
   const newHi = recordHi()
-  $('overBox').innerHTML = `<div class="big" style="color:#ff8a9a">GAME OVER</div><p class="center">STAGE ${game.stageIdx + 1} · ${game.stage.name}<br>점수 <b>${game.score.toLocaleString()}</b>${newHi ? ' <b style="color:#ffd23f">최고 기록!</b>' : ''}</p><p class="center" style="color:#9ab0d0;font-size:.85rem">이어하기를 하면 이 자리에서 다시 시작해요 (점수는 0부터).</p><div class="row"><button class="pri" id="oCont">이어하기 (Enter)</button><button id="oRetry">스테이지 처음부터</button><button id="oTitle">타이틀</button></div>`
+  if (game.score > 0) recordRank(false); else lastRankIdx = -1
+  $('overBox').innerHTML = `<div class="big" style="color:#ff8a9a">GAME OVER</div>${rankHtml()}<p class="center">STAGE ${game.stageIdx + 1} · ${game.stage.name}<br>점수 <b>${game.score.toLocaleString()}</b>${newHi ? ' <b style="color:#ffd23f">최고 기록!</b>' : ''}</p><p class="center" style="color:#9ab0d0;font-size:.85rem">이어하기를 하면 이 자리에서 다시 시작해요 (점수는 0부터).</p><div class="row"><button class="pri" id="oCont">이어하기 (Enter)</button><button id="oRetry">스테이지 처음부터</button><button id="oTitle">타이틀</button></div>`
   $('over').classList.add('on')
   $('oCont').onclick = () => { $('over').classList.remove('on'); game.continueGame(); mode = 'play'; syncTouch() }
   $('oRetry').onclick = () => start(game.stageIdx)
@@ -151,13 +167,31 @@ function showEnding() {
   mode = 'over'; syncTouch()
   const newHi = recordHi()
   save.clears++; persist()
+  recordRank(true)
   const s = game.stats
   const rank = game.score >= 900000 ? 'S' : game.score >= 650000 ? 'A' : game.score >= 420000 ? 'B' : 'C'
   sfx.clear()
-  $('overBox').innerHTML = `<div class="big" style="color:#ffd23f">🎉 ALL CLEAR!</div><p class="center">마더 브레인을 쓰러뜨리고 은하에 평화가 찾아왔습니다.<br>${DIFFS[save.diff].name} 난이도 · 무기 ${WEAPONS[game.player.weapon].name}</p><div class="big">랭크 ${rank}</div><p class="center">점수 <b>${game.score.toLocaleString()}</b>${newHi ? ' <b style="color:#ffd23f">최고 기록!</b>' : ''}<br>격파 ${s.kills} · 피격 ${s.hits} · 폭탄 사용 ${s.bombsUsed}</p><div class="row"><button class="pri" id="oAgain">다시 출격 (Enter)</button><button id="oTitle">타이틀</button></div>`
+  $('overBox').innerHTML = `<div class="big" style="color:#ffd23f">🎉 ALL CLEAR!</div><p class="center">마더 브레인을 쓰러뜨리고 은하에 평화가 찾아왔습니다.<br>${DIFFS[save.diff].name} 난이도 · 무기 ${WEAPONS[game.player.weapon].name}</p><div class="big">랭크 ${rank}</div><p class="center">점수 <b>${game.score.toLocaleString()}</b>${newHi ? ' <b style="color:#ffd23f">최고 기록!</b>' : ''}<br>격파 ${s.kills} · 피격 ${s.hits} · 폭탄 사용 ${s.bombsUsed}</p>${rankHtml()}<div class="row"><button class="pri" id="oAgain">다시 출격 (Enter)</button><button id="oTitle">타이틀</button></div>`
   $('over').classList.add('on')
   $('oAgain').onclick = () => start(0)
   $('oTitle').onclick = toTitle
+}
+
+// ---------- 첫 플레이 안내 ----------
+const TIPS = [
+  [0.5, '방향키(WASD)로 움직여요. 사격은 자동이에요!'],
+  [8.5, '주황색 "?" 운반선을 부수면 아이템이 나와요. P 를 모으면 무기가 강해져요'],
+  [21, '기체 가운데 흰 점만 맞지 않으면 돼요. 탄을 스치면 점수 보너스!'],
+  [33, '위험할 땐 X 키로 폭탄! 화면의 적 탄이 모두 사라져요'],
+  [55, '무기 캡슐은 색이 바뀌어요. 원하는 색일 때 먹으세요 (V 벌컨 · L 레이저 · H 호밍)'],
+  [70, 'Shift 를 누르고 있으면 천천히 움직여 탄 사이를 빠져나가기 쉬워요'],
+]
+function updateTip() {
+  const el = $('tipBar')
+  if (!game || save.tutDone || game.stageIdx !== 0 || game.phase !== 'play' || mode !== 'play') { el.classList.remove('on'); return }
+  let cur = null
+  for (const [t, text] of TIPS) if (game.t >= t && game.t < t + 6) cur = text
+  if (cur) { el.textContent = '💡 ' + cur; el.classList.add('on') } else el.classList.remove('on')
 }
 
 // ---------- 메인 루프 ----------
@@ -174,6 +208,7 @@ function frame(now) {
       game.update(dt, readInput())
       if (game.phase !== lastPhase) { if (game.phase === 'boss' && lastPhase !== 'boss') { /* 보스 음악은 이벤트에서 */ } lastPhase = game.phase }
       handleEvents()
+      updateTip()
     }
     render(ctx, game, T, mode === 'play' ? dt : 0, save.hi)
   } else renderMenuBg(ctx, T)

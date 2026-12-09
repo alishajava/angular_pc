@@ -146,6 +146,7 @@ function drawTerrain(ctx, g) {
 function drawPlayer(ctx, g, t) {
   const p = g.player
   if (p.dead) return
+  if (Math.random() < 0.8) fx.parts.push({ x: p.x - 22, y: p.y + rnd(-2, 2), vx: -rnd(120, 220), vy: rnd(-12, 12), t: 0, max: rnd(0.15, 0.3), r: rnd(1.5, 3), c: Math.random() < 0.5 ? '#5ee7ff' : '#c0f4ff', drag: 1.5 })
   if (p.inv > 0 && Math.floor(t * 18) % 2 === 0) ctx.globalAlpha = 0.35
   ctx.save()
   ctx.translate(p.x, p.y)
@@ -182,7 +183,7 @@ function drawPlayer(ctx, g, t) {
   }
 }
 
-const ECOL = { drone: '#ff6a6a', swarm: '#ffb347', darter: '#c07aff', gunship: '#7a8aa8', carrier: '#ff9a3a', turret: '#9aa8b8', mine: '#ff4a6a', kamikaze: '#ff3a3a' }
+const ECOL = { elite: '#c0485a', drone: '#ff6a6a', swarm: '#ffb347', darter: '#c07aff', gunship: '#7a8aa8', carrier: '#ff9a3a', turret: '#9aa8b8', mine: '#ff4a6a', kamikaze: '#ff3a3a' }
 function drawEnemy(ctx, e, t) {
   ctx.save()
   ctx.translate(e.x, e.y)
@@ -221,6 +222,19 @@ function drawEnemy(ctx, e, t) {
       ctx.fillStyle = 'rgba(90,200,255,0.8)'; ctx.fillRect(40, -8, 6 + Math.random() * 6, 16)
       // 체력 막대
       ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(-30, -42, 60, 5); ctx.fillStyle = '#ff6a6a'; ctx.fillRect(-30, -42, 60 * Math.max(0, e.hp / e.maxHp), 5)
+      break
+    }
+    case 'elite': {
+      const gr = ctx.createLinearGradient(0, -46, 0, 46); gr.addColorStop(0, '#d8a0b0'); gr.addColorStop(1, '#5a1a2a')
+      ctx.fillStyle = gr
+      ctx.beginPath(); ctx.moveTo(-56, 0); ctx.lineTo(-24, -40); ctx.lineTo(40, -46); ctx.lineTo(58, -18); ctx.lineTo(58, 18); ctx.lineTo(40, 46); ctx.lineTo(-24, 40); ctx.closePath(); ctx.fill()
+      ctx.strokeStyle = '#2a0a14'; ctx.lineWidth = 3; ctx.stroke()
+      for (const s of [-1, 1]) { ctx.fillStyle = '#3a1420'; ctx.fillRect(-62, s * 26 - 6, 26, 12); ctx.fillStyle = '#ffb347'; ctx.fillRect(-66, s * 26 - 3, 6, 6) }
+      const cg = ctx.createRadialGradient(-4, 0, 2, -4, 0, 20); cg.addColorStop(0, '#fff'); cg.addColorStop(0.5, '#ff4a6a'); cg.addColorStop(1, '#5a0a1a')
+      ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(-4, 0, 16 + Math.sin(t * 7) * 2, 0, TAU); ctx.fill()
+      ctx.fillStyle = 'rgba(90,200,255,0.85)'; ctx.fillRect(58, -12, 8 + Math.random() * 8, 24)
+      ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(-44, -60, 88, 7); ctx.fillStyle = '#ff5a7a'; ctx.fillRect(-44, -60, 88 * Math.max(0, e.hp / e.maxHp), 7)
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('ELITE', 0, -66)
       break
     }
     case 'carrier': {
@@ -438,11 +452,18 @@ function drawHud(ctx, g, t, hi) {
     ctx.fillStyle = '#ff4a5a'; ctx.font = 'bold 54px sans-serif'; ctx.fillText('WARNING', W / 2, H / 2 + 12)
     ctx.fillStyle = '#fff'; ctx.font = 'bold 16px sans-serif'; ctx.fillText(`거대 반응 접근 — ${g.stage.bossName}`, W / 2, H / 2 + 62)
   } else if (g.phase === 'clear') {
-    ctx.fillStyle = 'rgba(0,10,30,0.45)'; ctx.fillRect(0, H / 2 - 90, W, 180)
+    ctx.fillStyle = 'rgba(0,10,30,0.6)'; ctx.fillRect(0, H / 2 - 100, W, 210)
     ctx.fillStyle = '#ffd23f'; ctx.font = 'bold 44px sans-serif'; ctx.fillText('STAGE CLEAR!', W / 2, H / 2 - 30)
     ctx.fillStyle = '#fff'; ctx.font = '18px sans-serif'
-    if (g.bonus) { ctx.fillText(`남은 하트 보너스  +${g.bonus.hp}`, W / 2, H / 2 + 10); ctx.fillText(`남은 폭탄 보너스  +${g.bonus.bomb}`, W / 2, H / 2 + 38) }
+    if (g.bonus) {
+      ctx.fillText(`남은 하트 보너스  +${g.bonus.hp}     남은 폭탄 보너스  +${g.bonus.bomb}`, W / 2, H / 2 + 14)
+      if (g.bonus.nomiss) { ctx.fillStyle = '#7dff7a'; ctx.font = 'bold 20px sans-serif'; ctx.fillText(`노 미스 보너스!  +${g.bonus.nomiss}`, W / 2, H / 2 + 46) }
+      ctx.fillStyle = '#cfe0ff'; ctx.font = '16px sans-serif'
+      const st = g.st
+      ctx.fillText(`격파 ${st.kills} / ${st.spawned} (${Math.round((st.kills / Math.max(1, st.spawned)) * 100)}%)   ·   최대 체인 ${st.maxChain}   ·   스침 ${st.graze}   ·   피격 ${st.hits}`, W / 2, H / 2 + 76)
+    }
   }
+  if (!p.dead && p.hp === 1 && g.phase !== 'clear') { const a = 0.18 + 0.12 * Math.sin(t * 6); const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.65); vg.addColorStop(0, 'rgba(255,0,40,0)'); vg.addColorStop(1, `rgba(255,0,40,${a})`); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H); ctx.fillStyle = '#ff8a9a'; ctx.font = 'bold 14px sans-serif'; ctx.fillText('⚠ 하트 1칸! 조심하세요', W / 2, 60) }
   if (p.dead) { ctx.fillStyle = '#ff8a9a'; ctx.font = 'bold 22px sans-serif'; ctx.fillText(p.lives >= 0 ? '재출격 준비…' : '', W / 2, H / 2) }
 }
 
