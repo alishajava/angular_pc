@@ -41,6 +41,7 @@ const TARGETS = [
   ['starshard', 'starshard', 'vite'],
   ['track', 'track-field', 'vite'],
   ['career', 'racing-career', 'vite'],
+  ['shmup', 'side-shooter', 'vite'],
   ['engine', 'engine2d', 'vite'],
   ['loan', 'loan-office', 'vite'],
   ['todo', 'app-todo', 'html'],
