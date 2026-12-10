@@ -1,9 +1,10 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRpgStore, TILE, STAGE_WIDTH, STAGE_HEIGHT, KIND_NAMES } from '../stores/rpg'
+import { useRpgStore, TILE, STAGE_WIDTH, STAGE_HEIGHT } from '../stores/rpg'
+import { HERO_SKILLS, SONGS, MOVES, currentActor } from '../battle'
 import { useTownStore } from '../stores/town'
 import { useFlowStore } from '../stores/flow'
-import { unlockAudio, playAttackSwing, playFireball, playMonsterDown, playPlayerHit, playPickup, playLevelUp, playGameOver, toggleMusic, isMusicEnabled, setMusicTrack } from '../audio'
+import { unlockAudio, playAttackSwing, playFireball, playMonsterDown, playPlayerHit, playPickup, playLevelUp, playGameOver, playSong, playNote, playVictory, toggleMusic, isMusicEnabled, setMusicTrack } from '../audio'
 import { drawHero, drawHeroine, drawMonster, drawBoss, drawSlash, drawFireball, drawForestMonster, FACE_ANGLE } from '../sprites'
 import { makeDungeonBackdrop, drawDungeonLife, drawDungeonDarkness, drawPotion, drawBattleBackdrop, makeForestBackdrop, drawForestLife } from '../scenery'
 import { canMoveTo } from '../mapUtils'
@@ -22,16 +23,13 @@ const MOVE_UP = ['w', 'arrowup']
 const MOVE_DOWN = ['s', 'arrowdown']
 const MOVE_LEFT = ['a', 'arrowleft']
 const MOVE_RIGHT = ['d', 'arrowright']
-const ATTACK_KEYS = [' ', 'spacebar', 'j']
-const FIREBALL_KEYS = ['k']
-const FLEE_KEYS = ['r']
-const GUARD_KEYS = ['g']
+const BATTLE_KEYS = [' ', 'spacebar', 'j', 'k', 'r', 'g', 'o', 'l']
 const CONFIRM_KEYS = [' ', 'spacebar', 'enter']
 
 function onKeyDown(e) {
   unlockAudio()
   const key = e.key.toLowerCase()
-  if ([...MOVE_UP, ...MOVE_DOWN, ...MOVE_LEFT, ...MOVE_RIGHT, ...ATTACK_KEYS, ...FIREBALL_KEYS, ...FLEE_KEYS, ...GUARD_KEYS, 'enter', 'escape', 'backspace'].includes(key)) {
+  if ([...MOVE_UP, ...MOVE_DOWN, ...MOVE_LEFT, ...MOVE_RIGHT, ...BATTLE_KEYS, 'enter', 'escape', 'backspace'].includes(key)) {
     e.preventDefault()
   }
   if (e.repeat) return // 키를 꾹 눌러도 화면 전환/행동이 반복되지 않게
@@ -42,27 +40,34 @@ function onKeyDown(e) {
     leaveToTown()
     return
   }
+  if (store.battle.active) {
+    onBattleKey(key)
+    return
+  }
   if (key === 'q') store.useHerbOutside()
   if (key === 'escape') {
-    if (store.battle.active) {
-      store.battleBack() // 전투 중에는 마을로 도망칠 수 없다 (서브메뉴만 닫는다)
-      return
-    }
     leaveToTown()
     return
   }
-  if (store.battle.active && store.battle.turn === 'player') {
-    const n = parseInt(key, 10)
-    if (n >= 1 && n <= 9) store.battleChoose(n - 1)
-    else if (key === 'arrowup' || key === 'w') store.battleMove(-1)
-    else if (key === 'arrowdown' || key === 's') store.battleMove(1)
-    else if (key === 'backspace') store.battleBack()
-    else if (CONFIRM_KEYS.includes(key)) store.battleChoose(store.battle.sel)
-    else if (key === 'j') store.battleAttack()
-    else if (FIREBALL_KEYS.includes(key)) store.battleFireball()
-    else if (FLEE_KEYS.includes(key)) store.battleFlee()
-    else if (GUARD_KEYS.includes(key)) store.battleGuard()
-  }
+}
+
+// 전투 중 키: 메뉴 이동/결정/뒤로 + 단축키. 오토 중에는 아무 키나 누르면 오토 해제.
+function onBattleKey(key) {
+  if (key === 'i' || key === 'm') return
+  if (store.battleStopAuto()) return
+  if (store.battle.phase !== 'command') return
+  const n = parseInt(key, 10)
+  if (n >= 1 && n <= 9) store.battleChoose(n - 1)
+  else if (key === 'arrowup' || key === 'w' || key === 'arrowleft' || key === 'a') store.battleMove(-1)
+  else if (key === 'arrowdown' || key === 's' || key === 'arrowright' || key === 'd') store.battleMove(1)
+  else if (key === 'escape' || key === 'backspace') store.battleBack()
+  else if (CONFIRM_KEYS.includes(key)) store.battleChoose(store.battle.cmd.sel)
+  else if (key === 'j') store.battleShortcut('attack')
+  else if (key === 'k') store.battleShortcut('fire')
+  else if (key === 'g') store.battleShortcut('guard')
+  else if (key === 'r') store.battleShortcut('flee')
+  else if (key === 'o') store.battleShortcut('auto')
+  else if (key === 'l') store.battleShortcut('song')
 }
 
 // 마을로 돌아가기: 던전·숲 어디서든 (숲에서는 들어온 쪽 마을로)
@@ -76,15 +81,27 @@ function leaveToTown() {
 }
 
 let menuRects = []
+let unitRects = []
 function stagePoint(e) {
   const r = canvasRef.value.getBoundingClientRect()
   return { x: ((e.clientX - r.left) * STAGE_WIDTH) / r.width, y: ((e.clientY - r.top) * STAGE_HEIGHT) / r.height }
 }
+const hit = (list, { x, y }) => list.findIndex((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h)
 function onCanvasMove(e) {
-  if (!store.battle.active || store.battle.turn !== 'player') return
-  const { x, y } = stagePoint(e)
-  const i = menuRects.findIndex((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h)
-  if (i >= 0) store.battle.sel = i
+  const b = store.battle
+  if (!b.active || b.phase !== 'command') return
+  const pt = stagePoint(e)
+  const i = hit(menuRects, pt)
+  if (i >= 0) {
+    b.cmd.sel = i
+    return
+  }
+  // 대상 고르는 중이면 필드의 유닛 위에 마우스를 올려도 선택된다
+  const u = unitRects[hit(unitRects, pt)]
+  if (u && b.cmd.menu === 'target') {
+    const j = store.battleEntries().findIndex((en) => en.target === u.id)
+    if (j >= 0) b.cmd.sel = j
+  }
 }
 function onCanvasClick(e) {
   unlockAudio()
@@ -92,10 +109,18 @@ function onCanvasClick(e) {
     leaveToTown()
     return
   }
-  if (!store.battle.active || store.battle.turn !== 'player') return
-  const { x, y } = stagePoint(e)
-  const i = menuRects.findIndex((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h)
-  if (i >= 0) store.battleChoose(i)
+  const b = store.battle
+  if (!b.active) return
+  if (store.battleStopAuto()) return
+  if (b.phase !== 'command') return
+  const pt = stagePoint(e)
+  const i = hit(menuRects, pt)
+  if (i >= 0) {
+    store.battleChoose(i)
+    return
+  }
+  const u = unitRects[hit(unitRects, pt)]
+  if (u) store.battleClickUnit(u.id)
 }
 
 function onKeyUp(e) {
@@ -115,17 +140,23 @@ watch(
   () => store.battle.actionId,
   () => {
     const ef = store.battle.effect
-    if (ef === 'attack' || ef === 'power' || ef === 'multi') playAttackSwing()
-    else if (ef === 'fire' || ef === 'bolt') playFireball()
+    if (ef === 'attack' || ef === 'power' || ef === 'multi' || ef === 'enemy') playAttackSwing()
+    else if (ef === 'fire' || ef === 'bolt' || ef === 'enemyMagic') playFireball()
     else if (ef === 'heal' || ef === 'item' || ef === 'guard') playPickup()
+    else if (ef === 'song') playSong()
+    else if (ef === 'note') playNote()
+    else if (ef === 'phit') playPlayerHit()
+    else if (ef === 'victory') playVictory()
   },
 )
-watch(
-  () => store.kills,
-  (n, o) => {
-    if (n > o) playMonsterDown()
-  },
-)
+// 적이 하나 쓰러질 때마다 효과음
+let enemiesUp = 0
+function checkEnemyDowns() {
+  const b = store.battle
+  const n = b.active && b.units ? b.units.filter((u) => u.side === 'enemy' && u.alive).length : 0
+  if (n < enemiesUp) playMonsterDown()
+  enemiesUp = n
+}
 watch(
   () => store.player.hp,
   (n, o) => {
@@ -177,6 +208,7 @@ function loop(time) {
     return
   }
   if (store.companion.active && !store.battle.active) updateFollower(dt)
+  checkEnemyDowns()
   render()
 
   rafId = requestAnimationFrame(loop)
@@ -283,6 +315,15 @@ function drawPlayer(ctx) {
 
 function drawHud(ctx) {
   const p = store.player
+  if (store.battle.active) {
+    if (store.toastTimer > 0) {
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#ffe066'
+      ctx.font = 'bold 18px sans-serif'
+      ctx.fillText(store.toast, STAGE_WIDTH / 2, 50)
+    }
+    return
+  }
   const barW = 180
   ctx.fillStyle = '#000'
   ctx.fillRect(10, 10, barW, 16)
@@ -347,8 +388,6 @@ function drawHud(ctx) {
   )
 }
 
-const CHARGE_LABELS = { fang: '필살 물어뜯기', smash: '내려찍기', doomstrike: '파멸의 일격' }
-
 function barRect(ctx, x, y, w, h, ratio, color, back = '#000') {
   ctx.fillStyle = back
   ctx.fillRect(x, y, w, h)
@@ -392,217 +431,566 @@ function drawHealRings(ctx, x, y, t, color) {
   ctx.restore()
 }
 
-function drawBattle(ctx) {
-  const b = store.battle
-  const m = store.monsters[b.monsterIndex]
-  if (!m) return
-  const p = store.player
-  const W = STAGE_WIDTH
+// ---------------------------------------------------------------- 횡전투 화면
+const FIELD_H = 300 // 위쪽 전장, 아래쪽은 명령창·파티 상태
+const SONG_COLORS = ['#9fd6ff', '#ffd6f0', '#fff3a0', '#b8ffcf']
 
-  drawBattleBackdrop(ctx, W, STAGE_HEIGHT, animTime, store.level.theme)
+function unitScale(u) {
+  if (u.side === 'party') return 2
+  if (u.kind === 'boss') return 1.3
+  if (u.kind === 'normal') return u.small ? 1.45 : 1.8
+  return u.small ? 1.5 : 1.85
+}
+// 유닛 머리 위 높이 (커서·HP바 위치)
+function unitTop(u) {
+  if (u.kind === 'boss') return 96
+  if (u.side === 'party') return 58
+  return u.small ? 40 : 50
+}
 
-  // the party stands to the left, facing the monster
-  const idle = Math.sin(animTime * 2.4) * 2
-  const lunge = b.effectTimer > 0 && ['attack', 'power', 'multi'].includes(b.effect) ? 14 : 0
-  const hx = W * 0.2 + lunge
-  const hy = STAGE_HEIGHT * 0.36
+function textOutlined(ctx, text, x, y, fill, stroke = 'rgba(0,0,0,0.85)', lw = 4) {
+  ctx.lineWidth = lw
+  ctx.strokeStyle = stroke
+  ctx.strokeText(text, x, y)
+  ctx.fillStyle = fill
+  ctx.fillText(text, x, y)
+}
+
+function wrapText(ctx, text, x, y, maxW, lh, maxLines = 3) {
+  let line = ''
+  let n = 0
+  for (const ch of String(text)) {
+    if (ch === '\n' || ctx.measureText(line + ch).width > maxW) {
+      ctx.fillText(line, x, y + n * lh)
+      n++
+      line = ch === '\n' || ch === ' ' ? '' : ch
+      if (n >= maxLines) return
+    } else line += ch
+  }
+  if (line) ctx.fillText(line, x, y + n * lh)
+}
+
+function drawUnit(ctx, u) {
+  let x = u.x
+  const y = u.y
+  const sc = unitScale(u)
+  if (u.lunge > 0) x += u.facing * Math.sin(Math.min(1, u.lunge / 0.28) * Math.PI) * 16
+  if (u.hitT > 0) x += Math.sin(animTime * 80) * 3
   ctx.save()
-  ctx.translate(hx, hy)
-  ctx.scale(2.2, 2.2)
-  drawHero(ctx, 0, 0, 'right', idle)
+  ctx.translate(x, y)
+  if (!u.alive) {
+    if (u.side === 'enemy') {
+      const a = 1 - u.deadT / 0.6
+      if (a <= 0) {
+        ctx.restore()
+        return
+      }
+      ctx.globalAlpha = a
+      ctx.scale(1 + (1 - a) * 0.3, a)
+    } else {
+      // 쓰러진 동료: 옆으로 누워 있다
+      ctx.globalAlpha = 0.8
+      ctx.translate(0, 14)
+      ctx.rotate(-Math.PI / 2)
+    }
+  }
+  if (u.hitT > 0 && Math.floor(animTime * 30) % 2) ctx.globalAlpha *= 0.45
+  // 노래하는 동안 살짝 떠오르는 빛
+  if (u.castT > 0) {
+    const g = ctx.createRadialGradient(0, -20, 4, 0, -20, 60)
+    g.addColorStop(0, u.id === 'lumie' ? 'rgba(160,210,255,0.55)' : 'rgba(255,200,120,0.5)')
+    g.addColorStop(1, 'rgba(160,210,255,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(-60, -80, 120, 120)
+  }
+  if (u.charged) {
+    const pulse = 0.35 + Math.sin(animTime * 10) * 0.2
+    const g = ctx.createRadialGradient(0, -14, 6, 0, -14, 60 * (u.kind === 'boss' ? 1.6 : 1))
+    g.addColorStop(0, `rgba(255,60,60,${pulse})`)
+    g.addColorStop(1, 'rgba(255,60,60,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(-100, -120, 200, 200)
+    ctx.translate(Math.sin(animTime * 40) * 1.2, 0)
+  }
+  ctx.scale(sc, sc)
+  const swing = u.walking ? Math.sin(animTime * 14) * 3 : Math.sin(animTime * 2.4 + u.x * 0.1) * 1.6
+  const dir = u.facing > 0 ? 'right' : 'left'
+  if (u.kind === 'hero') drawHero(ctx, 0, 0, dir, swing)
+  else if (u.kind === 'lumie') drawHeroine(ctx, 0, 0, dir, u.castT > 0 ? Math.sin(animTime * 6) * 1.5 : swing)
+  else if (u.kind === 'boss') drawBoss(ctx, 0, 0)
+  else if (u.kind === 'normal') drawMonster(ctx, 0, 0)
+  else drawForestMonster(ctx, 0, 0, u.kind, u.sleep > 0 ? 0 : animTime + u.x * 0.01, u.facing)
   ctx.restore()
-  if (store.companion.active) {
-    ctx.save()
-    ctx.translate(W * 0.09, STAGE_HEIGHT * 0.4)
-    ctx.scale(2, 2)
-    drawHeroine(ctx, 0, 0, 'right', -idle)
-    ctx.restore()
-  }
-  if (p.guard) {
-    ctx.strokeStyle = 'rgba(140,200,255,0.9)'
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.arc(hx + 14, hy - 4, 34, -1.1, 1.1)
-    ctx.stroke()
-  }
+}
 
-  // monster
-  const mx = W / 2 + 40
-  const my = STAGE_HEIGHT * 0.3
-  ctx.save()
-  ctx.translate(mx, my)
-  ctx.scale(m.isBoss ? 2.2 : 1.8, m.isBoss ? 2.2 : 1.8)
-  if (m.charged) ctx.translate(Math.sin(animTime * 40) * 1.2, 0) // 힘을 모으며 부들부들
-  if (m.isBoss) drawBoss(ctx, 0, 0)
-  else if (m.kind) drawForestMonster(ctx, 0, 0, m.kind, animTime, -1)
-  else drawMonster(ctx, 0, 0)
-  ctx.restore()
-
-  const fx = b.effectTimer
-  if (fx > 0) {
-    const e = b.effect
-    if (e === 'attack') drawSlash(ctx, mx, my, FACE_ANGLE.down, 1 - fx / 0.3)
-    else if (e === 'power') {
-      drawSlash(ctx, mx, my, FACE_ANGLE.down, 1 - fx / 0.35)
-      drawSlash(ctx, mx + 10, my - 6, FACE_ANGLE.down + 0.6, Math.max(0, 1 - fx / 0.35 - 0.1))
-    } else if (e === 'multi') {
-      const prog = 1 - fx / 0.45
-      drawSlash(ctx, mx - 14, my, FACE_ANGLE.down - 0.5, Math.min(1, prog * 3))
-      if (prog > 0.33) drawSlash(ctx, mx + 12, my - 4, FACE_ANGLE.down + 0.5, Math.min(1, (prog - 0.33) * 3))
-      if (prog > 0.66) drawSlash(ctx, mx, my + 6, FACE_ANGLE.down, Math.min(1, (prog - 0.66) * 3))
-    } else if (e === 'fire') drawFireball(ctx, mx, my - 10)
-    else if (e === 'bolt') drawLightning(ctx, mx, my, fx)
-    else if (e === 'heal') drawHealRings(ctx, hx, hy, 1 - fx / 0.5, '#7ee787')
-    else if (e === 'item') drawHealRings(ctx, hx, hy, 1 - fx / 0.3, '#ffe066')
+// 머리 위 표시: HP바·이름·상태·힘 모으기 경고
+function drawUnitOverlay(ctx, u) {
+  if (!u.alive) return
+  const top = u.y - unitTop(u)
+  ctx.textAlign = 'center'
+  if (u.side === 'enemy') {
+    const w = u.kind === 'boss' ? 96 : 48
+    barRect(ctx, u.x - w / 2, top - 8, w, 6, u.hp / u.maxHp, u.kind === 'boss' ? '#d4af37' : u.hp / u.maxHp > 0.3 ? '#5bd16a' : '#ff6b6b')
+    ctx.font = 'bold 10px sans-serif'
+    textOutlined(ctx, u.name, u.x, top - 12, u.kind === 'boss' ? '#ffd700' : '#fff', 'rgba(0,0,0,0.8)', 3)
+    if (u.charged) {
+      const a = 0.65 + Math.sin(animTime * 8) * 0.35
+      ctx.font = 'bold 11px sans-serif'
+      const tgt = store.battle.units.find((t) => t.id === u.chargeTarget)
+      textOutlined(ctx, `⚠ ${MOVES[u.charged]?.name || '강공격'} → ${tgt?.name || ''}`, u.x, top - 26, `rgba(255,110,110,${a})`, 'rgba(0,0,0,0.85)', 3)
+    }
   }
-  if (m.burn > 0) {
+  const tags = []
+  if (u.sleep > 0) tags.push('💤')
+  if (u.stun) tags.push('⚡')
+  if (u.burn > 0) tags.push('🔥')
+  if (u.poison > 0) tags.push('☠')
+  if (u.weak > 0) tags.push('▽')
+  if (u.brave > 0) tags.push('ATK↑')
+  if (tags.length) {
+    ctx.font = '12px sans-serif'
+    textOutlined(ctx, tags.join(' '), u.x, u.y + (u.side === 'party' ? 46 : 30), '#fff', 'rgba(0,0,0,0.7)', 3)
+  }
+  if (u.sleep > 0) {
+    ctx.font = 'bold 14px sans-serif'
+    for (let i = 0; i < 3; i++) {
+      const k = (animTime * 0.6 + i / 3) % 1
+      ctx.globalAlpha = 1 - k
+      textOutlined(ctx, 'Z', u.x + 14 + k * 16, top - k * 26, '#cfe3ff', 'rgba(0,0,0,0.6)', 3)
+    }
+    ctx.globalAlpha = 1
+  }
+  if (u.burn > 0) {
     ctx.fillStyle = 'rgba(255,120,40,0.75)'
     for (let i = 0; i < 4; i++) {
       const k = (animTime * 1.5 + i * 0.25) % 1
       ctx.beginPath()
-      ctx.arc(mx - 16 + i * 11, my + 16 - k * 36, 4 * (1 - k) + 1, 0, Math.PI * 2)
+      ctx.arc(u.x - 16 + i * 11, u.y + 4 - k * 36, 4 * (1 - k) + 1, 0, Math.PI * 2)
       ctx.fill()
     }
   }
-
-  // monster name / hp / status / intent
-  const barW = m.isBoss ? 160 : 110
-  const barY = my - (m.isBoss ? 96 : 62)
-  barRect(ctx, mx - barW / 2, barY, barW, 10, m.hp / m.maxHp, m.isBoss ? '#d4af37' : '#4caf50')
-  ctx.textAlign = 'center'
-  ctx.fillStyle = m.isBoss ? '#ffd700' : '#fff'
-  ctx.font = 'bold 13px sans-serif'
-  ctx.fillText(`${m.isBoss ? 'BOSS' : KIND_NAMES[m.kind] || '몬스터'}  ${Math.max(0, m.hp)}/${m.maxHp}`, mx, barY - 7)
-  const tags = []
-  if (m.burn > 0) tags.push('🔥 화상')
-  if (m.stun) tags.push('⚡ 기절')
-  if (tags.length) {
-    ctx.font = 'bold 11px sans-serif'
-    ctx.fillStyle = '#ffb36b'
-    ctx.fillText(tags.join('  '), mx, barY + 24)
+  if (u.guard) {
+    ctx.save()
+    ctx.strokeStyle = `rgba(140,200,255,${0.7 + Math.sin(animTime * 6) * 0.2})`
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(u.x + u.facing * 8, u.y - 16, 36, u.facing > 0 ? -1.1 : Math.PI - 1.1, u.facing > 0 ? 1.1 : Math.PI + 1.1)
+    ctx.stroke()
+    ctx.restore()
   }
-  if (m.charged) {
-    const pulse = 0.65 + Math.sin(animTime * 8) * 0.35
-    ctx.fillStyle = `rgba(255,70,70,${pulse})`
-    ctx.font = 'bold 13px sans-serif'
-    ctx.fillText(`⚠ 다음 행동: ${CHARGE_LABELS[m.charged] || '강공격'}! — 방어하자`, mx, barY - 24)
+}
+
+function lerp(a, b, k) {
+  return a + (b - a) * k
+}
+
+function drawFx(ctx, f) {
+  const k = Math.min(1, f.t / f.dur)
+  ctx.save()
+  if (f.type === 'slash') {
+    const n = f.hits || 2
+    for (let i = 0; i < n; i++) {
+      const local = (k - i / (n + 0.6)) * (n + 0.6) * 0.9
+      if (local > 0 && local < 1.2) drawSlash(ctx, f.x + (i - (n - 1) / 2) * 10, f.y + (i % 2 ? -6 : 4), FACE_ANGLE.down + (i % 2 ? 0.6 : -0.5), Math.min(1, local))
+    }
+  } else if (f.type === 'power') {
+    drawSlash(ctx, f.x, f.y, FACE_ANGLE.down, Math.min(1, k * 1.4))
+    drawSlash(ctx, f.x + 10, f.y - 6, FACE_ANGLE.down + 0.6, Math.max(0, k * 1.4 - 0.15))
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(f.x, f.y, 10 + k * 40, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (f.type === 'claw') {
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#ff5a5a'
+    ctx.lineWidth = 3
+    ctx.lineCap = 'round'
+    for (let i = -1; i <= 1; i++) {
+      const len = Math.min(1, k * 2.4) * 30
+      ctx.beginPath()
+      ctx.moveTo(f.x + 12 + i * 8, f.y - 14)
+      ctx.lineTo(f.x + 12 + i * 8 - len * 0.6, f.y - 14 + len)
+      ctx.stroke()
+    }
+  } else if (f.type === 'fire') {
+    const fly = Math.min(1, k / 0.75)
+    const x = lerp(f.x0, f.x, fly)
+    const y = lerp(f.y0, f.y, fly) - Math.sin(fly * Math.PI) * 30
+    if (fly < 1) drawFireball(ctx, x, y)
+    else {
+      ctx.globalAlpha = 1 - (k - 0.75) / 0.25
+      const g = ctx.createRadialGradient(f.x, f.y, 2, f.x, f.y, 46)
+      g.addColorStop(0, 'rgba(255,240,160,1)')
+      g.addColorStop(0.5, 'rgba(255,120,40,0.8)')
+      g.addColorStop(1, 'rgba(255,60,20,0)')
+      ctx.fillStyle = g
+      ctx.fillRect(f.x - 50, f.y - 50, 100, 100)
+    }
+  } else if (f.type === 'bolt') {
+    drawLightning(ctx, f.x, f.y - 10, 1 - k)
+    ctx.globalAlpha = (1 - k) * 0.35
+    ctx.fillStyle = '#fffbe0'
+    ctx.fillRect(0, 0, STAGE_WIDTH, FIELD_H)
+  } else if (f.type === 'heal') drawHealRings(ctx, f.x, f.y - 4, k, '#7ee787')
+  else if (f.type === 'item') drawHealRings(ctx, f.x, f.y - 4, k, '#ffe066')
+  else if (f.type === 'brave') {
+    ctx.globalAlpha = 1 - k
+    ctx.fillStyle = '#ff9f43'
+    for (let i = 0; i < 3; i++) {
+      const ax = f.x - 18 + i * 18
+      const ay = f.y + 10 - k * 60 - i * 6
+      ctx.beginPath()
+      ctx.moveTo(ax, ay - 10)
+      ctx.lineTo(ax + 7, ay)
+      ctx.lineTo(ax - 7, ay)
+      ctx.closePath()
+      ctx.fill()
+      ctx.fillRect(ax - 2.5, ay, 5, 10)
+    }
+  } else if (f.type === 'guard') {
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#9ecbff'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.arc(f.x, f.y - 16, 20 + k * 26, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (f.type === 'note') {
+    const x = lerp(f.x0, f.x, k)
+    const y = lerp(f.y0, f.y, k) - Math.sin(k * Math.PI) * 24
+    ctx.font = 'bold 22px serif'
+    ctx.textAlign = 'center'
+    textOutlined(ctx, '♪', x, y, '#bfe3ff', 'rgba(20,40,90,0.9)', 3)
+  } else if (f.type === 'song') {
+    ctx.font = 'bold 18px serif'
+    ctx.textAlign = 'center'
+    for (let i = 0; i < 8; i++) {
+      const kk = (k * 1.4 + i / 8) % 1
+      const ang = i * 0.8 + k * 2
+      ctx.globalAlpha = Math.min(1, (1 - k) * 2) * (1 - kk * 0.6)
+      const x = f.x + Math.cos(ang) * (16 + kk * 70)
+      const y = f.y - kk * 60 + Math.sin(ang * 1.7) * 8
+      textOutlined(ctx, i % 2 ? '♫' : '♪', x, y, SONG_COLORS[i % 4], 'rgba(20,40,90,0.8)', 3)
+    }
+  } else if (f.type === 'spore' || f.type === 'wave' || f.type === 'ring') {
+    const x = lerp(f.x0, f.x, Math.min(1, k * 1.3))
+    const y = lerp(f.y0, f.y, Math.min(1, k * 1.3))
+    if (f.type === 'spore') {
+      ctx.fillStyle = 'rgba(176,124,255,0.85)'
+      for (let i = 0; i < 6; i++) {
+        ctx.beginPath()
+        ctx.arc(x + Math.sin(i * 2.1 + k * 9) * 10, y + Math.cos(i * 1.7 + k * 7) * 8, 3.5, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    } else {
+      ctx.strokeStyle = f.type === 'wave' ? 'rgba(150,70,220,0.9)' : 'rgba(220,230,255,0.85)'
+      ctx.lineWidth = f.type === 'wave' ? 5 : 2.5
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath()
+        ctx.arc(x + i * 10, y, 10 + i * 5, Math.PI * 0.65, Math.PI * 1.35)
+        ctx.stroke()
+      }
+    }
+  } else if (f.type === 'zzz') {
+    ctx.globalAlpha = 1 - k
+    ctx.font = 'bold 16px sans-serif'
+    ctx.textAlign = 'center'
+    textOutlined(ctx, 'Z z', f.x + k * 14, f.y - k * 24, '#cfe3ff', 'rgba(0,0,0,0.6)', 3)
+  } else if (f.type === 'spark') {
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#fff3a0'
+    ctx.lineWidth = 2.5
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.6 + k * 4
+      ctx.beginPath()
+      ctx.moveTo(f.x + Math.cos(a) * 8, f.y + Math.sin(a) * 8)
+      ctx.lineTo(f.x + Math.cos(a) * 22, f.y + Math.sin(a) * 22)
+      ctx.stroke()
+    }
+  } else if (f.type === 'charge') {
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#ff6b6b'
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(f.x, f.y - 20, 60 * (1 - k) + 10, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function cmdText(c) {
+  if (!c) return ''
+  const units = store.battle.units
+  const tn = (id) => units.find((u) => u.id === id)?.name || ''
+  if (c.type === 'attack') return `공격 → ${tn(c.target)}`
+  if (c.type === 'skill') {
+    const sk = HERO_SKILLS.find((k) => k.id === c.id)
+    return sk.range === 'self' ? sk.name : `${sk.name} → ${tn(c.target)}`
+  }
+  if (c.type === 'song') return SONGS.find((k) => k.id === c.id).name
+  if (c.type === 'item') return `${c.id === 'herb' ? '약초' : '마나 약'} → ${tn(c.target)}`
+  if (c.type === 'guard') return '방어'
+  return ''
+}
+
+function drawBattle(ctx) {
+  const b = store.battle
+  if (!b.units) return
+  const W = STAGE_WIDTH
+  const actor = currentActor(b)
+  const entries = b.phase === 'command' ? store.battleEntries() : []
+  const selEntry = entries[b.cmd.sel]
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, 0, W, FIELD_H)
+  ctx.clip()
+  drawBattleBackdrop(ctx, W, FIELD_H, animTime, store.level.theme)
+
+  // 지금 고르는 동료의 이동 범위 (근접 공격이 닿는 거리)
+  if (actor && actor.id === 'hero' && !b.auto) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, 150, W, FIELD_H - 150)
+    ctx.clip()
+    ctx.fillStyle = 'rgba(120,200,255,0.10)'
+    ctx.strokeStyle = 'rgba(120,200,255,0.45)'
+    ctx.setLineDash([6, 6])
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.ellipse(actor.x, actor.y + 20, actor.move + 48, (actor.move + 48) * 0.42, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.restore()
+  }
+  // 대상 표시: 발밑 원
+  const tgtId = b.phase === 'command' && b.cmd.menu === 'target' ? selEntry?.target : null
+  const tgt = tgtId ? b.units.find((u) => u.id === tgtId) : null
+  if (tgt) {
+    ctx.strokeStyle = tgt.side === 'enemy' ? 'rgba(255,90,90,0.95)' : 'rgba(120,255,160,0.95)'
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.ellipse(tgt.x, tgt.y + unitScale(tgt) * 14, 30 * (tgt.kind === 'boss' ? 1.6 : 1), 9, 0, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  if (actor) {
+    ctx.fillStyle = 'rgba(255,230,120,0.35)'
+    ctx.beginPath()
+    ctx.ellipse(actor.x, actor.y + 30, 26, 8, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // 유닛: 화면 안쪽(위)부터 그려야 겹침이 맞는다
+  const sorted = [...b.units].sort((p, q) => p.y - q.y)
+  unitRects = []
+  for (const u of sorted) {
+    drawUnit(ctx, u)
+    if (u.alive) {
+      const top = unitTop(u)
+      unitRects.push({ id: u.id, x: u.x - 26 * (u.kind === 'boss' ? 1.6 : 1), y: u.y - top, w: 52 * (u.kind === 'boss' ? 1.6 : 1), h: top + 34 })
+    }
+  }
+  for (const u of sorted) drawUnitOverlay(ctx, u)
+  for (const f of b.fx) drawFx(ctx, f)
+
+  // 커서: 대상 / 지금 행동을 고르는 동료
+  const bounce = Math.sin(animTime * 7) * 4
+  ctx.textAlign = 'center'
+  if (tgt) {
+    ctx.font = 'bold 20px sans-serif'
+    textOutlined(ctx, '▼', tgt.x, tgt.y - unitTop(tgt) - (tgt.side === 'enemy' ? 30 : 8) + bounce, tgt.side === 'enemy' ? '#ff6b6b' : '#7ee787', 'rgba(0,0,0,0.8)', 3)
+  }
+  if (actor && !tgt) {
+    ctx.font = 'bold 18px sans-serif'
+    textOutlined(ctx, '▼', actor.x, actor.y - unitTop(actor) - 6 + bounce, '#ffe066', 'rgba(0,0,0,0.8)', 3)
+  }
+  // 지금 행동 중인 유닛
+  const cur = b.phase === 'exec' && b.cur ? b.units.find((u) => u.id === b.cur) : null
+  if (cur && cur.alive) {
+    ctx.font = 'bold 14px sans-serif'
+    textOutlined(ctx, '▼', cur.x, cur.y - unitTop(cur) - (cur.side === 'enemy' ? 30 : 6), '#fff', 'rgba(0,0,0,0.8)', 3)
   }
 
   // 떠오르는 피해 숫자
+  ctx.font = 'bold 22px sans-serif'
   for (const q of b.pops) {
-    const px = q.side === 'm' ? mx : hx + 10
-    const py = (q.side === 'm' ? my - 30 : hy - 40) - q.t * 34
+    if (q.t < 0) continue
     ctx.globalAlpha = Math.max(0, 1 - q.t / 1.1)
-    ctx.font = 'bold 22px sans-serif'
-    ctx.lineWidth = 4
-    ctx.strokeStyle = 'rgba(0,0,0,0.8)'
-    ctx.strokeText(q.text, px, py)
-    ctx.fillStyle = q.color
-    ctx.fillText(q.text, px, py)
+    textOutlined(ctx, q.text, q.x, q.y - q.t * 34 - Math.max(0, 0.15 - q.t) * 40, q.color)
   }
   ctx.globalAlpha = 1
 
-  // message log (two lines)
-  const logY = 276
-  ctx.fillStyle = 'rgba(0,0,0,0.68)'
-  ctx.fillRect(20, logY, W - 40, 54)
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)'
-  ctx.strokeRect(20.5, logY + 0.5, W - 41, 53)
-  ctx.fillStyle = '#fff'
-  ctx.font = '13px sans-serif'
-  ctx.textAlign = 'center'
-  const logLines = String(b.log).split('\n')
-  const lh = logLines.length > 1 ? 15 : 0
-  logLines.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, W / 2, logY + (logLines.length > 1 ? 18 : 31) + i * lh))
-
-  // status row: HP / MP / state tags / bag
-  const sy = 340
-  barRect(ctx, 20, sy, 170, 15, p.hp / p.maxHp, p.hp / p.maxHp > 0.3 ? '#4caf50' : '#e53935')
-  barRect(ctx, 200, sy, 130, 15, p.mp / p.maxMp, '#3f8fe0')
+  // 라운드 / 행동 순서
   ctx.textAlign = 'left'
-  ctx.fillStyle = '#fff'
-  ctx.font = 'bold 11px sans-serif'
-  ctx.fillText(`용사 HP ${p.hp}/${p.maxHp}`, 25, sy + 12)
-  ctx.fillText(`MP ${p.mp}/${p.maxMp}`, 205, sy + 12)
-  const ptags = []
-  if (p.poison > 0) ptags.push(`☠ 독(${p.poison})`)
-  if (p.weak > 0) ptags.push(`▽ 약화(${p.weak})`)
-  if (p.guard) ptags.push('🛡 방어')
-  ctx.fillStyle = '#d6b8ff'
-  ctx.fillText(ptags.join('  '), 340, sy + 12)
-  if (store.companion.active) {
+  ctx.font = 'bold 12px sans-serif'
+  if (b.round > 0 || b.phase === 'command') textOutlined(ctx, `ROUND ${Math.max(1, b.round + (b.phase === 'command' ? 1 : 0))}`, 12, 20, '#ffe9a8', 'rgba(0,0,0,0.8)', 3)
+  if (b.auto) {
     ctx.textAlign = 'right'
-    ctx.fillStyle = '#ff8fb0'
-    ctx.fillText('♥ 히로인 동행', W - 20, sy + 12)
+    const a = 0.7 + Math.sin(animTime * 5) * 0.3
+    textOutlined(ctx, 'AUTO ▶▶  (아무 키나 누르면 해제)', W - 12, 20, `rgba(120,220,255,${a})`, 'rgba(0,0,0,0.8)', 3)
   }
 
-  // command menu
-  const my0 = 364
+  // 기술 이름 띠
+  if (b.banner) {
+    const t = b.banner.t
+    const a = Math.min(1, t * 6) * Math.min(1, (1.3 - t) * 4)
+    ctx.globalAlpha = Math.max(0, a)
+    const g = ctx.createLinearGradient(W / 2 - 170, 0, W / 2 + 170, 0)
+    g.addColorStop(0, 'rgba(10,14,40,0)')
+    g.addColorStop(0.2, 'rgba(10,14,40,0.85)')
+    g.addColorStop(0.8, 'rgba(10,14,40,0.85)')
+    g.addColorStop(1, 'rgba(10,14,40,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(W / 2 - 170, 40, 340, 32)
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 19px sans-serif'
+    textOutlined(ctx, b.banner.text, W / 2 + (1 - Math.min(1, t * 6)) * 30, 63, b.banner.color, 'rgba(0,0,0,0.9)', 4)
+    ctx.globalAlpha = 1
+  }
+  ctx.restore()
+
+  drawBattlePanel(ctx, b, actor, entries, selEntry)
+}
+
+function drawBattlePanel(ctx, b, actor, entries, selEntry) {
+  const W = STAGE_WIDTH
+  const bg = ctx.createLinearGradient(0, FIELD_H, 0, STAGE_HEIGHT)
+  bg.addColorStop(0, '#141a36')
+  bg.addColorStop(1, '#0a0d1e')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, FIELD_H, W, STAGE_HEIGHT - FIELD_H)
+  ctx.fillStyle = '#6f86d6'
+  ctx.fillRect(0, FIELD_H, W, 2)
+
+  // 메시지
+  const win = (x, y, w, h) => {
+    ctx.fillStyle = 'rgba(20,28,66,0.9)'
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 6)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(160,190,255,0.55)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+  }
+  win(10, 307, W - 20, 40)
+  ctx.textAlign = 'left'
+  ctx.fillStyle = '#f2f5ff'
+  ctx.font = '12.5px sans-serif'
+  wrapText(ctx, b.log, 20, 323, W - 40, 16, 2)
+
+  // 왼쪽: 명령창 / 행동 순서
+  const lx = 10
+  const ly = 353
+  const lw = 236
+  const lh = STAGE_HEIGHT - ly - 8
+  win(lx, ly, lw, lh)
   menuRects = []
-  if (b.turn === 'player') {
-    const entries = store.battleEntries()
-    const rowH = 21
-    ctx.fillStyle = 'rgba(8,10,24,0.82)'
-    ctx.fillRect(20, my0, 286, 148)
-    ctx.fillRect(314, my0, W - 334, 148)
-    ctx.strokeStyle = 'rgba(79,209,255,0.6)'
-    ctx.strokeRect(20.5, my0 + 0.5, 285, 147)
-    ctx.strokeRect(314.5, my0 + 0.5, W - 335, 147)
-    const title = b.menu === 'skill' ? '스킬' : b.menu === 'item' ? '아이템' : '어떻게 할까?'
-    ctx.textAlign = 'left'
-    ctx.fillStyle = '#4fd1ff'
+  ctx.textAlign = 'left'
+  if (b.phase === 'command' && actor && !b.auto) {
+    const title = { skill: '스킬', song: '노래', item: '아이템', target: '대상을 고르세요' }[b.cmd.menu] || '행동'
     ctx.font = 'bold 12px sans-serif'
-    ctx.fillText(title, 30, my0 + 16)
+    ctx.fillStyle = actor.id === 'lumie' ? '#9fd6ff' : '#ffd27a'
+    ctx.fillText(`${actor.name} — ${title}`, lx + 10, ly + 17)
+    const rowH = 19
     entries.forEach((e, i) => {
-      const y = my0 + 20 + i * rowH
-      const sel = i === b.sel
-      menuRects.push({ x: 24, y, w: 278, h: rowH - 2 })
+      const y = ly + 23 + i * rowH
+      const sel = i === b.cmd.sel
+      menuRects.push({ x: lx + 4, y, w: lw - 8, h: rowH - 1 })
       if (sel) {
-        ctx.fillStyle = 'rgba(79,209,255,0.25)'
-        ctx.fillRect(24, y, 278, rowH - 2)
+        ctx.fillStyle = 'rgba(120,170,255,0.3)'
+        ctx.beginPath()
+        ctx.roundRect(lx + 4, y, lw - 8, rowH - 1, 4)
+        ctx.fill()
       }
       ctx.textAlign = 'left'
       ctx.font = (sel ? 'bold ' : '') + '13px sans-serif'
-      ctx.fillStyle = e.enabled ? (sel ? '#fff' : '#d8e6ff') : '#667'
-      ctx.fillText(`${sel ? '▶' : ' '} ${i + 1}. ${e.label}`, 30, y + 15)
+      ctx.fillStyle = e.enabled ? (sel ? '#fff' : '#d8e2ff') : '#5d6688'
+      ctx.fillText(`${sel ? '▶' : '  '} ${i + 1}. ${e.label}`, lx + 10, y + 14)
       ctx.textAlign = 'right'
-      ctx.fillStyle = e.enabled ? '#9ecbff' : '#667'
       ctx.font = '11px sans-serif'
-      ctx.fillText(e.cost, 298, y + 15)
+      ctx.fillStyle = e.enabled ? '#9ecbff' : '#5d6688'
+      ctx.fillText(e.cost, lx + lw - 10, y + 14)
     })
-    const cur = entries[b.sel]
-    if (cur) {
-      ctx.textAlign = 'left'
-      ctx.fillStyle = '#ffe9a8'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.fillText(cur.label, 324, my0 + 22)
-      ctx.fillStyle = '#e8eefc'
+  } else {
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillStyle = '#9fb3ff'
+    const head = b.phase === 'intro' ? '전투 시작!' : b.phase === 'victory' ? '승리!' : b.phase === 'defeat' ? '패배…' : b.phase === 'fled' ? '도망!' : b.auto && b.phase === 'command' ? '오토 전투 중…' : `ROUND ${b.round} — 행동 순서`
+    ctx.fillText(head, lx + 10, ly + 17)
+    if (b.phase === 'exec') {
+      const ord = b.order.map((id) => b.units.find((u) => u.id === id)).filter(Boolean)
+      ord.slice(0, 7).forEach((u, i) => {
+        const done = i < b.orderPos - 1 || (i === b.orderPos - 1 && b.cur !== u.id)
+        const now = u.id === b.cur
+        ctx.font = (now ? 'bold ' : '') + '12px sans-serif'
+        ctx.fillStyle = !u.alive ? '#4c5470' : now ? '#ffe066' : done ? '#7d88aa' : u.side === 'party' ? '#bfe0ff' : '#ffb3b3'
+        ctx.fillText(`${now ? '▶' : i + 1 + '.'} ${u.name}${!u.alive ? ' (쓰러짐)' : ''}`, lx + 12, ly + 37 + i * 17)
+      })
+    } else if (b.phase === 'intro') {
       ctx.font = '12px sans-serif'
-      const words = [...cur.desc]
-      let line = ''
-      let ly = my0 + 44
-      for (const ch of words) {
-        if (ctx.measureText(line + ch).width > W - 354) {
-          ctx.fillText(line, 324, ly)
-          line = ch === ' ' ? '' : ch
-          ly += 17
-        } else line += ch
-      }
-      ctx.fillText(line, 324, ly)
+      ctx.fillStyle = '#d8e2ff'
+      wrapText(ctx, '파티원마다 행동을 고르면, 모두가 속도 순서대로 움직입니다. 근접 공격은 걸어가서 칩니다!', lx + 10, ly + 40, lw - 20, 16, 5)
+    }
+  }
+
+  // 오른쪽: 파티 상태 + 설명
+  const rx = 254
+  const ry = 353
+  const rw = W - rx - 10
+  win(rx, ry, rw, lh)
+  const party = b.units.filter((u) => u.side === 'party')
+  party.forEach((u, i) => {
+    const y = ry + 8 + i * 38
+    const me = actor && actor.id === u.id
+    if (me) {
+      ctx.fillStyle = 'rgba(255,230,120,0.12)'
+      ctx.fillRect(rx + 3, y - 3, rw - 6, 36)
     }
     ctx.textAlign = 'left'
-    ctx.fillStyle = '#8fa0c0'
-    ctx.font = '11px sans-serif'
-    ctx.fillText('↑↓·숫자·클릭 선택 / Esc 뒤로', 324, my0 + 126)
-    ctx.fillText('단축: J 공격 · K 파이어볼 · G 방어 · R 도망', 324, my0 + 141)
-  } else {
-    ctx.fillStyle = 'rgba(8,10,24,0.6)'
-    ctx.fillRect(20, my0, W - 40, 34)
-    ctx.textAlign = 'center'
-    ctx.fillStyle = '#aaa'
-    ctx.font = 'bold 14px sans-serif'
-    ctx.fillText('...', W / 2, my0 + 22)
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillStyle = !u.alive ? '#7d6a6a' : u.id === 'lumie' ? '#9fd6ff' : '#ffd27a'
+    ctx.fillText(`${me ? '▶' : ''}${u.name}${!u.alive ? ' (쓰러짐)' : ''}`, rx + 10, y + 12)
+    const hpR = u.hp / u.maxHp
+    barRect(ctx, rx + 74, y + 2, 120, 11, hpR, hpR > 0.3 ? '#4caf50' : '#e53935')
+    barRect(ctx, rx + 200, y + 2, 72, 11, u.mp / u.maxMp, '#3f8fe0')
+    ctx.font = 'bold 9.5px sans-serif'
+    ctx.fillStyle = '#fff'
+    ctx.fillText(`HP ${u.hp}/${u.maxHp}`, rx + 78, y + 11)
+    ctx.fillText(`MP ${u.mp}/${u.maxMp}`, rx + 204, y + 11)
+    const tags = []
+    if (u.guard) tags.push('🛡방어')
+    if (u.brave > 0) tags.push(`용기${u.brave}`)
+    if (u.poison > 0) tags.push(`독${u.poison}`)
+    if (u.weak > 0) tags.push(`약화${u.weak}`)
+    ctx.font = '10.5px sans-serif'
+    ctx.fillStyle = '#d6b8ff'
+    ctx.fillText(tags.join(' '), rx + 278, y + 11)
+    const c = b.cmd.commands[u.id]
+    if (b.phase === 'command' && c) {
+      ctx.fillStyle = '#9fe6b0'
+      ctx.font = '11px sans-serif'
+      ctx.fillText(`✓ ${cmdText(c)}`, rx + 74, y + 27)
+    } else {
+      ctx.fillStyle = '#8f9bc4'
+      ctx.font = '10.5px sans-serif'
+      ctx.fillText(u.id === 'hero' ? `ATK ${u.atk}${u.brave > 0 ? ' ×1.4' : ''}${u.weak > 0 ? ' ×0.7' : ''} · 이동 ${u.move}` : `노래하는 동료 · 노래는 거리 상관없음`, rx + 74, y + 27)
+    }
+  })
+  const dy = ry + 10 + party.length * 38
+  ctx.textAlign = 'left'
+  if (b.phase === 'command' && selEntry && !b.auto) {
+    ctx.fillStyle = '#ffe9a8'
+    ctx.font = 'bold 12px sans-serif'
+    ctx.fillText(selEntry.label, rx + 10, dy + 6)
+    ctx.fillStyle = '#e8eefc'
+    ctx.font = '11.5px sans-serif'
+    wrapText(ctx, selEntry.desc, rx + 10, dy + 22, rw - 20, 15, party.length > 1 ? 2 : 4)
   }
+  ctx.fillStyle = '#7d8bb5'
+  ctx.font = '10px sans-serif'
+  ctx.fillText('↑↓·숫자·클릭 선택 · Enter 결정 · Esc 뒤로 · 적 클릭=대상', rx + 10, ry + lh - 20)
+  ctx.fillText('단축키 J 공격 · K 파이어볼 · L 노래 · G 방어 · O 오토 · R 도망', rx + 10, ry + lh - 7)
 }
 
 function drawStats(ctx) {
@@ -632,7 +1020,7 @@ function drawStats(ctx) {
     `공격력: ${p.attack} (마을 보너스 +${town.bonusAttack})`,
     `처치 수: ${store.kills}`,
     `코인: ${town.coins}`,
-    `동료: ${store.companion.active ? '히로인과 함께 싸운다' : '없음'}`,
+    `동료: ${store.companion.active ? `노래하는 루미에 (HP ${store.companion.hp}/${store.companion.maxHp})` : '없음'}`,
     `임무: ${town.quest || '없음'}`,
   ]
   lines.forEach((line, i) => ctx.fillText(line, x + 16, y + 52 + i * 22))
@@ -708,7 +1096,7 @@ onUnmounted(() => {
   <div class="rpg-game">
     <canvas ref="canvasRef" :width="STAGE_WIDTH" :height="STAGE_HEIGHT" @mousemove="onCanvasMove" @click="onCanvasClick"></canvas>
     <div class="controls">
-      WASD/방향키 이동 · 숲길 양 끝으로 나가면 다른 마을로 · 몬스터와 부딪히면 전투 시작 · 전투 메뉴: 공격/스킬(MP)/방어/아이템/도망 (↑↓·숫자·클릭, Esc 뒤로) · 적이 힘을 모으면 방어! · Q 약초 · I 스탯 보기 · M 음악 켜기/끄기 · Esc 마을로 돌아가기
+      WASD/방향키 이동 · 몬스터와 부딪히면 횡전투 시작 · 전투: 파티원마다 행동을 고르면 모두가 속도 순서대로 움직인다 (↑↓·숫자·클릭, 적을 직접 클릭해도 대상 선택, Esc 뒤로) · 근접 공격은 멀면 다가가기만 한다 · 적이 힘을 모으면 방어! · O 오토 · Q 약초 · I 스탯 · M 음악 · Esc 마을로
     </div>
   </div>
 </template>

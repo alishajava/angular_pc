@@ -25,6 +25,7 @@ jobs:
         with:
           node-version: 20
       - run: npm ci
+      - run: npm test
       - run: npm run build -- --base=/angular_pc/
       - run: npm ci
         working-directory: 3d-prototype

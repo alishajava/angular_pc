@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive, ref, shallowRef } from 'vue'
 import { parseGrid, canMoveTo as canMoveToTile, tileCenter as tileCenterOf } from '../mapUtils'
 import { useTownStore } from './town'
+import * as B from '../battle'
 
 // One continuous dungeon made of 3 connected maze sections, stacked
 // vertically and joined by a single-tile gap in the shared border row.
@@ -128,78 +129,24 @@ const PLAYER_SPEED = 130
 export const PLAYER_MAX_HP = 30
 export const PLAYER_BASE_ATTACK = 8
 
-const FIREBALL_DAMAGE = 12
 export const PLAYER_MAX_MP = 20
-const GUARD_RATE = 0.4 // 방어 자세일 때 받는 피해 비율
-const POISON_DAMAGE = 3
 const HERB_HEAL = 15
-const MANA_HEAL = 8
-
-// 전투 스킬 (MP를 쓴다). key: 숫자 키 단축 안내
-export const SKILLS = [
-  { id: 'power', name: '강타', mp: 4, desc: '공격력의 1.8배 피해를 준다.' },
-  { id: 'multi', name: '연속 베기', mp: 5, desc: '3번 연달아 벤다. (각 0.6배)' },
-  { id: 'fire', name: '파이어볼', mp: 6, desc: '12 피해 + 화상(2턴간 매 턴 3 피해).' },
-  { id: 'bolt', name: '낙뢰', mp: 8, desc: '20 피해 + 50% 확률로 기절시킨다.' },
-  { id: 'heal', name: '치유', mp: 6, desc: 'HP 18 회복, 독을 치료한다.' },
-]
-
-// 몬스터 행동. mult: 기본 피해 배율 / status: 맞으면 걸리는 상태 / drain: 준 피해의 절반 회복 /
-// charge: 이번 턴은 힘을 모으고 다음 턴 해당 기술을 쓴다 (예고가 보인다 → 방어로 대비!)
-const MOVES = {
-  slam: { name: '몸통박치기', mult: 1.0 },
-  splash: { name: '끈적이 튀기기', mult: 0.6, status: 'weak', text: '끈적한 점액이 묻어 몸이 둔해졌다! (공격력 감소)' },
-  bite: { name: '물어뜯기', mult: 1.0 },
-  fang: { name: '필살 물어뜯기', mult: 2.2 },
-  howl: { name: '송곳니를 드러냈다', charge: 'fang', tele: '송곳니를 드러내고 으르렁거린다…! 다음 턴에 큰 공격이 온다!' },
-  sip: { name: '흡혈', mult: 0.8, drain: true },
-  screech: { name: '초음파', mult: 0.4, status: 'weak', text: '초음파에 머리가 울린다! (공격력 감소)' },
-  spore: { name: '독 포자', mult: 0.5, status: 'poison', text: '독 포자를 들이마셨다! (독)' },
-  slash: { name: '베기', mult: 1.0 },
-  smash: { name: '내려찍기', mult: 2.0 },
-  wind: { name: '힘을 모은다', charge: 'smash', tele: '무기를 높이 치켜들었다…! 다음 턴에 강력한 일격이 온다!' },
-  wave: { name: '암흑 파동', mult: 1.2, status: 'poison', text: '암흑 파동에 중독되었다! (독)' },
-  doom: { name: '파멸의 기운을 모은다', charge: 'doomstrike', tele: '보스가 파멸의 기운을 모으고 있다…! 방어하지 않으면 위험하다!' },
-  doomstrike: { name: '파멸의 일격', mult: 2.3 },
-}
-const MOVE_TABLE = {
-  slime: [['slam', 3], ['splash', 2]],
-  wolf: [['bite', 3], ['howl', 2]],
-  bat: [['sip', 3], ['screech', 2]],
-  mushroom: [['slam', 2], ['spore', 3]],
-  normal: [['slash', 3], ['wind', 2]],
-  boss: [['slash', 3], ['wave', 2], ['doom', 2]],
-}
-function monsterTableKey(m) {
-  if (m.isBoss) return 'boss'
-  return MOVE_TABLE[m.kind] ? m.kind : 'normal'
-}
-function pickMove(m) {
-  const table = MOVE_TABLE[monsterTableKey(m)]
-  const total = table.reduce((a, [, w]) => a + w, 0)
-  let r = Math.random() * total
-  for (const [id, w] of table) {
-    r -= w
-    if (r <= 0) return id
-  }
-  return table[0][0]
-}
 
 const MONSTER_HALF = 10
 const MONSTER_SPEED = 65
 const MONSTER_DETECT_RADIUS = 160
 const MONSTER_MAX_HP = 14
 const MONSTER_DAMAGE = 6
-const BOSS_MAX_HP = 50
+const BOSS_MAX_HP = 55
 const BOSS_DAMAGE = 11
 const POTION_HEAL = 15
 const MONSTER_COIN_REWARD = 5
 const BOSS_COIN_REWARD = 50
-const HEROINE_ATTACK = 6
+export const HEROINE_MAX_HP = 22
+export const HEROINE_MAX_MP = 24
+const HEROINE_ATTACK = 4
 
-const FLEE_COOLDOWN = 1.0 // grace period before a fled-from monster can re-engage
-const PLAYER_TURN_DELAY = 0.8 // pause after the player's action before the monster replies
-const END_TURN_DELAY = 1.0 // pause after victory/defeat/flee before returning control
+const FLEE_COOLDOWN = 1.5 // grace period before a fled-from monster can re-engage
 
 // Hand-placed spawn points (col, row) on floor tiles of MAP above.
 // The boss waits in the farthest corner from the entrance (deepest,
@@ -226,16 +173,6 @@ const POTION_SPAWNS = [
 ]
 const PLAYER_START = [1, 1]
 
-// 받침이 있으면 '이', 없으면 '가'
-function hasFinalConsonant(word) {
-  const code = word.charCodeAt(word.length - 1) - 0xac00
-  return code >= 0 && code % 28 !== 0
-}
-
-function rollDamage(base) {
-  return Math.max(1, base + Math.floor(Math.random() * 5) - 2)
-}
-
 export const useRpgStore = defineStore('rpg', () => {
   const player = reactive({
     x: 0,
@@ -260,7 +197,7 @@ export const useRpgStore = defineStore('rpg', () => {
   const entrySide = ref('west')
   const monsters = reactive([])
   const potions = reactive([])
-  const companion = reactive({ active: false })
+  const companion = reactive({ active: false, hp: HEROINE_MAX_HP, maxHp: HEROINE_MAX_HP, mp: HEROINE_MAX_MP, maxMp: HEROINE_MAX_MP })
   const kills = ref(0)
   const phase = ref('ready') // ready | playing | cleared | gameOver
   const message = ref('DUNGEON')
@@ -269,21 +206,8 @@ export const useRpgStore = defineStore('rpg', () => {
   const toastTimer = ref(0)
   const ending = ref('')
 
-  // Dragon-Quest-style turn-based battle, entered when a roaming monster
-  // catches the player on the dungeon map.
-  const battle = reactive({
-    active: false,
-    monsterIndex: -1,
-    turn: 'player', // player | monsterPending | victory | defeat | fled
-    log: '',
-    timer: 0,
-    menu: 'main', // main | skill | item
-    sel: 0,
-    pops: [], // 떠오르는 피해 숫자
-    effect: null, // 'attack' | 'power' | 'multi' | 'fire' | 'bolt' | 'heal' | 'guard' | 'item' | null
-    effectTimer: 0,
-    actionId: 0,
-  })
+  // 횡전투(사이드뷰) 라운드제 전투. 상태와 규칙은 ../battle.js 에 있고, 여기선 시작·보상만 다룬다.
+  const battle = reactive({ active: false })
 
   function startGame(key = 'dungeon', entry = 'west') {
     const town = useTownStore()
@@ -308,6 +232,8 @@ export const useRpgStore = defineStore('rpg', () => {
     bag.mana = 0
     mpRegenT = 0
     companion.active = town.companionJoined
+    companion.hp = companion.maxHp
+    companion.mp = companion.maxMp
 
     monsters.length = 0
     const spawns = key === 'forest' ? FOREST_SPAWNS : MONSTER_SPAWNS
@@ -340,7 +266,7 @@ export const useRpgStore = defineStore('rpg', () => {
     ending.value = ''
     phase.value = 'ready'
     phaseTimer.value = 1.0
-    battle.active = false
+    resetBattle({ active: false })
   }
 
   function canMoveTo(x, y, half) {
@@ -351,389 +277,119 @@ export const useRpgStore = defineStore('rpg', () => {
     return monsters.some((m) => Math.hypot(x - m.x, y - m.y) < half + MONSTER_HALF)
   }
 
-  const monsterName = (m) => (m.isBoss ? '보스' : KIND_NAMES[m.kind] || '몬스터')
+  function resetBattle(st) {
+    for (const k of Object.keys(battle)) delete battle[k]
+    Object.assign(battle, st)
+  }
+
+  const FOREST_KIND_LIST = Object.keys(FOREST_KINDS)
+  // 부딪힌 몬스터를 앞세운 적 무리를 만든다. 동료가 없으면 무리를 작게.
+  function enemyGroup(m) {
+    const extraMax = companion.active ? 2 : 1
+    if (m.isBoss) {
+      const n = companion.active ? 2 : 0
+      return [{ kind: 'boss', hp: m.hp, maxHp: m.maxHp, dmg: m.damage, coin: m.coinReward }, ...Array.from({ length: n }, () => ({ kind: 'normal', scale: 0.7 }))]
+    }
+    const kind = m.kind || 'normal'
+    const group = [{ kind, hp: m.hp, maxHp: m.maxHp, dmg: m.damage, coin: m.coinReward }]
+    const r = Math.random()
+    const extras = Math.min(extraMax, r < 0.42 ? 0 : r < 0.86 ? 1 : 2)
+    for (let i = 0; i < extras; i++) {
+      const k = levelKey.value === 'forest' ? (Math.random() < 0.55 ? kind : FOREST_KIND_LIST[Math.floor(Math.random() * FOREST_KIND_LIST.length)]) : 'normal'
+      group.push({ kind: k, scale: 0.7 })
+    }
+    return group
+  }
 
   function startBattle(index) {
     const m = monsters[index]
-    battle.active = true
-    battle.monsterIndex = index
-    battle.turn = 'player'
-    const name = monsterName(m)
-    battle.log = `${name}${hasFinalConsonant(name) ? '이' : '가'} 나타났다!`
-    battle.timer = 0
-    battle.menu = 'main'
-    battle.sel = 0
-    battle.pops = []
-    battle.effect = null
-    battle.effectTimer = 0
-    m.burn = 0
-    m.stun = false
-    m.charged = null
-    player.guard = false
+    const st = B.createBattle({
+      hero: { hp: player.hp, maxHp: player.maxHp, mp: player.mp, maxMp: player.maxMp, atk: player.attack, poison: player.poison, weak: player.weak },
+      heroine: companion.active ? { hp: Math.max(1, companion.hp), maxHp: companion.maxHp, mp: companion.mp, maxMp: companion.maxMp, atk: HEROINE_ATTACK + Math.floor(player.attack / 6) } : null,
+      enemies: enemyGroup(m),
+      bag,
+      canFlee: !m.isBoss,
+      auto: battleAuto,
+    })
+    st.monsterIndex = index
+    resetBattle(st)
+  }
+  let battleAuto = false
+
+  // ---- 전투 명령 (컴포넌트가 부른다) ----
+  const battleEntries = () => (battle.active ? B.entries(battle) : [])
+  const battleChoose = (i) => battle.active && B.choose(battle, i)
+  const battleBack = () => battle.active && B.back(battle)
+  const battleMove = (d) => battle.active && B.moveSel(battle, d)
+  const battleShortcut = (name) => battle.active && B.shortcut(battle, name)
+  const battleClickUnit = (id) => battle.active && B.clickUnit(battle, id)
+  function battleStopAuto() {
+    if (!battle.active || !battle.auto) return false
+    battle.auto = false
+    battleAuto = false
+    battle.log = '오토 해제! 다음 라운드부터 직접 고른다.'
+    return true
   }
 
-  function pop(side, text, color = '#fff') {
-    battle.pops.push({ side, text, color, t: 0 })
-  }
-
-  const playerAtk = () => Math.max(1, Math.round(player.attack * (player.weak > 0 ? 0.7 : 1)))
-  const canAct = () => battle.active && battle.turn === 'player'
-
-  function hitMonster(m, dmg) {
-    m.hp -= dmg
-    pop('m', String(dmg), '#ffd166')
-  }
-
-  function setEffect(name, t = 0.35) {
-    battle.effect = name
-    battle.effectTimer = t
-    battle.actionId++
-  }
-
-  function battleAttack() {
-    if (!canAct()) return
-    const m = monsters[battle.monsterIndex]
-    const dmg = rollDamage(playerAtk())
-    hitMonster(m, dmg)
-    battle.log = `용사의 공격! ${dmg}의 피해를 입혔다!${player.weak > 0 ? ' (둔해진 몸이라 약하다)' : ''}`
-    setEffect('attack', 0.3)
-    advanceAfterPlayerAction(m)
-  }
-
-  function battleSkill(id) {
-    if (!canAct()) return
-    const sk = SKILLS.find((k) => k.id === id)
-    if (!sk) return
-    if (player.mp < sk.mp) {
-      battle.log = 'MP가 부족하다!'
-      return
-    }
-    const m = monsters[battle.monsterIndex]
-    player.mp -= sk.mp
-    battle.menu = 'main'
-    battle.sel = 0
-    if (id === 'power') {
-      const dmg = rollDamage(Math.round(playerAtk() * 1.8))
-      hitMonster(m, dmg)
-      battle.log = `강타! 온 힘을 실어 내리쳤다! ${dmg}의 피해!`
-      setEffect('power', 0.35)
-    } else if (id === 'multi') {
-      const hits = [0, 1, 2].map(() => rollDamage(Math.round(playerAtk() * 0.6)))
-      hits.forEach((d, i) => setTimeout(() => pop('m', String(d), '#ffd166'), i * 90))
-      m.hp -= hits.reduce((a, d) => a + d, 0)
-      battle.log = `연속 베기! ${hits.join(' + ')} = ${hits.reduce((a, d) => a + d, 0)}의 피해!`
-      setEffect('multi', 0.45)
-    } else if (id === 'fire') {
-      const dmg = rollDamage(FIREBALL_DAMAGE)
-      hitMonster(m, dmg)
-      m.burn = 2
-      battle.log = `파이어볼! ${dmg}의 피해! 적이 불타오른다! (화상)`
-      setEffect('fire', 0.35)
-    } else if (id === 'bolt') {
-      const dmg = rollDamage(20)
-      hitMonster(m, dmg)
-      const stunned = Math.random() < 0.5 && m.hp > 0
-      if (stunned) m.stun = true
-      battle.log = `낙뢰! 번개가 내리꽂혔다! ${dmg}의 피해!${stunned ? ' 적이 감전되어 움직이지 못한다!' : ''}`
-      setEffect('bolt', 0.4)
-    } else if (id === 'heal') {
-      const before = player.hp
-      player.hp = Math.min(player.maxHp, player.hp + 18)
-      const cured = player.poison > 0
-      player.poison = 0
-      pop('p', `+${player.hp - before}`, '#7ee787')
-      battle.log = `치유! HP를 ${player.hp - before} 회복했다.${cured ? ' 독도 치료했다!' : ''}`
-      setEffect('heal', 0.5)
-    }
-    advanceAfterPlayerAction(m)
-  }
-  const battleFireball = () => battleSkill('fire')
-
-  function battleGuard() {
-    if (!canAct()) return
-    const m = monsters[battle.monsterIndex]
-    player.guard = true
-    player.mp = Math.min(player.maxMp, player.mp + 3)
-    battle.menu = 'main'
-    battle.sel = 0
-    battle.log = '용사는 방어 자세를 취했다! (받는 피해 감소, MP +3, 반격 기회)'
-    setEffect('guard', 0.4)
-    advanceAfterPlayerAction(m, true)
-  }
-
-  function battleItem(id) {
-    if (!canAct()) return
-    const m = monsters[battle.monsterIndex]
-    if (id === 'herb') {
-      if (bag.herb <= 0) return void (battle.log = '약초가 없다!')
-      if (player.hp >= player.maxHp) return void (battle.log = 'HP가 이미 가득 차 있다!')
-      bag.herb--
-      const before = player.hp
-      player.hp = Math.min(player.maxHp, player.hp + HERB_HEAL)
-      pop('p', `+${player.hp - before}`, '#7ee787')
-      battle.log = `약초를 먹었다! HP를 ${player.hp - before} 회복했다. (남은 약초 ${bag.herb})`
-    } else if (id === 'mana') {
-      if (bag.mana <= 0) return void (battle.log = '마나 약이 없다!')
-      if (player.mp >= player.maxMp) return void (battle.log = 'MP가 이미 가득 차 있다!')
-      bag.mana--
-      const before = player.mp
-      player.mp = Math.min(player.maxMp, player.mp + MANA_HEAL)
-      pop('p', `MP+${player.mp - before}`, '#7fc8ff')
-      battle.log = `마나 약을 마셨다! MP를 ${player.mp - before} 회복했다. (남은 마나 약 ${bag.mana})`
-    } else return
-    battle.menu = 'main'
-    battle.sel = 0
-    setEffect('item', 0.3)
-    advanceAfterPlayerAction(m)
-  }
-
-  function battleFlee() {
-    if (!canAct()) return
-    const m = monsters[battle.monsterIndex]
-    battle.menu = 'main'
-    battle.sel = 0
-    if (m.isBoss) {
-      battle.log = '보스에게서는 도망칠 수 없다!'
-      battle.turn = 'monsterPending'
-      battle.timer = PLAYER_TURN_DELAY
-      return
-    }
-    if (Math.random() < 0.75) {
-      battle.turn = 'fled'
-      battle.log = '도망쳤다!'
-      battle.timer = END_TURN_DELAY
-    } else {
-      battle.log = '도망칠 수 없었다!'
-      battle.turn = 'monsterPending'
-      battle.timer = PLAYER_TURN_DELAY
-    }
-  }
-
-  // ---- 메뉴: 커맨드 목록과 선택 ----
-  function battleEntries() {
-    if (battle.menu === 'skill') {
-      return [
-        ...SKILLS.map((k) => ({ id: 'skill:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: player.mp >= k.mp })),
-        { id: 'back', label: '뒤로', cost: '', desc: '메인 메뉴로 돌아간다.', enabled: true },
-      ]
-    }
-    if (battle.menu === 'item') {
-      return [
-        { id: 'item:herb', label: '약초', cost: `x${bag.herb}`, desc: `HP ${HERB_HEAL} 회복.`, enabled: bag.herb > 0 && player.hp < player.maxHp },
-        { id: 'item:mana', label: '마나 약', cost: `x${bag.mana}`, desc: `MP ${MANA_HEAL} 회복.`, enabled: bag.mana > 0 && player.mp < player.maxMp },
-        { id: 'back', label: '뒤로', cost: '', desc: '메인 메뉴로 돌아간다.', enabled: true },
-      ]
-    }
-    const boss = monsters[battle.monsterIndex]?.isBoss
-    return [
-      { id: 'attack', label: '공격', cost: '', desc: `기본 공격. 약 ${playerAtk()} 피해.`, enabled: true },
-      { id: 'menu:skill', label: '스킬', cost: `MP ${player.mp}/${player.maxMp}`, desc: '강타·연속 베기·파이어볼·낙뢰·치유. MP를 쓴다.', enabled: true },
-      { id: 'guard', label: '방어', cost: '', desc: '받는 피해 60% 감소, MP +3, 30% 확률로 반격. 적이 힘을 모을 때 효과적!', enabled: true },
-      { id: 'menu:item', label: '아이템', cost: `약초 ${bag.herb} · 마나 ${bag.mana}`, desc: '약초로 HP, 마나 약으로 MP를 회복한다.', enabled: true },
-      { id: 'flee', label: '도망', cost: boss ? '불가' : '75%', desc: boss ? '보스에게서는 도망칠 수 없다.' : '75% 확률로 도망친다.', enabled: !boss },
-    ]
-  }
-
-  function battleChoose(index) {
-    if (!canAct()) return
-    const e = battleEntries()[index]
-    if (!e) return
-    if (!e.enabled) {
-      battle.log = e.cost.startsWith('MP') ? 'MP가 부족하다!' : e.label === '도망' ? '보스에게서는 도망칠 수 없다!' : `${e.label}을(를) 쓸 수 없다!`
-      return
-    }
-    if (e.id === 'attack') battleAttack()
-    else if (e.id === 'guard') battleGuard()
-    else if (e.id === 'flee') battleFlee()
-    else if (e.id === 'back') battleBack()
-    else if (e.id.startsWith('menu:')) {
-      battle.menu = e.id.slice(5)
-      battle.sel = 0
-    } else if (e.id.startsWith('skill:')) battleSkill(e.id.slice(6))
-    else if (e.id.startsWith('item:')) battleItem(e.id.slice(5))
-  }
-  function battleBack() {
-    if (battle.menu === 'main') return
-    battle.menu = 'main'
-    battle.sel = 0
-  }
-  function battleMove(delta) {
-    const n = battleEntries().length
-    battle.sel = (battle.sel + delta + n) % n
-  }
-
-  function advanceAfterPlayerAction(m, skipDamage = false) {
-    void skipDamage
-    if (m.hp <= 0) {
-      battle.turn = 'victory'
-      battle.timer = END_TURN_DELAY
-    } else if (companion.active) {
-      battle.turn = 'companionPending'
-      battle.timer = PLAYER_TURN_DELAY
-    } else {
-      battle.turn = 'monsterPending'
-      battle.timer = PLAYER_TURN_DELAY
-    }
-  }
-
-  function resolveCompanionTurn() {
-    const m = monsters[battle.monsterIndex]
-    const r = Math.random()
-    if (player.hp / player.maxHp < 0.4) {
-      const before = player.hp
-      player.hp = Math.min(player.maxHp, player.hp + 12)
-      pop('p', `+${player.hp - before}`, '#7ee787')
-      battle.log = `히로인의 치유 마법! HP를 ${player.hp - before} 회복했다.`
-      battle.effect = 'heal'
-      battle.effectTimer = 0.4
-      battle.actionId++
-    } else if (r < 0.25) {
-      player.mp = Math.min(player.maxMp, player.mp + 3)
-      pop('p', 'MP+3', '#7fc8ff')
-      battle.log = '히로인의 응원! 힘이 솟는다. (MP +3)'
-    } else {
-      const dmg = rollDamage(HEROINE_ATTACK)
-      hitMonster(m, dmg)
-      battle.log = `히로인의 공격! ${dmg}의 피해를 입혔다!`
-    }
-    if (m.hp <= 0) {
-      battle.turn = 'victory'
-      battle.timer = END_TURN_DELAY
-    } else {
-      battle.turn = 'monsterPending'
-      battle.timer = PLAYER_TURN_DELAY
-    }
-  }
-
-  function resolveMonsterTurn() {
-    const m = monsters[battle.monsterIndex]
-    const name = monsterName(m)
-    const lines = []
-
-    // 화상
-    if (m.burn > 0) {
-      m.burn--
-      m.hp -= 3
-      pop('m', '3', '#ff8a4c')
-      lines.push('화상으로 3의 피해!')
-      if (m.hp <= 0) {
-        battle.log = lines.join(' ') + ` ${name}${hasFinalConsonant(name) ? '이' : '가'} 쓰러졌다!`
-        battle.turn = 'victory'
-        battle.timer = END_TURN_DELAY
-        return
-      }
-    }
-
-    if (m.stun) {
-      m.stun = false
-      lines.push(`${name}${hasFinalConsonant(name) ? '은' : '는'} 감전되어 움직이지 못한다!`)
-      m.charged = null
-    } else {
-      const moveId = m.charged || pickMove(m)
-      m.charged = null
-      const mv = MOVES[moveId]
-      if (mv.charge) {
-        m.charged = mv.charge
-        lines.push(mv.tele)
-      } else {
-        const enraged = m.isBoss && m.hp / m.maxHp < 0.5
-        let dmg = rollDamage(Math.round(m.damage * mv.mult * (enraged ? 1.25 : 1)))
-        let guarded = false
-        if (player.guard) {
-          dmg = Math.max(1, Math.round(dmg * GUARD_RATE))
-          guarded = true
-        }
-        player.hp = Math.max(0, player.hp - dmg)
-        pop('p', String(dmg), guarded ? '#9ecbff' : '#ff6b6b')
-        lines.push(`${name}의 ${mv.name}! ${dmg}의 피해를 받았다!${guarded ? ' (방어!)' : ''}${enraged ? ' (분노 상태)' : ''}`)
-        if (mv.drain) {
-          const heal = Math.max(1, Math.floor(dmg / 2))
-          m.hp = Math.min(m.maxHp, m.hp + heal)
-          lines.push(`피를 빨아 HP를 ${heal} 회복했다!`)
-        }
-        if (player.hp > 0 && mv.status === 'poison' && !guarded) {
-          player.poison = 3
-          lines.push(mv.text)
-        } else if (player.hp > 0 && mv.status === 'weak' && !guarded) {
-          player.weak = 2
-          lines.push(mv.text)
-        }
-        if (player.guard && player.hp > 0 && Math.random() < 0.3) {
-          const c = rollDamage(Math.round(playerAtk() * 0.7))
-          hitMonster(m, c)
-          lines.push(`반격! ${c}의 피해를 입혔다!`)
-        }
-      }
-    }
-    player.guard = false
-
-    // 독
-    if (player.hp > 0 && player.poison > 0) {
-      player.poison--
-      const d = Math.min(POISON_DAMAGE, player.hp - 1)
-      if (d > 0) {
-        player.hp -= d
-        pop('p', String(d), '#b07cff')
-        lines.push(`독 ${d}의 피해!`)
-      }
-    }
-    if (player.weak > 0 && !lines.some((l) => l.includes('공격력 감소'))) player.weak--
-
-    battle.log = lines.slice(0, 3).join('\n')
-    if (player.hp <= 0) {
-      battle.turn = 'defeat'
-      battle.timer = END_TURN_DELAY
-    } else if (m.hp <= 0) {
-      battle.turn = 'victory'
-      battle.timer = END_TURN_DELAY
-    } else {
-      battle.turn = 'player'
-      battle.timer = 0
-      battle.menu = 'main'
-      battle.sel = 0
-      player.mp = Math.min(player.maxMp, player.mp + 2)
+  function syncFromBattle() {
+    const h = B.heroOf(battle)
+    player.hp = h.hp
+    player.mp = h.mp
+    player.poison = h.poison
+    player.weak = h.weak
+    const l = battle.units.find((u) => u.id === 'lumie')
+    if (l) {
+      companion.hp = l.hp
+      companion.mp = l.mp
     }
   }
 
   function finishVictory() {
     const m = monsters[battle.monsterIndex]
-    kills.value++
-    useTownStore().addCoins(m.coinReward)
-    if (levelKey.value === 'forest') useTownStore().addForestKill()
+    const rw = B.rewards(battle)
+    const before = kills.value
+    kills.value += rw.count
+    const town = useTownStore()
+    town.addCoins(rw.coins)
+    if (levelKey.value === 'forest') for (let i = 0; i < rw.count; i++) town.addForestKill()
     // 승리 보상: MP 약간 회복, 약초·마나 약을 떨어뜨릴 수 있다
     player.mp = Math.min(player.maxMp, player.mp + 4)
+    companion.mp = Math.min(companion.maxMp, companion.mp + 4)
+    if (companion.hp <= 0) companion.hp = 1 // 쓰러진 루미에는 전투가 끝나면 일어난다
     const drops = []
-    if (Math.random() < (m.isBoss ? 1 : 0.3) && bag.herb < 9) {
+    const extra = rw.count - 1
+    if (Math.random() < (rw.boss ? 1 : 0.3 + extra * 0.1) && bag.herb < 9) {
       bag.herb++
       drops.push('약초')
     }
-    if (Math.random() < (m.isBoss ? 1 : 0.18) && bag.mana < 9) {
+    if (Math.random() < (rw.boss ? 1 : 0.18 + extra * 0.08) && bag.mana < 9) {
       bag.mana++
       drops.push('마나 약')
     }
     player.poison = 0
     player.weak = 0
     player.guard = false
-    if (kills.value % 3 === 0) {
-      player.attack += 1
-      toast.value = 'ATTACK UP!'
+    const ups = Math.floor(kills.value / 3) - Math.floor(before / 3)
+    if (ups > 0) {
+      player.attack += ups
+      toast.value = ups > 1 ? `ATTACK +${ups}!` : 'ATTACK UP!'
       toastTimer.value = 1.4
     } else if (drops.length) {
       toast.value = `${drops.join('·')} 획득!`
       toastTimer.value = 1.4
     }
     monsters.splice(battle.monsterIndex, 1)
-    battle.active = false
+    resetBattle({ active: false })
     if (levelKey.value === 'dungeon' && monsters.length === 0) {
       phase.value = 'cleared'
       message.value = 'DUNGEON CLEARED!'
       ending.value = '던전의 몬스터를 모두 물리쳤다. 마을에 다시 평화가 찾아왔다.'
-      useTownStore().completeQuest()
+      town.completeQuest()
     }
   }
 
   function finishDefeat() {
-    battle.active = false
+    resetBattle({ active: false })
     phase.value = 'gameOver'
     message.value = 'GAME OVER'
     ending.value = levelKey.value === 'forest' ? '용사는 숲길에서 쓰러졌다... 다시 마을에서 정비하자.' : '용사는 쓰러졌다... 던전의 어둠은 계속된다.'
@@ -741,25 +397,23 @@ export const useRpgStore = defineStore('rpg', () => {
 
   function finishFlee() {
     const m = monsters[battle.monsterIndex]
-    m.contactCooldown = FLEE_COOLDOWN
+    const leader = battle.units.find((u) => u.id === 'e0')
+    if (m && leader) m.hp = Math.max(1, leader.hp) // 입힌 피해는 남는다
+    if (m) m.contactCooldown = FLEE_COOLDOWN
+    if (companion.hp <= 0) companion.hp = 1
     player.poison = 0
     player.weak = 0
     player.guard = false
-    battle.active = false
+    resetBattle({ active: false })
   }
 
   function updateBattle(dt) {
-    for (const p of battle.pops) p.t += dt
-    if (battle.pops.length && battle.pops[0].t > 1.1) battle.pops = battle.pops.filter((p) => p.t <= 1.1)
-    if (battle.effectTimer > 0) battle.effectTimer -= dt
-    if (battle.timer <= 0) return
-    battle.timer -= dt
-    if (battle.timer > 0) return
-    if (battle.turn === 'companionPending') resolveCompanionTurn()
-    else if (battle.turn === 'monsterPending') resolveMonsterTurn()
-    else if (battle.turn === 'victory') finishVictory()
-    else if (battle.turn === 'defeat') finishDefeat()
-    else if (battle.turn === 'fled') finishFlee()
+    B.update(battle, dt)
+    battleAuto = battle.auto
+    syncFromBattle()
+    if (battle.done === 'victory') finishVictory()
+    else if (battle.done === 'defeat') finishDefeat()
+    else if (battle.done === 'fled') finishFlee()
   }
 
   // 전투 밖에서 약초 먹기 (Q 키)
@@ -810,6 +464,7 @@ export const useRpgStore = defineStore('rpg', () => {
     if (mpRegenT >= 3) {
       mpRegenT = 0
       if (player.mp < player.maxMp) player.mp++
+      if (companion.mp < companion.maxMp) companion.mp++
     }
 
     for (let i = 0; i < monsters.length; i++) {
@@ -874,13 +529,10 @@ export const useRpgStore = defineStore('rpg', () => {
     startGame,
     update,
     bag,
-    battleAttack,
-    battleFireball,
-    battleSkill,
-    battleGuard,
-    battleItem,
-    battleFlee,
     battleEntries,
+    battleShortcut,
+    battleClickUnit,
+    battleStopAuto,
     battleChoose,
     battleBack,
     battleMove,

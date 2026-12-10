@@ -72,6 +72,23 @@ export function playLevelUp() {
   notes.forEach((freq, i) => tone({ freq, duration: 0.15, type: 'square', volume: 0.1, delay: i * 0.1 }))
 }
 
+// 루미에의 노래: 부드러운 아르페지오
+export function playSong() {
+  const notes = [659.25, 783.99, 987.77, 1174.66, 987.77, 1318.51]
+  notes.forEach((freq, i) => tone({ freq, duration: 0.32, type: 'triangle', volume: 0.07, delay: i * 0.11 }))
+  tone({ freq: 329.63, duration: 0.8, type: 'sine', volume: 0.06 })
+}
+
+export function playNote() {
+  tone({ freq: 1046.5, freqEnd: 1318.51, duration: 0.12, type: 'triangle', volume: 0.08 })
+}
+
+export function playVictory() {
+  const notes = [523.25, 523.25, 523.25, 659.25, 587.33, 698.46, 783.99]
+  const times = [0, 0.1, 0.2, 0.32, 0.5, 0.62, 0.78]
+  notes.forEach((freq, i) => tone({ freq, duration: i === notes.length - 1 ? 0.45 : 0.12, type: 'square', volume: 0.07, delay: times[i] }))
+}
+
 export function playGameOver() {
   const notes = [392, 349.23, 293.66, 196]
   notes.forEach((freq, i) => tone({ freq, duration: 0.3, type: 'sawtooth', volume: 0.14, delay: i * 0.18 }))

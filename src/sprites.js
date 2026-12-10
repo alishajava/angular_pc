@@ -181,23 +181,120 @@ export function drawHero(ctx, x, y, facing = 'down', swing = 0) {
   ctx.restore()
 }
 
+// 루미에: 허리까지 오는 푸른 긴 머리, 흰 블라우스에 푸른 드레스를 입은 노래하는 소녀.
 export function drawHeroine(ctx, x, y, facing = 'down', swing = 0) {
+  const HAIR = '#4a86e0'
+  const HAIR_DARK = '#2f5fb8'
+  const sway = Math.sin(swing * 0.6) * 1.2
   ctx.save()
   ctx.translate(x, y)
   if (facing === 'left') ctx.scale(-1, 1)
-  humanoid(ctx, 0, 0, { skin: '#f2c79b', hair: '#7a2340', outfit: '#e0557a', boots: '#3b2440', eye: '#b0386a', swing })
-  // twin tails
-  ctx.fillStyle = '#7a2340'
-  block(ctx, -11, -14, 4, 12, 2)
-  block(ctx, 7, -14, 4, 12, 2)
-  // hair ribbon
-  ctx.fillStyle = '#ffe066'
-  ctx.fillRect(-3, -19, 6, 2)
-  // small dagger at the hip
-  ctx.fillStyle = '#c9ccd6'
-  ctx.fillRect(-11, -2, 2, 9)
-  ctx.fillStyle = '#8a6a2e'
-  ctx.fillRect(-13, 5, 6, 2)
+  const bob = -Math.abs(swing) * 0.5
+  // 등 뒤로 늘어진 긴 머리 (허리 아래까지, 걸을 때 살랑인다)
+  if (facing !== 'up') {
+    ctx.save()
+    ctx.translate(0, bob)
+    ctx.fillStyle = HAIR_DARK
+    ctx.beginPath()
+    ctx.moveTo(-8.6, -17)
+    ctx.quadraticCurveTo(-13.5, -4, -11.5 + sway, 8)
+    ctx.quadraticCurveTo(-6, 12.5, 0, 11 + sway * 0.4)
+    ctx.quadraticCurveTo(6, 12.5, 11.5 + sway, 8)
+    ctx.quadraticCurveTo(13.5, -4, 8.6, -17)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+  humanoid(ctx, 0, 0, { skin: '#f7d6b8', hair: HAIR, outfit: '#f4f7ff', boots: '#3d64b0', pants: '#eef2ff', eye: '#3168c8', swing })
+  ctx.save()
+  ctx.translate(0, bob)
+  // 푸른 드레스 치마 + 흰 단
+  ctx.fillStyle = '#4f86dc'
+  ctx.beginPath()
+  ctx.moveTo(-8.5, 2)
+  ctx.lineTo(8.5, 2)
+  ctx.lineTo(11.5, 11)
+  ctx.quadraticCurveTo(0, 13.5, -11.5, 11)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'
+  ctx.beginPath()
+  ctx.moveTo(-3, 2)
+  ctx.lineTo(0, 2)
+  ctx.lineTo(-1, 12)
+  ctx.lineTo(-5, 11.6)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#f4f7ff'
+  ctx.beginPath()
+  ctx.moveTo(-11.5, 11)
+  ctx.quadraticCurveTo(0, 13.5, 11.5, 11)
+  ctx.lineTo(11.2, 12.4)
+  ctx.quadraticCurveTo(0, 15, -11.2, 12.4)
+  ctx.closePath()
+  ctx.fill()
+  // 허리 리본
+  ctx.fillStyle = '#2d55a6'
+  ctx.fillRect(-9, 1, 18, 2.2)
+  ctx.beginPath()
+  ctx.moveTo(-1, 2)
+  ctx.lineTo(-5, 6)
+  ctx.lineTo(-2.5, 6.5)
+  ctx.closePath()
+  ctx.fill()
+  // 가슴의 작은 펜던트
+  ctx.fillStyle = '#ffd166'
+  ctx.beginPath()
+  ctx.arc(0, -2, 1.3, 0, Math.PI * 2)
+  ctx.fill()
+  if (facing !== 'up') {
+    // 얼굴 양옆으로 길게 내려오는 앞머리
+    ctx.fillStyle = HAIR
+    ctx.beginPath()
+    ctx.moveTo(-9.2, -16)
+    ctx.quadraticCurveTo(-10.5, -6, -8.5 + sway * 0.5, 1)
+    ctx.lineTo(-6.4, 0)
+    ctx.quadraticCurveTo(-7.6, -8, -6.6, -14)
+    ctx.closePath()
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(9.2, -16)
+    ctx.quadraticCurveTo(10.5, -6, 8.5 + sway * 0.5, 1)
+    ctx.lineTo(6.4, 0)
+    ctx.quadraticCurveTo(7.6, -8, 6.6, -14)
+    ctx.closePath()
+    ctx.fill()
+  }
+  if (facing === 'up') {
+    // 뒷모습: 머리 전체를 덮고 허리까지 내려오는 긴 머리
+    ctx.fillStyle = HAIR
+    ctx.beginPath()
+    ctx.arc(0, -13, 8.6, Math.PI, 0)
+    ctx.quadraticCurveTo(12, -2, 10.5 + sway, 9)
+    ctx.quadraticCurveTo(0, 12.5 + sway * 0.4, -10.5 + sway, 9)
+    ctx.quadraticCurveTo(-12, -2, -8.6, -13)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = HAIR_DARK
+    ctx.lineWidth = 0.8
+    for (const hx of [-4, 0, 4]) {
+      ctx.beginPath()
+      ctx.moveTo(hx, -18)
+      ctx.quadraticCurveTo(hx * 1.4, -4, hx * 1.6 + sway, 9)
+      ctx.stroke()
+    }
+  }
+  // 정수리를 가로지르는 흰 머리띠 + 작은 금빛 장식
+  ctx.strokeStyle = '#ffffff'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.arc(0, -13.6, 7.4, Math.PI * 1.12, Math.PI * 1.88)
+  ctx.stroke()
+  ctx.fillStyle = '#ffd166'
+  ctx.beginPath()
+  ctx.arc(-5.2, -19.2, 1.4, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
   ctx.restore()
 }
 

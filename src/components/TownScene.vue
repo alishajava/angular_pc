@@ -91,7 +91,7 @@ const TYPE_INFO = {
   elder: { label: '촌장' },
   gate: { label: '던전 입구' },
   forestGate: { label: '숲길 →' },
-  heroine: { label: '히로인' },
+  heroine: { label: '루미에' },
 }
 
 // The static scenery (grass, paths, forest, buildings, pond) is painted once
@@ -371,7 +371,7 @@ function drawStats(ctx) {
     `공격력: ${PLAYER_BASE_ATTACK} (+${store.bonusAttack} 보너스) = ${totalAttack}`,
     `최대 체력: ${PLAYER_MAX_HP} (+${store.bonusMaxHp} 보너스) = ${totalMaxHp}`,
     `코인: ${store.coins}`,
-    `동료: ${store.companionJoined ? '히로인과 함께 싸운다' : '없음'}`,
+    `동료: ${store.companionJoined ? '노래하는 루미에와 함께 싸운다' : '없음'}`,
     `임무: ${store.quest || '아직 없음 (촌장에게 말을 걸어보세요)'}`,
   ]
   lines.forEach((line, i) => ctx.fillText(line, x + 16, y + 56 + i * 22))
