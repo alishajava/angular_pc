@@ -1,5 +1,6 @@
 import { sfx, unlockSfx, toggleMute } from './sfx.js'
 import { initCombatState, updateCombat, fireCannon, fireHarpoon, updateBoost, combatStats, WEAPON_UPGRADES, HARPOON, josa } from './combat.js'
+import { PEOPLE, PORTRAIT_FILES, ROLE_LABEL, BOUNTY_KIND, bountyFor } from './people.js'
 import { drawMonsters, drawShots, drawCombatFx, drawBoostTrail, drawCombatHud } from './combatDraw.js'
 
 const canvas = document.getElementById('game')
@@ -176,6 +177,8 @@ function makeInitialState() {
     wasInStorm: false,
     stormCargoTimer: 0,
     ...initCombatState(), // 바다 괴물·대포·작살·부스터
+    bounty: null, // 괴물 퇴치 의뢰 { kind, need, got, reward, giverId, portId }
+    bountyDone: {}, // 의뢰인별 완료 횟수
   }
 }
 let state = makeInitialState()
@@ -214,6 +217,8 @@ function snapshot() {
     nextTyphoonAt: s.nextTyphoonAt,
     kills: s.kills,
     harpoons: s.harpoons,
+    bounty: s.bounty ? { ...s.bounty } : null,
+    bountyDone: { ...s.bountyDone },
   }
 }
 function readSave() {
@@ -270,6 +275,8 @@ function loadGame() {
     nextTyphoonAt: d.nextTyphoonAt ?? fresh.nextTyphoonAt,
     kills: d.kills || 0,
     harpoons: Number.isFinite(d.harpoons) ? d.harpoons : fresh.harpoons,
+    bounty: d.bounty || null,
+    bountyDone: d.bountyDone || {},
     monsterSpawnAt: (d.elapsed || 0) + 6,
     dockedPortId: null,
     ui: null,
@@ -560,6 +567,11 @@ function handleCombatEvents(events) {
     } else if (ev.type === 'lost') showToast(`${josa(ev.name, '을', '를')} 따돌렸다`)
     else if (ev.type === 'kill') {
       state.gold += ev.gold
+      const b = state.bounty
+      if (b && b.got < b.need && (b.kind === 'any' || b.kind === ev.monster.kind)) {
+        b.got++
+        if (b.got >= b.need) setTimeout(() => showToast(`📜 의뢰 달성! ${portById(b.portId).name}의 ${personById(b.giverId).name}에게 보고하자`), 1400)
+      }
       if (ev.boss) sfx.fanfare()
       else sfx.coin()
       showToast(ev.boss ? `🏆 ${josa(ev.name, '을', '를')} 쓰러뜨렸다! +${ev.gold} 골드` : `${ev.name} 퇴치! +${ev.gold} 골드`)
@@ -636,7 +648,7 @@ function openPort(portId) {
   const port = portById(portId)
   recordKnown(portId)
   const lv = Math.min(2, repLevel(portId))
-  state.ui = { portId, tab: 'market', sel: 0, say: GREETINGS[portId][lv], sayAt: nowSec(), talked: false, rumorIdx: 0 }
+  state.ui = { portId, tab: 'market', sel: 0, say: GREETINGS[portId][lv], sayAt: nowSec(), talked: false, rumorIdx: 0, person: 0, chatIdx: 0 }
   sfx.click()
   showToast(`${port.name}에 정박했다`)
 }
@@ -829,7 +841,7 @@ function nextRumor(port) {
   return FLAVOR[port.id][Math.floor(ui.rumorIdx / 3) % 3]
 }
 
-function talkOptions(port) {
+function ownerOptions(port) {
   const c = state.contract
   let contractOpt
   if (c && c.toId === port.id) {
@@ -847,7 +859,7 @@ function talkOptions(port) {
     { label: '술 한 잔 대접하기 (-15G, 친밀도 +2)', enabled: state.gold >= 15 },
   ]
 }
-function talkAction(i) {
+function ownerAction(i) {
   const port = portById(state.ui.portId)
   const ui = state.ui
   if (i === 0) {
@@ -887,6 +899,147 @@ function talkAction(i) {
     say(`고맙네! 답례로 하나 알려주지. ${r.from.name}에서 ${r.good}을(를) 사다 ${r.to.name}에 팔면 개당 ${r.profit}골드쯤 남을 걸세.`)
     recordKnown(r.to.id)
     sfx.coin()
+  }
+}
+
+
+// ---------- 항구 사람들 ----------
+function personById(id) {
+  for (const list of Object.values(PEOPLE)) for (const p of list) if (p.id === id) return p
+  return null
+}
+function currentPerson() {
+  const ui = state.ui
+  return PEOPLE[ui.portId][ui.person || 0]
+}
+function selectPerson(i) {
+  const ui = state.ui
+  const list = PEOPLE[ui.portId]
+  ui.person = (i + list.length) % list.length
+  ui.sel = 0
+  const p = list[ui.person]
+  say(p.role === 'owner' ? GREETINGS[ui.portId][Math.min(2, repLevel(ui.portId))] : p.greet)
+  sfx.click()
+}
+function personChat(p) {
+  const ui = state.ui
+  const line = p.chat[ui.chatIdx++ % p.chat.length]
+  say(line)
+  if (!ui.talked) { ui.talked = true; addRep(ui.portId, 1) }
+  sfx.click()
+}
+function nearestMonsterInfo() {
+  let best = null
+  for (const m of state.monsters) {
+    if (m.dead) continue
+    const d = Math.hypot(m.x - state.boat.x, m.y - state.boat.y)
+    if (!best || d < best.d) best = { m, d }
+  }
+  return best
+}
+function talkOptions(port) {
+  const p = currentPerson()
+  if (p.role === 'owner') return ownerOptions(port)
+  if (p.role === 'clerk') return [
+    { label: '오늘의 추천 상품 묻기', enabled: true },
+    { label: '다른 항구 시세 묻기', enabled: true },
+    { label: '잡담하기', enabled: true },
+  ]
+  if (p.role === 'sailor') return [
+    { label: '근처 바다 괴물 소식 듣기', enabled: true },
+    { label: '싸움 요령 배우기', enabled: true },
+    { label: '잡담하기', enabled: true },
+  ]
+  const b = state.bounty
+  let opt
+  if (b && b.giverId === p.id) opt = { label: b.got >= b.need ? `의뢰 보고하기 (+${b.reward}G)` : `진행 중: ${BOUNTY_KIND[b.kind]} ${b.got}/${b.need}`, enabled: true }
+  else if (b) opt = { label: `다른 퇴치 의뢰 진행 중 (${personById(b.giverId).name})`, enabled: true }
+  else {
+    const o = bountyFor(p, state.bountyDone[p.id] || 0)
+    opt = { label: `퇴치 의뢰 받기: ${BOUNTY_KIND[o.kind]} ${o.need}마리 (+${o.reward}G)`, enabled: true }
+  }
+  return [opt, { label: '사연 듣기', enabled: true }, { label: '잡담하기', enabled: true }]
+}
+function talkAction(i) {
+  const port = portById(state.ui.portId)
+  const p = currentPerson()
+  if (p.role === 'owner') return ownerAction(i)
+  if (i === 2) return personChat(p)
+  if (p.role === 'clerk') {
+    if (i === 0) {
+      // 여기서 가장 싼 상품과, 그걸 가장 비싸게 사 주는 항구
+      let best = null
+      for (const g of GOODS) {
+        const here = buyPrice(port.id, g.id)
+        for (const o of PORTS) {
+          if (o.id === port.id) continue
+          const gain = sellPrice(o.id, g.id) - here
+          if (!best || gain > best.gain) best = { g, here, o, gain }
+        }
+      }
+      recordKnown(best.o.id)
+      if (best.gain > 0) say(`오늘은 ${best.g.id}이(가) 좋아요! 여기서 ${best.here}골드인데, ${best.o.name}에서는 개당 ${best.gain}골드쯤 더 받을 수 있어요.`)
+      else say('오늘은 딱히 남는 물건이 없네요… 시세가 돌아올 때까지 조금 기다려 보세요.')
+      sfx.coin()
+    } else {
+      const others = PORTS.filter((o) => o.id !== port.id)
+      const o = others[Math.floor(Math.random() * others.length)]
+      recordKnown(o.id)
+      const top = [...GOODS].sort((a, b) => state.market[o.id][b.id] / b.base - state.market[o.id][a.id] / a.base)[0]
+      say(`${o.name} 장부를 보니… ${top.id}이(가) ${Math.round(state.market[o.id][top.id])}골드로 제일 비싸게 팔리고 있어요. (시세를 장부에 적어 뒀어요)`)
+      sfx.click()
+    }
+    return
+  }
+  if (p.role === 'sailor') {
+    if (i === 0) {
+      const n = nearestMonsterInfo()
+      if (!n) say('지금은 바다가 조용해. 그래도 방심은 금물이야.')
+      else {
+        const name = { serpent: '바다뱀', kraken: '대왕문어', leviathan: '심해왕 레비아' }[n.m.kind]
+        say(`${dirText(n.m.x - state.boat.x, n.m.y - state.boat.y)}쪽 ${Math.round(n.d)}m 바다에서 ${name}을(를) 봤다는 얘기가 있어. ${n.m.kind === 'kraken' ? '먹물을 조심해!' : n.m.kind === 'serpent' ? '빠르니까 사거리에 들어오면 바로 쏴!' : '단단히 준비하고 가!'}`)
+      }
+    } else {
+      const tips = [
+        'Space를 누르면 가장 가까운 괴물을 자동으로 노려서 쏴. 사거리 안에만 있으면 돼.',
+        '작살(F)로 맞히면 괴물이 느려져. 그다음 대포로 마무리하는 게 정석이지.',
+        '불리하면 Shift 부스터! 항구 근처까지 도망치면 괴물은 못 따라와.',
+        '무기고에서 장전 속도를 올리면 포격이 훨씬 편해져.',
+      ]
+      say(tips[state.ui.chatIdx++ % tips.length])
+    }
+    sfx.click()
+    return
+  }
+  // client
+  if (i === 1) {
+    say(p.bounty.story)
+    sfx.click()
+    return
+  }
+  const b = state.bounty
+  if (b && b.giverId === p.id) {
+    if (b.got >= b.need) {
+      state.gold += b.reward
+      state.bountyDone[p.id] = (state.bountyDone[p.id] || 0) + 1
+      state.bounty = null
+      addRep(port.id, 3)
+      say(`정말 고마워요! 약속한 ${b.reward}골드예요. 덕분에 바다가 조금 더 평화로워졌어요.`)
+      showToast(`퇴치 의뢰 완료! +${b.reward} 골드`)
+      sfx.fanfare()
+    } else {
+      say(`아직 ${BOUNTY_KIND[b.kind]} ${b.need - b.got}마리가 남았어요. 조심하세요!`)
+      sfx.click()
+    }
+  } else if (b) {
+    say(`먼저 ${personById(b.giverId).name}의 의뢰부터 끝내 주세요. 한 번에 하나씩이요.`)
+    sfx.bad()
+  } else {
+    const o = bountyFor(p, state.bountyDone[p.id] || 0)
+    state.bounty = { ...o, got: 0, portId: port.id }
+    say(`고마워요! ${BOUNTY_KIND[o.kind]} ${o.need}마리를 퇴치하고 저에게 돌아와 주세요. 보수는 ${o.reward}골드예요.`)
+    showToast(`📜 퇴치 의뢰: ${BOUNTY_KIND[o.kind]} ${o.need}마리`)
+    sfx.pickup()
   }
 }
 
@@ -1137,6 +1290,7 @@ function handleMenuKey(e, key) {
     const d = key === 'arrowleft' ? -1 : 1
     return setTab(TABS[(i + d + TABS.length) % TABS.length].id)
   }
+  if (ui.tab === 'talk' && (key === 'a' || key === 'd' || key === 'q')) return selectPerson((ui.person || 0) + (key === 'a' ? -1 : 1))
   const n = rowCount(ui.tab)
   if (key === 'arrowup') ui.sel = (ui.sel + n - 1) % n
   else if (key === 'arrowdown') ui.sel = (ui.sel + 1) % n
@@ -1171,40 +1325,98 @@ function wrapText(text, maxW, font) {
   if (line) lines.push(line)
   return lines
 }
-function drawNpc(cx, cy, npc, t) {
+// 초상화 그림 (public/portraits/<id>.png). 목록에 있는 것만 불러온다.
+const portraitImgs = {}
+for (const id of PORTRAIT_FILES) {
+  const img = new Image()
+  img.src = `portraits/${id}.png`
+  portraitImgs[id] = img
+}
+function portraitReady(id) {
+  const img = portraitImgs[id]
+  return img && img.complete && img.naturalWidth > 0 ? img : null
+}
+// 그림을 상자에 꽉 채워(위쪽 기준으로 잘라) 그린다
+function drawPortrait(person, x, y, w, h, t, radius = 12) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, radius)
+  ctx.clip()
+  const bg = ctx.createLinearGradient(0, y, 0, y + h)
+  bg.addColorStop(0, '#2a5478')
+  bg.addColorStop(1, '#14304a')
+  ctx.fillStyle = bg
+  ctx.fillRect(x, y, w, h)
+  const img = portraitReady(person.id)
+  if (img) {
+    const sc = Math.max(w / img.naturalWidth, h / img.naturalHeight)
+    const dw = img.naturalWidth * sc
+    const dh = img.naturalHeight * sc
+    ctx.drawImage(img, x + (w - dw) / 2, y + Math.min(0, (h - dh) * 0.15), dw, dh)
+  } else {
+    const k = Math.min(w, h) / 220
+    ctx.translate(x + w / 2, y + h * 0.45)
+    ctx.scale(k * 1.15, k * 1.15)
+    drawNpc(0, 0, person.look, t)
+  }
+  ctx.restore()
+}
+
+function drawNpc(cx, cy, look, t) {
   const bob = Math.sin(t * 2) * 1.5
+  const coat = look.coat || look.hat || '#4a5a7a'
   ctx.save()
   ctx.translate(cx, cy + bob)
-  ctx.fillStyle = npc.hat // 몸(외투)
+  if (look.long) {
+    ctx.fillStyle = look.hair // 등 뒤로 내려오는 긴 머리
+    ctx.beginPath()
+    ctx.roundRect(-40, -20, 80, 90, [30, 30, 16, 16])
+    ctx.fill()
+  }
+  ctx.fillStyle = coat // 몸(외투)
   ctx.beginPath()
   ctx.roundRect(-42, 38, 84, 70, [26, 26, 6, 6])
   ctx.fill()
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
   ctx.fillRect(-6, 42, 12, 40)
-  ctx.fillStyle = npc.skin // 얼굴
+  ctx.fillStyle = look.skin // 얼굴
   ctx.beginPath()
   ctx.arc(0, 0, 36, 0, TAU)
   ctx.fill()
-  ctx.fillStyle = npc.hair // 머리/수염
+  ctx.fillStyle = look.hair // 머리
   ctx.beginPath()
   ctx.arc(0, -4, 37, Math.PI * 1.02, Math.PI * 1.98)
   ctx.fill()
-  ctx.beginPath()
-  ctx.ellipse(0, 24, 20, 11, 0, 0, Math.PI)
-  ctx.fill()
-  ctx.fillStyle = npc.hat // 모자
-  ctx.beginPath()
-  ctx.ellipse(0, -22, 46, 9, 0, 0, TAU)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.roundRect(-28, -48, 56, 28, [14, 14, 2, 2])
-  ctx.fill()
+  if (look.beard) {
+    ctx.beginPath()
+    ctx.ellipse(0, 24, 20, 11, 0, 0, Math.PI)
+    ctx.fill()
+  }
+  if (look.hat) {
+    ctx.fillStyle = look.hat // 모자
+    ctx.beginPath()
+    ctx.ellipse(0, -22, 46, 9, 0, 0, TAU)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.roundRect(-28, -48, 56, 28, [14, 14, 2, 2])
+    ctx.fill()
+  }
   ctx.fillStyle = '#2b1a10' // 눈
   const blink = Math.sin(t * 0.9) > 0.97 ? 1 : 5
   ctx.fillRect(-16, -4, 8, blink)
   ctx.fillRect(8, -4, 8, blink)
+  if (look.glasses) {
+    ctx.strokeStyle = '#3a3a3a'
+    ctx.lineWidth = 2
+    ctx.strokeRect(-19, -8, 14, 12)
+    ctx.strokeRect(5, -8, 14, 12)
+    ctx.beginPath()
+    ctx.moveTo(-5, -2)
+    ctx.lineTo(5, -2)
+    ctx.stroke()
+  }
   ctx.fillStyle = '#b04a3a'
-  ctx.fillRect(-7, 10, 14, 3)
+  ctx.fillRect(-7, 12, 14, 3)
   ctx.restore()
 }
 function hullBar(x, y, w, h) {
@@ -1281,7 +1493,7 @@ function drawPortMenu() {
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   ctx.font = '12px sans-serif'
   const hint = ui.tab === 'market' ? '↑↓ 선택 · B/Enter 사기 · S 팔기 · X 모두 팔기 · 1/2/3 탭 · E/Esc 출항'
-    : ui.tab === 'talk' ? '↑↓ 선택 · Enter 고르기 · 1/2/3 탭 · E/Esc 출항'
+    : ui.tab === 'talk' ? 'A/D 또는 클릭으로 대화 상대 바꾸기 · ↑↓ 선택 · Enter 고르기 · 1~4 탭 · E/Esc 출항'
     : ui.tab === 'arms' ? '↑↓ 선택 · Enter 강화/구매 · 1~4 탭 · E/Esc 출항'
     : '↑↓ 선택 · Enter 수리/강화 · 1~4 탭 · E/Esc 출항'
   ctx.fillText(hint, PX + PW / 2, PY + PH - 14)
@@ -1361,60 +1573,95 @@ function drawMarketTab(port, ui, PX, y0, PW) {
 }
 
 function drawTalkTab(port, ui, PX, y0, PW, t) {
-  // 왼쪽 NPC
-  ctx.fillStyle = 'rgba(255,255,255,0.06)'
+  const people = PEOPLE[port.id]
+  const me = currentPerson()
+  // 위: 대화 상대 고르기 카드
+  const cw = (PW - 40 - 3 * 10) / 4
+  people.forEach((p, i) => {
+    const x = PX + 20 + i * (cw + 10)
+    const y = y0 - 8
+    const on = i === (ui.person || 0)
+    ctx.fillStyle = on ? 'rgba(255,210,63,0.22)' : 'rgba(255,255,255,0.06)'
+    ctx.beginPath()
+    ctx.roundRect(x, y, cw, 58, 10)
+    ctx.fill()
+    if (on) {
+      ctx.strokeStyle = '#ffd23f'
+      ctx.lineWidth = 2
+      ctx.stroke()
+    }
+    drawPortrait(p, x + 6, y + 5, 48, 48, t, 8)
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillStyle = '#fff'
+    ctx.fillText(p.name, x + 62, y + 20)
+    ctx.font = '12px sans-serif'
+    ctx.fillStyle = on ? '#ffe9a8' : '#a8c4e0'
+    ctx.fillText(`${ROLE_LABEL[p.role]} · ${p.title}`, x + 62, y + 40)
+    const b = state.bounty
+    if (p.role === 'client' && ((b && b.giverId === p.id && b.got >= b.need) || !b)) {
+      ctx.fillStyle = '#ffd23f'
+      ctx.font = 'bold 16px sans-serif'
+      ctx.fillText('!', x + cw - 16, y + 14 + Math.sin(t * 5) * 2)
+    }
+    hits.push({ x, y, w: cw, h: 58, fn: () => selectPerson(i) })
+  })
+
+  const y1 = y0 + 62
+  // 왼쪽: 지금 대화하는 사람의 큰 그림
+  drawPortrait(me, PX + 20, y1, 200, 230, t)
+  ctx.fillStyle = 'rgba(6,16,32,0.72)'
   ctx.beginPath()
-  ctx.roundRect(PX + 20, y0 - 6, 200, 300, 12)
+  ctx.roundRect(PX + 20, y1 + 230 - 50, 200, 50, [0, 0, 12, 12])
   ctx.fill()
-  drawNpc(PX + 120, y0 + 80, port.npc, t)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillStyle = '#fff'
   ctx.font = 'bold 17px sans-serif'
-  ctx.fillText(port.npc.name, PX + 120, y0 + 200)
-  ctx.font = '13px sans-serif'
+  ctx.fillText(me.name, PX + 120, y1 + 196)
+  ctx.font = '12px sans-serif'
   ctx.fillStyle = '#cfe8ff'
-  ctx.fillText(port.npc.title, PX + 120, y0 + 224)
   const lv = repLevel(port.id)
-  ctx.fillStyle = '#ff7a9a'
-  ctx.font = '16px sans-serif'
-  ctx.fillText(`${'♥'.repeat(lv)}${'♡'.repeat(3 - lv)}`, PX + 120, y0 + 252)
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.font = '11px sans-serif'
-  ctx.fillText(`친밀도 ${state.rep[port.id]}/${MAX_REP}`, PX + 120, y0 + 274)
+  ctx.fillText(`${me.title}  ${'♥'.repeat(lv)}${'♡'.repeat(3 - lv)}`, PX + 120, y1 + 218)
 
   // 말풍선
-  const bx = PX + 244, bw = PW - 264
+  const bx = PX + 238, bw = PW - 258
   ctx.fillStyle = 'rgba(255,255,255,0.94)'
   ctx.beginPath()
-  ctx.roundRect(bx, y0 - 6, bw, 130, 12)
+  ctx.roundRect(bx, y1, bw, 92, 12)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(bx, y1 + 30)
+  ctx.lineTo(bx - 12, y1 + 40)
+  ctx.lineTo(bx, y1 + 50)
   ctx.fill()
   const shown = Math.floor((nowSec() - ui.sayAt) * 45)
-  const lines = wrapText(ui.say, bw - 40, '16px sans-serif')
+  const lines = wrapText(ui.say, bw - 32, '15px sans-serif')
   ctx.fillStyle = '#1b2433'
-  ctx.font = '16px sans-serif'
+  ctx.font = '15px sans-serif'
   ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
   let left = shown
-  lines.forEach((ln, i) => {
+  lines.slice(0, 3).forEach((ln, i) => {
     if (left <= 0) return
-    ctx.fillText(ln.slice(0, left), bx + 20, y0 + 10 + i * 26)
+    ctx.fillText(ln.slice(0, left), bx + 16, y1 + 12 + i * 24)
     left -= ln.length
   })
 
   // 선택지
   const opts = talkOptions(port)
   opts.forEach((o, i) => {
-    const y = y0 + 144 + i * 50
+    const y = y1 + 104 + i * 44
     const sel = ui.sel === i
-    uiBtn(bx, y, bw, 42, `${i + 1}. ${o.label}`, () => { ui.sel = i; talkAction(i) }, {
-      enabled: o.enabled, color: sel ? '#3d82b8' : '#25496b', font: '15px sans-serif', align: 'left',
+    uiBtn(bx, y, bw, 38, `${i + 1}. ${o.label}`, () => { ui.sel = i; talkAction(i) }, {
+      enabled: o.enabled, color: sel ? '#3d82b8' : '#25496b', font: '14px sans-serif', align: 'left',
     })
     if (sel) {
       ctx.strokeStyle = '#ffd23f'
       ctx.lineWidth = 2
       ctx.beginPath()
-      ctx.roundRect(bx, y, bw, 42, 8)
+      ctx.roundRect(bx, y, bw, 38, 8)
       ctx.stroke()
     }
   })

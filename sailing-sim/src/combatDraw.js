@@ -389,6 +389,11 @@ export function drawCombatHud(ctx, s, W, H, t) {
   ctx.textBaseline = 'alphabetic'
   ctx.font = 'bold 13px sans-serif'
   outlined(ctx, `⚔ 괴물 처치 ${s.kills} · 대포 ${st.dmg}피해 · 사거리 ${st.range}`, 14, H - 14, '#ffe9a8', 3)
+  if (s.bounty) {
+    const b = s.bounty
+    const kind = { serpent: '바다뱀', kraken: '대왕문어', any: '아무 괴물' }[b.kind]
+    outlined(ctx, b.got >= b.need ? '📜 퇴치 의뢰 달성! 의뢰인에게 보고하러 가자' : `📜 퇴치 의뢰: ${kind} ${b.got}/${b.need}`, 14, H - 34, b.got >= b.need ? '#7ee787' : '#9fd6ff', 3)
+  }
   const th = nearestThreat(s)
   if (th) {
     const def = MONSTERS[th.monster.kind]
