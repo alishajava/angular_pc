@@ -298,6 +298,79 @@ export function drawHeroine(ctx, x, y, facing = 'down', swing = 0) {
   ctx.restore()
 }
 
+// 세라: 붉은 포니테일의 창술사. 가벼운 은빛 갑옷, 붉은 튜닉, 긴 창.
+export function drawSera(ctx, x, y, facing = 'down', swing = 0) {
+  const HAIR = '#c23b32'
+  ctx.save()
+  ctx.translate(x, y)
+  if (facing === 'left') ctx.scale(-1, 1)
+  const bob = -Math.abs(swing) * 0.5
+  const up = facing === 'up'
+  // 창 (몸 뒤쪽 손에 세워 든다)
+  const drawSpear = () => {
+    ctx.save()
+    ctx.translate(11, bob)
+    ctx.rotate(0.12)
+    ctx.fillStyle = '#7a5530'
+    ctx.fillRect(-1, -30, 2.2, 44)
+    ctx.fillStyle = '#d9dee8'
+    ctx.beginPath()
+    ctx.moveTo(0.1, -40)
+    ctx.lineTo(3, -31)
+    ctx.lineTo(0.1, -29)
+    ctx.lineTo(-2.8, -31)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#e05050'
+    ctx.fillRect(-1.8, -29.5, 4, 2)
+    ctx.restore()
+  }
+  // 포니테일 (뒤쪽)
+  const drawTail = () => {
+    ctx.save()
+    ctx.translate(0, bob)
+    ctx.fillStyle = '#9e2c25'
+    ctx.beginPath()
+    ctx.moveTo(-3, -19)
+    ctx.quadraticCurveTo(-12 + swing * 0.4, -16, -11 + swing * 0.6, -3)
+    ctx.quadraticCurveTo(-8, -9, -2, -15)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+  if (!up) drawTail()
+  humanoid(ctx, 0, 0, { skin: '#f0c49a', hair: HAIR, outfit: '#b8323e', boots: '#4a3326', pants: '#3a2e3a', eye: '#7a3a2a', swing })
+  ctx.save()
+  ctx.translate(0, bob)
+  // 은빛 가슴받이 + 어깨 보호대
+  ctx.fillStyle = '#c9d0dc'
+  block(ctx, -7, -4.5, 14, 7, 3)
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'
+  block(ctx, -5, -4, 4, 2, 1)
+  ctx.fillStyle = '#aab3c4'
+  ctx.beginPath()
+  ctx.ellipse(-10, -4.5, 3.4, 2.4, 0, 0, Math.PI * 2)
+  ctx.ellipse(10, -4.5, 3.4, 2.4, 0, 0, Math.PI * 2)
+  ctx.fill()
+  // 가죽 벨트
+  ctx.fillStyle = '#5a3a22'
+  ctx.fillRect(-9, 4, 18, 2.4)
+  ctx.fillStyle = '#e0b24a'
+  ctx.fillRect(-1.2, 3.8, 2.4, 2.8)
+  if (!up) {
+    // 이마 옆으로 흘러내린 앞머리 + 머리끈
+    ctx.fillStyle = HAIR
+    block(ctx, -8.8, -15, 2.4, 8, 1.2)
+    ctx.fillStyle = '#f0e6c8'
+    ctx.fillRect(-4, -21.4, 3, 2)
+  } else {
+    drawTail()
+  }
+  ctx.restore()
+  drawSpear()
+  ctx.restore()
+}
+
 export function drawVillager(ctx, x, y, outfit, hair = '#5a3e1b', swing = 0, facing = 'right') {
   ctx.save()
   ctx.translate(x, y)

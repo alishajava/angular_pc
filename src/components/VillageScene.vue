@@ -212,7 +212,7 @@ function drawStats(ctx) {
     `최대 체력: ${PLAYER_MAX_HP} (+${town.bonusMaxHp} 보너스) = ${PLAYER_MAX_HP + town.bonusMaxHp}`,
     `코인: ${town.coins}`,
     `숲길 처치 수: ${town.forestKills}`,
-    `동료: ${town.companionJoined ? '노래하는 루미에와 함께 싸운다' : '없음'}`,
+    `동료: ${[town.companionJoined && '루미에(노래)', town.fighterJoined && '세라(창술)'].filter(Boolean).join(' · ') || '없음 (선술집에 창술사가 있다)'}`,
   ]
   lines.forEach((line, i) => ctx.fillText(line, x + 16, y + 56 + i * 22))
   ctx.textAlign = 'center'

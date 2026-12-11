@@ -1,11 +1,11 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRpgStore, TILE, STAGE_WIDTH, STAGE_HEIGHT } from '../stores/rpg'
-import { HERO_SKILLS, SONGS, MOVES, currentActor } from '../battle'
+import { SONGS, MOVES, currentActor, skillsFor } from '../battle'
 import { useTownStore } from '../stores/town'
 import { useFlowStore } from '../stores/flow'
 import { unlockAudio, playAttackSwing, playFireball, playMonsterDown, playPlayerHit, playPickup, playLevelUp, playGameOver, playSong, playNote, playVictory, toggleMusic, isMusicEnabled, setMusicTrack } from '../audio'
-import { drawHero, drawHeroine, drawMonster, drawBoss, drawSlash, drawFireball, drawForestMonster, FACE_ANGLE } from '../sprites'
+import { drawHero, drawHeroine, drawSera, drawMonster, drawBoss, drawSlash, drawFireball, drawForestMonster, FACE_ANGLE } from '../sprites'
 import { makeDungeonBackdrop, drawDungeonLife, drawDungeonDarkness, drawPotion, drawBattleBackdrop, makeForestBackdrop, drawForestLife } from '../scenery'
 import { canMoveTo } from '../mapUtils'
 
@@ -207,7 +207,7 @@ function loop(time) {
     } else flow.goToVillage2('west')
     return
   }
-  if (store.companion.active && !store.battle.active) updateFollower(dt)
+  if (!store.battle.active) updateFollowers(dt)
   checkEnemyDowns()
   render()
 
@@ -256,61 +256,67 @@ function drawMonsters(ctx) {
   }
 }
 
-// The heroine trails the hero as if on a short leash: she only moves once
-// the gap grows past FOLLOW_DIST, so she walks behind you along your path
-// and stops a step away when you stop - instead of being glued to a fixed
-// offset on top of the hero.
+// 동료들은 짧은 끈에 묶인 듯 앞사람을 따라 걷는다: 간격이 FOLLOW_DIST보다 벌어질 때만 움직여서
+// 길을 따라 뒤에서 걸어오고, 멈추면 한 걸음 뒤에 선다. (루미에 → 세라 순으로 줄을 선다)
 const FOLLOW_DIST = 34
 const FOLLOW_SPEED = 240
 const FOLLOWER_HALF = 10
-const follower = { x: 0, y: 0, facing: 'right', moving: false, ready: false }
+const followers = {
+  lumie: { x: 0, y: 0, facing: 'right', moving: false, ready: false },
+  sera: { x: 0, y: 0, facing: 'right', moving: false, ready: false },
+}
+function activeFollowers() {
+  const list = []
+  if (store.companion.active) list.push(['lumie', followers.lumie])
+  if (store.fighter.active) list.push(['sera', followers.sera])
+  return list
+}
 
-function updateFollower(dt) {
-  const p = store.player
-  let dx = p.x - follower.x
-  let dy = p.y - follower.y
-  let dist = Math.hypot(dx, dy)
+function updateFollower(f, lead, dt) {
+  const dx = lead.x - f.x
+  const dy = lead.y - f.y
+  const dist = Math.hypot(dx, dy)
   // first frame, or the hero jumped (new run / returned from elsewhere): snap beside him
-  if (!follower.ready || dist > 170) {
-    follower.x = p.x
-    follower.y = p.y
-    follower.ready = true
-    follower.moving = false
+  if (!f.ready || dist > 170) {
+    f.x = lead.x
+    f.y = lead.y
+    f.ready = true
+    f.moving = false
     return
   }
-  follower.moving = false
+  f.moving = false
   if (dist <= FOLLOW_DIST) return
   const step = Math.min(dist - FOLLOW_DIST, FOLLOW_SPEED * dt)
   const sx = (dx / dist) * step
   const sy = (dy / dist) * step
   // slide along walls rather than cutting through corners
-  if (canMoveTo(store.grid, store.level.cols, store.level.rows, TILE, follower.x + sx, follower.y, FOLLOWER_HALF)) follower.x += sx
-  if (canMoveTo(store.grid, store.level.cols, store.level.rows, TILE, follower.x, follower.y + sy, FOLLOWER_HALF)) follower.y += sy
-  follower.moving = step > 0.3
-  if (Math.abs(dx) > 6) follower.facing = dx > 0 ? 'right' : 'left'
+  if (canMoveTo(store.grid, store.level.cols, store.level.rows, TILE, f.x + sx, f.y, FOLLOWER_HALF)) f.x += sx
+  if (canMoveTo(store.grid, store.level.cols, store.level.rows, TILE, f.x, f.y + sy, FOLLOWER_HALF)) f.y += sy
+  f.moving = step > 0.3
+  if (Math.abs(dx) > 6) f.facing = dx > 0 ? 'right' : 'left'
+}
+function updateFollowers(dt) {
+  let lead = store.player
+  for (const [, f] of activeFollowers()) {
+    updateFollower(f, lead, dt)
+    lead = f
+  }
 }
 
 function drawPlayer(ctx) {
   const p = store.player
   const swing = walkSwing(p.moving)
-  if (!store.companion.active) {
-    drawHero(ctx, p.x, p.y, p.facing, swing)
-    return
-  }
-  // while the two are still stacked (start of a run) stand her just beside him
-  const stacked = Math.hypot(p.x - follower.x, p.y - follower.y) < 12
-  const fx = follower.x + (stacked ? -21 : 0)
-  const fy = follower.y + (stacked ? -3 : 0)
-  const fswing = follower.moving ? Math.sin(animTime * 10 + 1.6) * 3 : Math.sin(animTime * 2.4 + 1) * 2
-  const drawHer = () => drawHeroine(ctx, fx, fy, follower.facing, fswing)
-  // whoever stands lower on screen is drawn last, so they overlap correctly
-  if (fy > p.y) {
-    drawHero(ctx, p.x, p.y, p.facing, swing)
-    drawHer()
-  } else {
-    drawHer()
-    drawHero(ctx, p.x, p.y, p.facing, swing)
-  }
+  const list = [{ y: p.y, draw: () => drawHero(ctx, p.x, p.y, p.facing, swing) }]
+  activeFollowers().forEach(([id, f], i) => {
+    // 처음엔 다 같은 자리에 겹쳐 있으니 옆으로 비켜 세운다
+    const stacked = Math.hypot(p.x - f.x, p.y - f.y) < 12
+    const fx = f.x + (stacked ? -21 * (i + 1) : 0)
+    const fy = f.y + (stacked ? -3 + i * 6 : 0)
+    const fswing = f.moving ? Math.sin(animTime * 10 + 1.6 + i) * 3 : Math.sin(animTime * 2.4 + 1 + i) * 2
+    list.push({ y: fy, draw: () => (id === 'sera' ? drawSera : drawHeroine)(ctx, fx, fy, f.facing, fswing) })
+  })
+  // 화면 아래쪽에 선 사람을 나중에 그려야 겹침이 맞는다
+  list.sort((a, b) => a.y - b.y).forEach((d) => d.draw())
 }
 
 function drawHud(ctx) {
@@ -516,6 +522,7 @@ function drawUnit(ctx, u) {
   const swing = u.walking ? Math.sin(animTime * 14) * 3 : Math.sin(animTime * 2.4 + u.x * 0.1) * 1.6
   const dir = u.facing > 0 ? 'right' : 'left'
   if (u.kind === 'hero') drawHero(ctx, 0, 0, dir, swing)
+  else if (u.kind === 'sera') drawSera(ctx, 0, 0, dir, swing)
   else if (u.kind === 'lumie') drawHeroine(ctx, 0, 0, dir, u.castT > 0 ? Math.sin(animTime * 6) * 1.5 : swing)
   else if (u.kind === 'boss') drawBoss(ctx, 0, 0)
   else if (u.kind === 'normal') drawMonster(ctx, 0, 0)
@@ -547,6 +554,7 @@ function drawUnitOverlay(ctx, u) {
   if (u.poison > 0) tags.push('☠')
   if (u.weak > 0) tags.push('▽')
   if (u.brave > 0) tags.push('ATK↑')
+  if (u.taunt) tags.push('도발')
   if (tags.length) {
     ctx.font = '12px sans-serif'
     textOutlined(ctx, tags.join(' '), u.x, u.y + (u.side === 'party' ? 46 : 30), '#fff', 'rgba(0,0,0,0.7)', 3)
@@ -602,6 +610,47 @@ function drawFx(ctx, f) {
     ctx.beginPath()
     ctx.arc(f.x, f.y, 10 + k * 40, 0, Math.PI * 2)
     ctx.stroke()
+  } else if (f.type === 'thrust') {
+    // 창 찌르기: 앞으로 뻗는 빛줄기
+    const len = Math.min(1, k * 3) * (f.big ? 70 : 50)
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#fff6d0'
+    ctx.lineWidth = f.big ? 6 : 4
+    ctx.lineCap = 'round'
+    ctx.shadowColor = '#ffd27a'
+    ctx.shadowBlur = 12
+    ctx.beginPath()
+    ctx.moveTo(f.x - f.dir * 40, f.y)
+    ctx.lineTo(f.x - f.dir * 40 + f.dir * len, f.y)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.arc(f.x + f.dir * 6, f.y, 6 + k * 22, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (f.type === 'whirl') {
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#ffe9a8'
+    ctx.lineWidth = 4
+    ctx.lineCap = 'round'
+    for (let i = 0; i < 2; i++) {
+      const a0 = k * Math.PI * 4 + i * Math.PI
+      ctx.beginPath()
+      ctx.ellipse(f.x, f.y + 10, 70, 24, 0, a0, a0 + 1.8)
+      ctx.stroke()
+    }
+  } else if (f.type === 'taunt') {
+    ctx.globalAlpha = 1 - k
+    ctx.strokeStyle = '#ff7a5a'
+    ctx.lineWidth = 3
+    for (let i = 0; i < 2; i++) {
+      ctx.beginPath()
+      ctx.arc(f.x, f.y - 16, 18 + ((k + i * 0.5) % 1) * 50, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.font = 'bold 18px sans-serif'
+    ctx.textAlign = 'center'
+    textOutlined(ctx, '!!', f.x, f.y - 70 - k * 10, '#ff7a5a')
   } else if (f.type === 'claw') {
     ctx.globalAlpha = 1 - k
     ctx.strokeStyle = '#ff5a5a'
@@ -719,18 +768,21 @@ function drawFx(ctx, f) {
   ctx.restore()
 }
 
+const MEMBER_COLOR = { hero: '#ffd27a', lumie: '#9fd6ff', sera: '#ff9a8a' }
+
 function cmdText(c) {
   if (!c) return ''
   const units = store.battle.units
   const tn = (id) => units.find((u) => u.id === id)?.name || ''
   if (c.type === 'attack') return `공격 → ${tn(c.target)}`
   if (c.type === 'skill') {
-    const sk = HERO_SKILLS.find((k) => k.id === c.id)
+    const sk = [...skillsFor({ id: 'hero' }), ...skillsFor({ id: 'sera' })].find((k) => k.id === c.id)
     return sk.range === 'self' ? sk.name : `${sk.name} → ${tn(c.target)}`
   }
   if (c.type === 'song') return SONGS.find((k) => k.id === c.id).name
   if (c.type === 'item') return `${c.id === 'herb' ? '약초' : '마나 약'} → ${tn(c.target)}`
   if (c.type === 'guard') return '방어'
+  if (c.type === 'none') return '쉬기'
   return ''
 }
 
@@ -825,7 +877,29 @@ function drawBattle(ctx) {
   // 라운드 / 행동 순서
   ctx.textAlign = 'left'
   ctx.font = 'bold 12px sans-serif'
-  if (b.round > 0 || b.phase === 'command') textOutlined(ctx, `ROUND ${Math.max(1, b.round + (b.phase === 'command' ? 1 : 0))}`, 12, 20, '#ffe9a8', 'rgba(0,0,0,0.8)', 3)
+  if (b.round > 0) {
+    textOutlined(ctx, `ROUND ${b.round}`, 12, 20, '#ffe9a8', 'rgba(0,0,0,0.8)', 3)
+    // 이번 라운드 행동 순서
+    ctx.font = 'bold 11px sans-serif'
+    let ox = 12
+    const nowId = b.phase === 'command' ? b.cmd.actorId : b.cur
+    b.order.forEach((id, i) => {
+      const u = b.units.find((q) => q.id === id)
+      if (!u) return
+      const done = i < b.orderPos - 1 || (i === b.orderPos - 1 && id !== nowId)
+      const label = (id === nowId ? '▶' : '') + u.name
+      const w = ctx.measureText(label).width + 12
+      ctx.fillStyle = id === nowId ? 'rgba(255,224,102,0.9)' : u.side === 'party' ? 'rgba(40,70,140,0.85)' : 'rgba(120,30,40,0.85)'
+      ctx.globalAlpha = !u.alive || done ? 0.4 : 1
+      ctx.beginPath()
+      ctx.roundRect(ox, 28, w, 17, 8)
+      ctx.fill()
+      ctx.fillStyle = id === nowId ? '#1a1400' : '#fff'
+      ctx.fillText(label, ox + 6, 40.5)
+      ctx.globalAlpha = 1
+      ox += w + 4
+    })
+  }
   if (b.auto) {
     ctx.textAlign = 'right'
     const a = 0.7 + Math.sin(animTime * 5) * 0.3
@@ -843,10 +917,10 @@ function drawBattle(ctx) {
     g.addColorStop(0.8, 'rgba(10,14,40,0.85)')
     g.addColorStop(1, 'rgba(10,14,40,0)')
     ctx.fillStyle = g
-    ctx.fillRect(W / 2 - 170, 40, 340, 32)
+    ctx.fillRect(W / 2 - 170, 56, 340, 32)
     ctx.textAlign = 'center'
     ctx.font = 'bold 19px sans-serif'
-    textOutlined(ctx, b.banner.text, W / 2 + (1 - Math.min(1, t * 6)) * 30, 63, b.banner.color, 'rgba(0,0,0,0.9)', 4)
+    textOutlined(ctx, b.banner.text, W / 2 + (1 - Math.min(1, t * 6)) * 30, 79, b.banner.color, 'rgba(0,0,0,0.9)', 4)
     ctx.globalAlpha = 1
   }
   ctx.restore()
@@ -891,7 +965,7 @@ function drawBattlePanel(ctx, b, actor, entries, selEntry) {
   if (b.phase === 'command' && actor && !b.auto) {
     const title = { skill: '스킬', song: '노래', item: '아이템', target: '대상을 고르세요' }[b.cmd.menu] || '행동'
     ctx.font = 'bold 12px sans-serif'
-    ctx.fillStyle = actor.id === 'lumie' ? '#9fd6ff' : '#ffd27a'
+    ctx.fillStyle = MEMBER_COLOR[actor.id]
     ctx.fillText(`${actor.name} — ${title}`, lx + 10, ly + 17)
     const rowH = 19
     entries.forEach((e, i) => {
@@ -916,7 +990,7 @@ function drawBattlePanel(ctx, b, actor, entries, selEntry) {
   } else {
     ctx.font = 'bold 12px sans-serif'
     ctx.fillStyle = '#9fb3ff'
-    const head = b.phase === 'intro' ? '전투 시작!' : b.phase === 'victory' ? '승리!' : b.phase === 'defeat' ? '패배…' : b.phase === 'fled' ? '도망!' : b.auto && b.phase === 'command' ? '오토 전투 중…' : `ROUND ${b.round} — 행동 순서`
+    const head = b.phase === 'intro' ? '전투 시작!' : b.phase === 'victory' ? '승리!' : b.phase === 'defeat' ? '패배…' : b.phase === 'fled' ? '도망!' : b.auto && b.phase === 'command' ? '오토 전투 중…' : `ROUND ${b.round} — 행동 중`
     ctx.fillText(head, lx + 10, ly + 17)
     if (b.phase === 'exec') {
       const ord = b.order.map((id) => b.units.find((u) => u.id === id)).filter(Boolean)
@@ -930,7 +1004,7 @@ function drawBattlePanel(ctx, b, actor, entries, selEntry) {
     } else if (b.phase === 'intro') {
       ctx.font = '12px sans-serif'
       ctx.fillStyle = '#d8e2ff'
-      wrapText(ctx, '파티원마다 행동을 고르면, 모두가 속도 순서대로 움직입니다. 근접 공격은 걸어가서 칩니다!', lx + 10, ly + 40, lw - 20, 16, 5)
+      wrapText(ctx, '속도 순서대로 차례가 옵니다. 파티원 차례에 행동을 고르면 바로 움직여요. 근접 공격은 걸어가서 칩니다!', lx + 10, ly + 40, lw - 20, 16, 5)
     }
   }
 
@@ -940,16 +1014,17 @@ function drawBattlePanel(ctx, b, actor, entries, selEntry) {
   const rw = W - rx - 10
   win(rx, ry, rw, lh)
   const party = b.units.filter((u) => u.side === 'party')
+  const rowH = party.length >= 3 ? 31 : 38
   party.forEach((u, i) => {
-    const y = ry + 8 + i * 38
+    const y = ry + 8 + i * rowH
     const me = actor && actor.id === u.id
     if (me) {
       ctx.fillStyle = 'rgba(255,230,120,0.12)'
-      ctx.fillRect(rx + 3, y - 3, rw - 6, 36)
+      ctx.fillRect(rx + 3, y - 3, rw - 6, rowH - 2)
     }
     ctx.textAlign = 'left'
     ctx.font = 'bold 12px sans-serif'
-    ctx.fillStyle = !u.alive ? '#7d6a6a' : u.id === 'lumie' ? '#9fd6ff' : '#ffd27a'
+    ctx.fillStyle = !u.alive ? '#7d6a6a' : MEMBER_COLOR[u.id]
     ctx.fillText(`${me ? '▶' : ''}${u.name}${!u.alive ? ' (쓰러짐)' : ''}`, rx + 10, y + 12)
     const hpR = u.hp / u.maxHp
     barRect(ctx, rx + 74, y + 2, 120, 11, hpR, hpR > 0.3 ? '#4caf50' : '#e53935')
@@ -967,17 +1042,19 @@ function drawBattlePanel(ctx, b, actor, entries, selEntry) {
     ctx.fillStyle = '#d6b8ff'
     ctx.fillText(tags.join(' '), rx + 278, y + 11)
     const c = b.cmd.commands[u.id]
-    if (b.phase === 'command' && c) {
+    const subY = y + (rowH > 34 ? 27 : 24)
+    if (c) {
       ctx.fillStyle = '#9fe6b0'
       ctx.font = '11px sans-serif'
-      ctx.fillText(`✓ ${cmdText(c)}`, rx + 74, y + 27)
+      ctx.fillText(`✓ 이번 라운드: ${cmdText(c)}`, rx + 74, subY)
     } else {
       ctx.fillStyle = '#8f9bc4'
       ctx.font = '10.5px sans-serif'
-      ctx.fillText(u.id === 'hero' ? `ATK ${u.atk}${u.brave > 0 ? ' ×1.4' : ''}${u.weak > 0 ? ' ×0.7' : ''} · 이동 ${u.move}` : `노래하는 동료 · 노래는 거리 상관없음`, rx + 74, y + 27)
+      const atk = `ATK ${u.atk}${u.brave > 0 ? ' ×1.4' : ''}${u.weak > 0 ? ' ×0.7' : ''}`
+      ctx.fillText(u.id === 'hero' ? `${atk} · 이동 ${u.move}` : u.id === 'sera' ? `${atk} · 창술사 · 긴 사거리` : `노래하는 동료 · 노래는 거리 상관없음`, rx + 74, subY)
     }
   })
-  const dy = ry + 10 + party.length * 38
+  const dy = ry + 10 + party.length * rowH
   ctx.textAlign = 'left'
   if (b.phase === 'command' && selEntry && !b.auto) {
     ctx.fillStyle = '#ffe9a8'
@@ -985,7 +1062,7 @@ function drawBattlePanel(ctx, b, actor, entries, selEntry) {
     ctx.fillText(selEntry.label, rx + 10, dy + 6)
     ctx.fillStyle = '#e8eefc'
     ctx.font = '11.5px sans-serif'
-    wrapText(ctx, selEntry.desc, rx + 10, dy + 22, rw - 20, 15, party.length > 1 ? 2 : 4)
+    wrapText(ctx, selEntry.desc, rx + 10, dy + 22, rw - 20, 15, party.length >= 3 ? 1 : party.length > 1 ? 2 : 4)
   }
   ctx.fillStyle = '#7d8bb5'
   ctx.font = '10px sans-serif'
@@ -1020,7 +1097,7 @@ function drawStats(ctx) {
     `공격력: ${p.attack} (마을 보너스 +${town.bonusAttack})`,
     `처치 수: ${store.kills}`,
     `코인: ${town.coins}`,
-    `동료: ${store.companion.active ? `노래하는 루미에 (HP ${store.companion.hp}/${store.companion.maxHp})` : '없음'}`,
+    `동료: ${[store.companion.active && `루미에 HP ${store.companion.hp}/${store.companion.maxHp}`, store.fighter.active && `세라 HP ${store.fighter.hp}/${store.fighter.maxHp}`].filter(Boolean).join(' · ') || '없음'}`,
     `임무: ${town.quest || '없음'}`,
   ]
   lines.forEach((line, i) => ctx.fillText(line, x + 16, y + 52 + i * 22))
@@ -1096,7 +1173,7 @@ onUnmounted(() => {
   <div class="rpg-game">
     <canvas ref="canvasRef" :width="STAGE_WIDTH" :height="STAGE_HEIGHT" @mousemove="onCanvasMove" @click="onCanvasClick"></canvas>
     <div class="controls">
-      WASD/방향키 이동 · 몬스터와 부딪히면 횡전투 시작 · 전투: 파티원마다 행동을 고르면 모두가 속도 순서대로 움직인다 (↑↓·숫자·클릭, 적을 직접 클릭해도 대상 선택, Esc 뒤로) · 근접 공격은 멀면 다가가기만 한다 · 적이 힘을 모으면 방어! · O 오토 · Q 약초 · I 스탯 · M 음악 · Esc 마을로
+      WASD/방향키 이동 · 몬스터와 부딪히면 횡전투 시작 · 전투: 속도 순서대로 차례가 오고, 파티원 차례에 행동을 고르면 바로 움직인다 (↑↓·숫자·클릭, 적을 직접 클릭해도 대상 선택, Esc 뒤로) · 근접 공격은 멀면 다가가기만 한다 · 적이 힘을 모으면 방어! · O 오토 · Q 약초 · I 스탯 · M 음악 · Esc 마을로
     </div>
   </div>
 </template>

@@ -144,6 +144,9 @@ const MONSTER_COIN_REWARD = 5
 const BOSS_COIN_REWARD = 50
 export const HEROINE_MAX_HP = 22
 export const HEROINE_MAX_MP = 24
+export const FIGHTER_MAX_HP = 34
+export const FIGHTER_MAX_MP = 14
+const FIGHTER_ATTACK = 7
 const HEROINE_ATTACK = 4
 
 const FLEE_COOLDOWN = 1.5 // grace period before a fled-from monster can re-engage
@@ -197,6 +200,7 @@ export const useRpgStore = defineStore('rpg', () => {
   const entrySide = ref('west')
   const monsters = reactive([])
   const potions = reactive([])
+  const fighter = reactive({ active: false, hp: FIGHTER_MAX_HP, maxHp: FIGHTER_MAX_HP, mp: FIGHTER_MAX_MP, maxMp: FIGHTER_MAX_MP })
   const companion = reactive({ active: false, hp: HEROINE_MAX_HP, maxHp: HEROINE_MAX_HP, mp: HEROINE_MAX_MP, maxMp: HEROINE_MAX_MP })
   const kills = ref(0)
   const phase = ref('ready') // ready | playing | cleared | gameOver
@@ -234,6 +238,9 @@ export const useRpgStore = defineStore('rpg', () => {
     companion.active = town.companionJoined
     companion.hp = companion.maxHp
     companion.mp = companion.maxMp
+    fighter.active = town.fighterJoined
+    fighter.hp = fighter.maxHp
+    fighter.mp = fighter.maxMp
 
     monsters.length = 0
     const spawns = key === 'forest' ? FOREST_SPAWNS : MONSTER_SPAWNS
@@ -285,9 +292,9 @@ export const useRpgStore = defineStore('rpg', () => {
   const FOREST_KIND_LIST = Object.keys(FOREST_KINDS)
   // 부딪힌 몬스터를 앞세운 적 무리를 만든다. 동료가 없으면 무리를 작게.
   function enemyGroup(m) {
-    const extraMax = companion.active ? 2 : 1
+    const extraMax = companion.active || fighter.active ? 2 : 1
     if (m.isBoss) {
-      const n = companion.active ? 2 : 0
+      const n = (companion.active ? 1 : 0) + (fighter.active ? 1 : 0)
       return [{ kind: 'boss', hp: m.hp, maxHp: m.maxHp, dmg: m.damage, coin: m.coinReward }, ...Array.from({ length: n }, () => ({ kind: 'normal', scale: 0.7 }))]
     }
     const kind = m.kind || 'normal'
@@ -306,6 +313,7 @@ export const useRpgStore = defineStore('rpg', () => {
     const st = B.createBattle({
       hero: { hp: player.hp, maxHp: player.maxHp, mp: player.mp, maxMp: player.maxMp, atk: player.attack, poison: player.poison, weak: player.weak },
       heroine: companion.active ? { hp: Math.max(1, companion.hp), maxHp: companion.maxHp, mp: companion.mp, maxMp: companion.maxMp, atk: HEROINE_ATTACK + Math.floor(player.attack / 6) } : null,
+      fighter: fighter.active ? { hp: Math.max(1, fighter.hp), maxHp: fighter.maxHp, mp: fighter.mp, maxMp: fighter.maxMp, atk: FIGHTER_ATTACK + Math.floor(player.attack / 4) } : null,
       enemies: enemyGroup(m),
       bag,
       canFlee: !m.isBoss,
@@ -342,6 +350,11 @@ export const useRpgStore = defineStore('rpg', () => {
       companion.hp = l.hp
       companion.mp = l.mp
     }
+    const f = battle.units.find((u) => u.id === 'sera')
+    if (f) {
+      fighter.hp = f.hp
+      fighter.mp = f.mp
+    }
   }
 
   function finishVictory() {
@@ -355,7 +368,9 @@ export const useRpgStore = defineStore('rpg', () => {
     // 승리 보상: MP 약간 회복, 약초·마나 약을 떨어뜨릴 수 있다
     player.mp = Math.min(player.maxMp, player.mp + 4)
     companion.mp = Math.min(companion.maxMp, companion.mp + 4)
-    if (companion.hp <= 0) companion.hp = 1 // 쓰러진 루미에는 전투가 끝나면 일어난다
+    fighter.mp = Math.min(fighter.maxMp, fighter.mp + 3)
+    if (companion.hp <= 0) companion.hp = 1 // 쓰러진 동료는 전투가 끝나면 일어난다
+    if (fighter.hp <= 0) fighter.hp = 1
     const drops = []
     const extra = rw.count - 1
     if (Math.random() < (rw.boss ? 1 : 0.3 + extra * 0.1) && bag.herb < 9) {
@@ -401,6 +416,7 @@ export const useRpgStore = defineStore('rpg', () => {
     if (m && leader) m.hp = Math.max(1, leader.hp) // 입힌 피해는 남는다
     if (m) m.contactCooldown = FLEE_COOLDOWN
     if (companion.hp <= 0) companion.hp = 1
+    if (fighter.hp <= 0) fighter.hp = 1
     player.poison = 0
     player.weak = 0
     player.guard = false
@@ -465,6 +481,7 @@ export const useRpgStore = defineStore('rpg', () => {
       mpRegenT = 0
       if (player.mp < player.maxMp) player.mp++
       if (companion.mp < companion.maxMp) companion.mp++
+      if (fighter.mp < fighter.maxMp) fighter.mp++
     }
 
     for (let i = 0; i < monsters.length; i++) {
@@ -519,6 +536,7 @@ export const useRpgStore = defineStore('rpg', () => {
     monsters,
     potions,
     companion,
+    fighter,
     kills,
     phase,
     message,

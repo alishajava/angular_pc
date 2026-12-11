@@ -3,11 +3,13 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useTavernStore, TILE, COLS, ROWS, STAGE_WIDTH, STAGE_HEIGHT, TABLES } from '../stores/tavern'
 import { makeTavernBackdrop, drawTavernLife } from '../scenery'
 import { useFlowStore } from '../stores/flow'
+import { useTownStore } from '../stores/town'
 import { unlockAudio, playPickup, setMusicTrack } from '../audio'
-import { drawHero, drawVillager } from '../sprites'
+import { drawHero, drawVillager, drawSera } from '../sprites'
 import { wrapText } from '../canvasText'
 
 const store = useTavernStore()
+const town = useTownStore()
 const flow = useFlowStore()
 const canvasRef = ref(null)
 
@@ -100,7 +102,8 @@ function drawConversation(ctx) {
   ctx.fill()
   ctx.translate(44, y + 50)
   ctx.scale(1.4, 1.4)
-  drawVillager(ctx, 0, 0, '#9b59b6')
+  if (convo.portrait === 'sera') drawSera(ctx, 0, 0, 'down')
+  else drawVillager(ctx, 0, 0, '#9b59b6')
   ctx.restore()
 
   ctx.textAlign = 'left'
@@ -127,6 +130,13 @@ function render() {
 
   drawMap(ctx)
   drawVillager(ctx, store.npc.x, store.npc.y, '#9b59b6', undefined, idleSwing())
+  drawSera(ctx, store.sera.x, store.sera.y, store.player.x < store.sera.x ? 'left' : 'right', idleSwing(1.3))
+  if (!town.fighterJoined) {
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 14px sans-serif'
+    ctx.fillStyle = '#ffe066'
+    ctx.fillText('!', store.sera.x, store.sera.y - 30 + Math.sin(animTime * 5) * 2)
+  }
   drawPlayer(ctx)
   drawConversation(ctx)
 }
@@ -149,7 +159,7 @@ onUnmounted(() => {
 <template>
   <div class="tavern-scene">
     <canvas ref="canvasRef" :width="STAGE_WIDTH" :height="STAGE_HEIGHT"></canvas>
-    <div class="controls">WASD/방향키 이동 · 주인에게 부딪히면 대화 · Space로 대화 계속 · 출구로 가면 마을로</div>
+    <div class="controls">WASD/방향키 이동 · 주인·세라에게 부딪히면 대화 (창술사 세라는 동료가 된다) · Space로 대화 계속 · 출구로 가면 마을로</div>
   </div>
 </template>
 

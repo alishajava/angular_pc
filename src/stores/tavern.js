@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
 import { parseGrid, canMoveTo, tileCenter } from '../mapUtils'
+import { useTownStore } from './town'
 
 // Small interior room. '#' = wall, 'D' is the door back to town (still floor).
 const MAP = ['########', '#......#', '#..N...#', '#......#', '#......#', '####D###']
@@ -21,6 +22,7 @@ const grid = parseGrid(MAP)
 for (const [c, r] of TABLES) grid[r][c] = 1
 const PLAYER_START = [4, 4]
 const NPC_POS = [3, 2]
+const SERA_POS = [6, 2] // 창술사 세라: 구석 테이블 앞
 const DOOR_POS = [4, 5]
 const PLAYER_HALF = 12
 const PLAYER_SPEED = 120
@@ -31,9 +33,20 @@ const KEEPER_LINES = [
   '덩치가 산만 하고 왕관을 쓰고 있다던데... 조심해서 다녀오게나.',
 ]
 
+const SERA_JOIN = [
+  '……던전에 간다고? 그 차림으로 혼자서?',
+  '나는 세라. 창 한 자루로 떠도는 용병이야. 마침 할 일이 없던 참이지.',
+  '좋아, 같이 가 주지. 앞줄은 내가 맡을 테니 등 뒤는 걱정 마! (세라가 동료가 되었다)',
+]
+const SERA_IDLE = [
+  '준비됐어? 적이 몰려오면 내가 도발로 끌어모을게.',
+  '창은 길어서 조금 떨어져서도 닿아. 멀리 있는 적은 돌격 찌르기로 단숨에!',
+]
+
 export const useTavernStore = defineStore('tavern', () => {
   const player = reactive({ x: 0, y: 0, facing: 'up', moving: false })
   const npc = reactive({ ...tileCenter(...NPC_POS, TILE), touching: false })
+  const sera = reactive({ ...tileCenter(...SERA_POS, TILE), touching: false })
   const door = tileCenter(...DOOR_POS, TILE)
 
   const conversation = ref(null) // { speaker, lines, index } | null
@@ -44,6 +57,7 @@ export const useTavernStore = defineStore('tavern', () => {
     player.y = start.y
     player.facing = 'up'
     npc.touching = false
+    sera.touching = false
     conversation.value = null
   }
 
@@ -85,6 +99,17 @@ export const useTavernStore = defineStore('tavern', () => {
       npc.touching = false
     }
 
+    const nearSera = Math.abs(player.x - sera.x) < PLAYER_HALF + 14 && Math.abs(player.y - sera.y) < PLAYER_HALF + 14
+    if (nearSera && !sera.touching) {
+      sera.touching = true
+      const town = useTownStore()
+      const first = !town.fighterJoined
+      town.fighterJoined = true
+      conversation.value = { speaker: '창술사 세라', portrait: 'sera', lines: first ? SERA_JOIN : [SERA_IDLE[Math.floor(Math.random() * SERA_IDLE.length)]], index: 0 }
+    } else if (!nearSera) {
+      sera.touching = false
+    }
+
     if (Math.abs(player.x - door.x) < TILE / 2 && Math.abs(player.y - door.y) < TILE / 2) {
       return 'exit'
     }
@@ -95,6 +120,7 @@ export const useTavernStore = defineStore('tavern', () => {
     grid,
     player,
     npc,
+    sera,
     door,
     conversation,
     enterTavern,

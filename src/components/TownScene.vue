@@ -371,7 +371,7 @@ function drawStats(ctx) {
     `공격력: ${PLAYER_BASE_ATTACK} (+${store.bonusAttack} 보너스) = ${totalAttack}`,
     `최대 체력: ${PLAYER_MAX_HP} (+${store.bonusMaxHp} 보너스) = ${totalMaxHp}`,
     `코인: ${store.coins}`,
-    `동료: ${store.companionJoined ? '노래하는 루미에와 함께 싸운다' : '없음'}`,
+    `동료: ${[store.companionJoined && '루미에(노래)', store.fighterJoined && '세라(창술)'].filter(Boolean).join(' · ') || '없음 (선술집에 창술사가 있다)'}`,
     `임무: ${store.quest || '아직 없음 (촌장에게 말을 걸어보세요)'}`,
   ]
   lines.forEach((line, i) => ctx.fillText(line, x + 16, y + 56 + i * 22))

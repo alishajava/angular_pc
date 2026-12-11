@@ -1,6 +1,7 @@
 // 횡전투(사이드뷰) 라운드제 전투 엔진 — DOM·Vue 없이 순수 JS (노드 테스트 가능).
 //
-// 흐름: [명령] 파티원마다 행동을 고른다 → [실행] 모든 유닛이 속도 순서대로 행동한다 → 다시 [명령].
+// 흐름: 라운드마다 모든 유닛이 속도 순서대로 차례를 받는다. 파티원 차례가 오면 명령을 고르고,
+// 고르는 즉시 그 자리에서 행동한다.
 // 유닛은 전장을 실제로 걸어 다닌다. 근접 공격은 한 턴에 걸을 수 있는 거리(move) 안의 적에게만
 // 닿고, 더 멀면 이번 턴은 다가가기만 한다. 마법·노래·원거리 공격은 거리와 상관없다.
 
@@ -27,6 +28,14 @@ export const HERO_SKILLS = [
   { id: 'bolt', name: '낙뢰', mp: 8, range: 'any', desc: '20 피해 + 50% 확률로 기절. 거리 상관없음.' },
   { id: 'heal', name: '치유', mp: 6, range: 'self', desc: '용사의 HP 18 회복, 독 치료.' },
 ]
+// 세라(창술사)의 기술
+export const SERA_SKILLS = [
+  { id: 'whirl', name: '회오리 창', mp: 5, range: 'melee', desc: '창을 크게 휘둘러 대상과 그 주변 적 모두에게 0.9배 피해. (근접)' },
+  { id: 'dash', name: '돌격 찌르기', mp: 4, range: 'dash', desc: '평소보다 1.7배 멀리 달려가 1.7배로 찌른다.' },
+  { id: 'taunt', name: '도발', mp: 3, range: 'self', desc: '다음 차례까지 적의 공격을 끌어모으고, 받는 피해 30% 감소.' },
+]
+export const skillsFor = (u) => (u.id === 'hero' ? HERO_SKILLS : u.id === 'sera' ? SERA_SKILLS : [])
+
 export const SONGS = [
   { id: 'heal', name: '치유의 노래', mp: 6, desc: '파티 모두의 HP를 14 회복한다.' },
   { id: 'brave', name: '용기의 노래', mp: 5, desc: '3라운드 동안 파티의 공격력이 1.4배가 된다.' },
@@ -87,6 +96,7 @@ function makeUnit(o) {
     castT: 0,
     walking: false,
     guard: false,
+    taunt: false,
     poison: 0,
     weak: 0,
     brave: 0,
@@ -100,12 +110,16 @@ function makeUnit(o) {
   }
 }
 
-// opts: { hero:{hp,maxHp,mp,maxMp,atk,poison,weak}, heroine:null|{hp,maxHp,mp,maxMp,atk},
+// opts: { hero:{hp,maxHp,mp,maxMp,atk,poison,weak}, heroine:null|{hp,maxHp,mp,maxMp,atk}, fighter:null|{...},
 //         enemies:[{kind, hp?, maxHp?, dmg?, coin?, scale?}], bag:{herb,mana}, canFlee }
 export function createBattle(opts) {
   const units = []
-  units.push(makeUnit({ id: 'hero', side: 'party', name: '용사', kind: 'hero', spd: 7, move: 240, x: 200, y: 228, ...opts.hero }))
-  if (opts.heroine) units.push(makeUnit({ id: 'lumie', side: 'party', name: '루미에', kind: 'lumie', spd: 10, move: 150, x: 116, y: 194, ...opts.heroine }))
+  // 파티 배치: 세라가 있으면 세라가 앞줄 위, 용사가 앞줄 아래, 루미에는 뒷줄
+  const pos = opts.fighter ? { hero: [196, 250], sera: [214, 192], lumie: [112, 220] } : { hero: [200, 228], lumie: [116, 194] }
+  const at = (id) => ({ x: pos[id][0], y: pos[id][1] })
+  units.push(makeUnit({ id: 'hero', side: 'party', name: '용사', kind: 'hero', spd: 7, move: 240, ...at('hero'), ...opts.hero }))
+  if (opts.fighter) units.push(makeUnit({ id: 'sera', side: 'party', name: '세라', kind: 'sera', spd: 8, move: 220, reach: 62, ...at('sera'), ...opts.fighter }))
+  if (opts.heroine) units.push(makeUnit({ id: 'lumie', side: 'party', name: '루미에', kind: 'lumie', spd: 10, move: 150, ...at('lumie'), ...opts.heroine }))
   const n = opts.enemies.length
   const spots = opts.enemies[0]?.kind === 'boss' ? BOSS_SPOTS : ENEMY_SPOTS[Math.min(3, n)]
   const total = {}
@@ -149,7 +163,7 @@ export function createBattle(opts) {
     banner: null, // { text, color, t }
     pops: [], // { x, y, text, color, t, delay }
     fx: [], // { type, x, y, x0, y0, t, dur }
-    cmd: { actor: 0, menu: 'main', sel: 0, pending: null, commands: {} },
+    cmd: { actorId: null, menu: 'main', sel: 0, pending: null, commands: {} },
     order: [],
     orderPos: 0,
     cur: null,
@@ -180,7 +194,7 @@ function clampPos(x, y) {
 // 공격자가 대상에게 붙어 설 자리
 function contactPoint(s, u, t) {
   const side = u.x <= t.x ? -1 : 1
-  let p = clampPos(t.x + side * CONTACT, t.y)
+  let p = clampPos(t.x + side * (u.reach || CONTACT), t.y)
   // 다른 유닛이 그 자리에 서 있으면 위/아래로 살짝 비켜 선다
   for (const o of s.units) {
     if (o === u || o === t || !o.alive) continue
@@ -194,16 +208,17 @@ function distTo(u, p) {
 }
 
 // 근접 공격 계획: 닿으면 { dest, reach:true }, 아니면 move만큼 다가간 자리 { dest, reach:false }
-function meleePlan(s, u, t) {
+function meleePlan(s, u, t, moveMul = 1) {
   const p = contactPoint(s, u, t)
   const d = distTo(u, p)
+  const move = u.move * moveMul
   if (d <= 4) return { dest: null, reach: true }
-  if (d <= u.move) return { dest: p, reach: true }
-  const k = u.move / d
+  if (d <= move) return { dest: p, reach: true }
+  const k = move / d
   return { dest: clampPos(u.x + (p.x - u.x) * k, u.y + (p.y - u.y) * k), reach: false }
 }
-export function canReach(s, u, t) {
-  return meleePlan(s, u, t).reach
+export function canReach(s, u, t, moveMul = 1) {
+  return meleePlan(s, u, t, moveMul).reach
 }
 
 function pop(s, u, text, color, delay = 0) {
@@ -255,13 +270,14 @@ function healUnit(s, t, amount) {
 // ---------------------------------------------------------------- command menu
 export function currentActor(s) {
   if (s.phase !== 'command') return null
-  return partyAlive(s)[s.cmd.actor] || null
+  const a = byId(s, s.cmd.actorId)
+  return a && a.alive ? a : null
 }
 
 const BACK = { id: 'back', label: '뒤로', cost: '', desc: '이전 선택으로 돌아간다. (Esc)', enabled: true }
 
-function reservedItems(s, id) {
-  return Object.values(s.cmd.commands).filter((c) => c.type === 'item' && c.id === id).length
+function reservedItems() {
+  return 0 // 명령을 고르는 즉시 행동하므로 미리 예약된 아이템이 없다
 }
 
 export function entries(s) {
@@ -271,21 +287,23 @@ export function entries(s) {
   if (c.menu === 'target') {
     const p = c.pending
     const list = p.side === 'party' ? partyAlive(s) : enemiesAlive(s)
-    const melee = p.type === 'attack' ? a.id === 'hero' : p.type === 'skill' && HERO_SKILLS.find((k) => k.id === p.id)?.range === 'melee'
+    const range = p.type === 'attack' ? (a.id === 'lumie' ? 'any' : 'melee') : p.type === 'skill' ? skillsFor(a).find((k) => k.id === p.id)?.range : 'any'
+    const melee = range === 'melee' || range === 'dash'
+    const mul = range === 'dash' ? 1.7 : 1
     return [
       ...list.map((t) => {
         let desc
         if (p.side === 'party') desc = `${t.name}에게 사용한다. (HP ${t.hp}/${t.maxHp} · MP ${t.mp}/${t.maxMp})`
         else if (!melee) desc = `${t.name} — 거리와 상관없이 맞힌다.`
-        else desc = canReach(s, a, t) ? `${t.name} — 이번 턴에 닿는다!` : `${t.name} — 멀다! 이번 턴은 다가가기만 한다.`
-        const far = melee && p.side !== 'party' && !canReach(s, a, t)
+        else desc = canReach(s, a, t, mul) ? `${t.name} — 이번 턴에 닿는다!` : `${t.name} — 멀다! 이번 턴은 다가가기만 한다.`
+        const far = melee && p.side !== 'party' && !canReach(s, a, t, mul)
         return { id: 't:' + t.id, label: t.name + (far ? ' (멀다)' : ''), cost: `HP ${t.hp}/${t.maxHp}`, desc, enabled: true, target: t.id }
       }),
       BACK,
     ]
   }
   if (c.menu === 'skill') {
-    return [...HERO_SKILLS.map((k) => ({ id: 'skill:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
+    return [...skillsFor(a).map((k) => ({ id: 'skill:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
   }
   if (c.menu === 'song') {
     return [...SONGS.map((k) => ({ id: 'song:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
@@ -300,13 +318,23 @@ export function entries(s) {
     ]
   }
   const flee = { id: 'flee', label: '도망', cost: s.canFlee ? '75%' : '불가', desc: s.canFlee ? '75% 확률로 파티 모두 도망친다.' : '보스에게서는 도망칠 수 없다.', enabled: s.canFlee }
-  const autoE = { id: 'auto', label: '오토', cost: '', desc: '이번 라운드부터 모두 알아서 싸운다. 아무 키나 누르면 해제.', enabled: true }
-  const guard = { id: 'guard', label: '방어', cost: '', desc: '이번 라운드 받는 피해 60% 감소, MP +3, 30% 반격. 적이 힘을 모을 때!', enabled: true }
+  const autoE = { id: 'auto', label: '오토', cost: '', desc: '지금부터 모두 알아서 싸운다. 아무 키나 누르면 해제.', enabled: true }
+  const guard = { id: 'guard', label: '방어', cost: '', desc: '다음 차례까지 받는 피해 60% 감소, MP +3, 30% 반격. 적이 힘을 모을 때!', enabled: true }
   const item = { id: 'menu:item', label: '아이템', cost: `약초 ${s.bag.herb} · 마나 ${s.bag.mana}`, desc: '약초로 HP, 마나 약으로 MP를 회복한다.', enabled: true }
   if (a.id === 'lumie') {
     return [
       { id: 'menu:song', label: '노래', cost: `MP ${a.mp}`, desc: '치유·용기·자장가·정화의 노래. 거리 상관없이 모두에게 닿는다.', enabled: true },
       { id: 'attack', label: '공격', cost: '', desc: `음표를 날린다(원거리). 약 ${atkOf(a)} 피해.`, enabled: true },
+      guard,
+      item,
+      autoE,
+      flee,
+    ]
+  }
+  if (a.id === 'sera') {
+    return [
+      { id: 'attack', label: '공격', cost: '', desc: `창으로 힘껏 찌른다. 약 ${Math.round(atkOf(a) * 1.15)} 피해. 창이 길어 조금 떨어져서도 닿는다.`, enabled: true },
+      { id: 'menu:skill', label: '창술', cost: `MP ${a.mp}/${a.maxMp}`, desc: '회오리 창·돌격 찌르기·도발.', enabled: true },
       guard,
       item,
       autoE,
@@ -332,10 +360,11 @@ function askTarget(s, pending, side) {
   if (side === 'enemy') {
     // 기본 선택: 이번 턴에 닿는 적 중 HP가 가장 낮은 적
     const list = enemiesAlive(s)
+    const mul = pending.id === 'dash' ? 1.7 : 1
     let best = 0
     list.forEach((t, i) => {
-      const r = canReach(s, a, t)
-      const br = canReach(s, a, list[best])
+      const r = canReach(s, a, t, mul)
+      const br = canReach(s, a, list[best], mul)
       if ((r && !br) || (r === br && t.hp < list[best].hp)) best = i
     })
     c.sel = best
@@ -350,15 +379,16 @@ function askTarget(s, pending, side) {
   }
 }
 
+// 명령을 고르면 그 파티원이 곧바로 행동한다
 function commit(s, command) {
   const a = currentActor(s)
   const c = s.cmd
   c.commands[a.id] = command
-  c.actor++
   c.menu = 'main'
   c.sel = 0
   c.pending = null
-  if (c.actor >= partyAlive(s).length) beginRound(s)
+  s.phase = 'exec'
+  startUnitTurn(s, a)
 }
 
 export function choose(s, i) {
@@ -385,10 +415,10 @@ export function choose(s, i) {
   if (e.id === 'flee') return flee(s)
   if (e.id === 'auto') {
     s.auto = true
-    return autoCommands(s)
+    return commit(s, aiCommand(s, a))
   }
   if (e.id.startsWith('skill:')) {
-    const sk = HERO_SKILLS.find((k) => k.id === e.id.slice(6))
+    const sk = skillsFor(a).find((k) => k.id === e.id.slice(6))
     if (sk.range === 'self') return commit(s, { type: 'skill', id: sk.id, target: a.id })
     return askTarget(s, { type: 'skill', id: sk.id }, 'enemy')
   }
@@ -409,11 +439,6 @@ export function back(s) {
     c.sel = 0
   } else if (c.menu !== 'main') {
     c.menu = 'main'
-    c.sel = 0
-  } else if (c.actor > 0) {
-    c.actor--
-    const a = currentActor(s)
-    delete c.commands[a.id]
     c.sel = 0
   }
 }
@@ -461,9 +486,8 @@ function flee(s) {
     banner(s, '도망!', '#cfe3ff')
     return
   }
-  s.log = '도망칠 수 없었다! 적이 덮쳐 온다!'
-  for (const u of partyAlive(s)) s.cmd.commands[u.id] = { type: 'none' }
-  beginRound(s)
+  s.log = '도망칠 수 없었다!'
+  commit(s, { type: 'none' })
 }
 
 // ---------------------------------------------------------------- AI
@@ -485,6 +509,22 @@ export function aiCommand(s, u) {
   const party = partyAlive(s)
   const lumie = party.find((p) => p.id === 'lumie')
   const threatened = foes.some((f) => f.charged && f.chargeTarget === u.id)
+  if (u.id === 'sera') {
+    const allyThreat = foes.some((f) => f.charged && f.chargeTarget && f.chargeTarget !== u.id)
+    if (allyThreat && u.mp >= 3 && u.hp > u.maxHp * 0.5) return { type: 'skill', id: 'taunt', target: u.id }
+    if (threatened && u.hp < u.maxHp * 0.5) return { type: 'guard' }
+    const reach = foes.filter((f) => canReach(s, u, f))
+    if (u.mp >= 5) {
+      const crowd = reach.find((t) => foes.filter((f) => Math.hypot(f.x - t.x, f.y - t.y) < 80).length >= 2)
+      if (crowd) return { type: 'skill', id: 'whirl', target: crowd.id }
+    }
+    if (!reach.length && u.mp >= 4) {
+      const far = foes.find((f) => canReach(s, u, f, 1.7))
+      if (far) return { type: 'skill', id: 'dash', target: far.id }
+    }
+    const pool = reach.length ? reach : [nearest(u, foes)]
+    return { type: 'attack', target: pool.reduce((a, b) => (b.hp < a.hp ? b : a)).id }
+  }
   if (u.id === 'lumie') {
     const hurt = party.filter((p) => p.hp / p.maxHp < 0.5)
     if (hurt.length && u.mp >= 6) return { type: 'song', id: 'heal' }
@@ -510,11 +550,6 @@ export function aiCommand(s, u) {
   return { type: 'attack', target: t.id }
 }
 
-function autoCommands(s) {
-  const c = s.cmd
-  for (const u of partyAlive(s)) if (!c.commands[u.id]) c.commands[u.id] = aiCommand(s, u)
-  beginRound(s)
-}
 
 function pickMove(k) {
   const total = k.moves.reduce((a, [, w]) => a + w, 0)
@@ -528,17 +563,25 @@ function pickMove(k) {
 
 function pickPartyTarget(s) {
   const party = partyAlive(s)
+  const taunter = party.find((p) => p.taunt)
+  if (taunter && rand() < 0.85) return taunter
   if (party.length === 1) return party[0]
-  return rand() < 0.62 ? party[0] : party[1]
+  // 앞줄(용사·세라)이 더 자주 노려진다
+  const w = party.map((p) => (p.id === 'lumie' ? 0.6 : 1))
+  let r = rand() * w.reduce((a, b) => a + b, 0)
+  for (let i = 0; i < party.length; i++) {
+    r -= w[i]
+    if (r <= 0) return party[i]
+  }
+  return party[0]
 }
 
 // ---------------------------------------------------------------- round execution
-function beginRound(s) {
+function startRound(s) {
   s.round++
-  const c = s.cmd
-  for (const u of partyAlive(s)) u.guard = c.commands[u.id]?.type === 'guard'
+  s.cmd.commands = {}
   const alive = s.units.filter((u) => u.alive)
-  const keyed = alive.map((u) => ({ id: u.id, k: u.spd + rand() * 4 + (c.commands[u.id]?.type === 'guard' ? 100 : 0) }))
+  const keyed = alive.map((u) => ({ id: u.id, k: u.spd + rand() * 4 }))
   keyed.sort((a, b) => b.k - a.k)
   s.order = keyed.map((o) => o.id)
   s.orderPos = 0
@@ -548,25 +591,24 @@ function beginRound(s) {
   s.wait = 0.3
 }
 
-function startCommand(s) {
+// 파티원 차례: 명령을 기다린다 (오토면 바로 정한다)
+function askCommand(s, u) {
   s.phase = 'command'
   const c = s.cmd
-  c.actor = 0
+  c.actorId = u.id
   c.menu = 'main'
   c.sel = 0
   c.pending = null
-  c.commands = {}
-  s.timer = 0.55 // 오토일 때 다음 라운드까지 잠깐 쉰다
+  s.timer = 0.35
 }
 
 function endRound(s) {
   for (const u of partyAlive(s)) {
-    u.guard = false
     if (u.weak > 0) u.weak--
     if (u.brave > 0) u.brave--
     u.mp = Math.min(u.maxMp, u.mp + 2)
   }
-  startCommand(s)
+  startRound(s)
 }
 
 function partyAct(s, u) {
@@ -585,12 +627,12 @@ function partyAct(s, u) {
     return { kind: plan.reach ? 'attack' : 'approach', target: t.id, dest: plan.dest }
   }
   if (cmd.type === 'skill') {
-    const sk = HERO_SKILLS.find((k) => k.id === cmd.id)
+    const sk = skillsFor(u).find((k) => k.id === cmd.id)
     if (sk.range === 'self') return { kind: 'skill', id: sk.id, target: u.id }
     const t = retarget()
     if (!t) return { kind: 'none' }
-    if (sk.range === 'melee') {
-      const plan = meleePlan(s, u, t)
+    if (sk.range === 'melee' || sk.range === 'dash') {
+      const plan = meleePlan(s, u, t, sk.range === 'dash' ? 1.7 : 1)
       return { kind: plan.reach ? 'skill' : 'approach', id: sk.id, target: t.id, dest: plan.dest }
     }
     return { kind: 'skill', id: sk.id, target: t.id }
@@ -633,6 +675,11 @@ function enemyAct(s, u) {
 function startUnitTurn(s, u) {
   s.cur = u.id
   s.act = null
+  if (u.side === 'party') {
+    // 방어·도발은 자기 다음 차례가 올 때까지 유지된다
+    u.guard = false
+    u.taunt = false
+  }
   if (u.sleep > 0) {
     u.sleep--
     s.log = u.sleep > 0 ? `${josa(u.name, '은', '는')} 쿨쿨 잠들어 있다…` : `${josa(u.name, '은', '는')} 잠에서 깼다!`
@@ -683,11 +730,21 @@ function performAct(s) {
     return
   }
   if (a.kind === 'guard') {
+    u.guard = true
     u.mp = Math.min(u.maxMp, u.mp + 3)
     s.log = `${josa(u.name, '은', '는')} 방어 자세를 취했다! (피해 감소 · MP +3)`
     addFx(s, 'guard', u.x, u.y, 0.5)
     setEffect(s, 'guard')
     s.wait = 0.5
+    return
+  }
+  if (a.kind === 'attack' && u.id === 'sera') {
+    u.lunge = 0.3
+    const d = rollDamage(Math.round(atkOf(u) * 1.15))
+    damageEnemy(s, t, d)
+    addFx(s, 'thrust', t.x, t.y - 22, 0.36, { dir: u.facing })
+    s.log = `세라의 찌르기! ${d}의 피해!${!t.alive ? ` ${josa(t.name, '을', '를')} 쓰러뜨렸다!` : ''}`
+    setEffect(s, 'attack')
     return
   }
   if (a.kind === 'attack') {
@@ -709,7 +766,7 @@ function performAct(s) {
     return
   }
   if (a.kind === 'skill') {
-    const sk = HERO_SKILLS.find((k) => k.id === a.id)
+    const sk = skillsFor(u).find((k) => k.id === a.id)
     if (u.mp < sk.mp) {
       s.log = `MP가 부족해서 ${sk.name}을(를) 쓰지 못했다!`
       s.wait = 0.5
@@ -745,6 +802,28 @@ function performAct(s) {
       if (stunned) t.stun = true
       addFx(s, 'bolt', t.x, t.y, 0.45)
       s.log = `낙뢰! ${d}의 피해!${stunned ? ' 감전되어 움직이지 못한다!' : fell()}`
+    } else if (a.id === 'whirl') {
+      u.lunge = 0.45
+      const hit = enemiesAlive(s).filter((e) => e === t || Math.hypot(e.x - t.x, e.y - t.y) < 80)
+      const ds = hit.map((e, i) => {
+        const d = rollDamage(Math.round(atkOf(u) * 0.9))
+        damageEnemy(s, e, d, '#ffd166', i * 0.1)
+        return `${e.name} ${d}`
+      })
+      addFx(s, 'whirl', t.x, t.y - 20, 0.55)
+      const down = hit.filter((e) => !e.alive).length
+      s.log = `회오리 창! ${ds.join(', ')}의 피해!${down ? ` ${down}마리를 쓰러뜨렸다!` : ''}`
+    } else if (a.id === 'dash') {
+      u.lunge = 0.4
+      const d = rollDamage(Math.round(atkOf(u) * 1.7))
+      damageEnemy(s, t, d)
+      addFx(s, 'thrust', t.x, t.y - 22, 0.42, { dir: u.facing, big: true })
+      s.log = `돌격 찌르기! 단숨에 달려들어 ${d}의 피해!${fell()}`
+    } else if (a.id === 'taunt') {
+      u.taunt = true
+      u.castT = 0.5
+      addFx(s, 'taunt', u.x, u.y, 0.7)
+      s.log = '세라의 도발! "덤벼라, 내가 상대해 주지!" (적의 공격이 세라에게 몰린다)'
     } else if (a.id === 'heal') {
       u.castT = 0.5
       const h = healUnit(s, u, 18)
@@ -753,7 +832,7 @@ function performAct(s) {
       addFx(s, 'heal', u.x, u.y, 0.6)
       s.log = `치유! HP ${h} 회복!${cured ? ' 독도 나았다!' : ''}`
     }
-    setEffect(s, a.id === 'power' || a.id === 'multi' ? a.id : a.id === 'heal' ? 'heal' : a.id)
+    setEffect(s, ['power', 'multi', 'whirl', 'dash'].includes(a.id) ? 'power' : a.id === 'taunt' ? 'guard' : a.id)
     return
   }
   if (a.kind === 'song') {
@@ -836,6 +915,7 @@ function performAct(s) {
     let dmg = rollDamage(Math.round(u.dmg * mv.mult * (enraged ? 1.25 : 1)))
     const guarded = t.guard
     if (guarded) dmg = Math.max(1, Math.round(dmg * GUARD_RATE))
+    else if (t.taunt) dmg = Math.max(1, Math.round(dmg * 0.7))
     if (mv.mult >= 2) banner(s, mv.name + '!', '#ff8a8a')
     if (mv.ranged) addFx(s, a.move === 'spore' ? 'spore' : a.move === 'wave' ? 'wave' : 'ring', t.x, t.y - 26, 0.42, { x0: u.x - 10, y0: u.y - 26 })
     else {
@@ -910,6 +990,10 @@ function nextUnit(s) {
   while (s.orderPos < s.order.length) {
     const u = byId(s, s.order[s.orderPos++])
     if (!u || !u.alive) continue
+    if (u.side === 'party' && !s.cmd.commands[u.id]) {
+      if (s.auto) s.cmd.commands[u.id] = aiCommand(s, u)
+      else return askCommand(s, u)
+    }
     startUnitTurn(s, u)
     return
   }
@@ -935,7 +1019,7 @@ export function update(s, dt) {
   if (s.done) return
   if (s.phase === 'intro') {
     s.timer -= dt
-    if (s.timer <= 0) startCommand(s)
+    if (s.timer <= 0) startRound(s)
     return
   }
   if (s.phase === 'victory' || s.phase === 'defeat' || s.phase === 'fled') {
@@ -946,7 +1030,8 @@ export function update(s, dt) {
   if (s.phase === 'command') {
     if (s.auto) {
       s.timer -= dt
-      if (s.timer <= 0) autoCommands(s)
+      const a = currentActor(s)
+      if (s.timer <= 0 && a) commit(s, aiCommand(s, a))
     }
     return
   }

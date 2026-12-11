@@ -14,6 +14,7 @@ function mulberry(seed) {
 
 const hero = (bonus = 0) => ({ hp: 30 + bonus, maxHp: 30 + bonus, mp: 20, maxMp: 20, atk: 8 })
 const lumie = () => ({ hp: 22, maxHp: 22, mp: 24, maxMp: 24, atk: 4 })
+const sera = () => ({ hp: 34, maxHp: 34, mp: 14, maxMp: 14, atk: 7 })
 
 function run(opts, seed, { manual = false } = {}) {
   B.setRng(mulberry(seed))
@@ -41,6 +42,8 @@ const cases = [
   ['숲 슬라임 1마리 (혼자)', { hero: hero(), heroine: null, enemies: [{ kind: 'slime' }] }],
   ['숲 늑대+박쥐 (루미에)', { hero: hero(), heroine: lumie(), enemies: [{ kind: 'wolf' }, { kind: 'bat', scale: 0.7 }] }],
   ['숲 3마리 (루미에)', { hero: hero(), heroine: lumie(), enemies: [{ kind: 'mushroom' }, { kind: 'slime', scale: 0.7 }, { kind: 'wolf', scale: 0.7 }] }],
+  ['숲 3마리 (루미에+세라)', { hero: hero(), heroine: lumie(), fighter: sera(), enemies: [{ kind: 'wolf' }, { kind: 'bat', scale: 0.7 }, { kind: 'mushroom', scale: 0.7 }] }],
+  ['보스+졸개2 (세 명, 무보너스)', { hero: hero(), heroine: lumie(), fighter: sera(), enemies: [{ kind: 'boss', hp: 55, maxHp: 55 }, { kind: 'normal', scale: 0.7 }, { kind: 'normal', scale: 0.7 }], canFlee: false }],
   ['던전 마물 2 (혼자)', { hero: hero(), heroine: null, enemies: [{ kind: 'normal' }, { kind: 'normal', scale: 0.7 }] }],
   ['보스+졸개2 (루미에, 마을 보너스)', { hero: { ...hero(10), atk: 13 }, heroine: lumie(), enemies: [{ kind: 'boss' }, { kind: 'normal', scale: 0.7 }, { kind: 'normal', scale: 0.7 }], canFlee: false }],
   ['보스 단독 (혼자, 마을 보너스)', { hero: { ...hero(10), atk: 13 }, heroine: null, enemies: [{ kind: 'boss', hp: 55, maxHp: 55 }], canFlee: false }],
@@ -62,26 +65,26 @@ for (const [name, opts] of cases) {
 // 수동 조작(공격만)도 끝나야 한다
 for (let i = 0; i < 10; i++) run(cases[1][1], 50 + i, { manual: true })
 
-// 메뉴: 대상 선택 → 뒤로 → 루미에 차례 → 뒤로하면 용사로
+// 메뉴: 차례가 온 파티원이 명령을 고르면 바로 행동한다
 {
   B.setRng(mulberry(7))
-  const s = B.createBattle({ hero: hero(), heroine: lumie(), enemies: [{ kind: 'slime' }, { kind: 'bat' }], bag: { herb: 1, mana: 0 } })
-  while (s.phase === 'intro') B.update(s, 0.1)
-  assert.equal(B.currentActor(s).id, 'hero')
-  B.shortcut(s, 'attack')
-  assert.equal(s.cmd.menu, 'target')
-  B.back(s)
-  assert.equal(s.cmd.menu, 'main')
-  B.shortcut(s, 'guard')
-  assert.equal(B.currentActor(s).id, 'lumie')
-  B.back(s)
-  assert.equal(B.currentActor(s).id, 'hero')
-  B.shortcut(s, 'guard')
-  B.choose(s, 0) // 노래 메뉴
-  assert.equal(s.cmd.menu, 'song')
-  B.choose(s, 1) // 용기의 노래
-  assert.equal(s.phase, 'exec')
-  assert.ok(B.byId(s, 'hero').guard, 'guard applies from the start of the round')
-  // 약초 두 번 예약해도 1개면 두 번째는 비활성
+  const s = B.createBattle({ hero: hero(), heroine: lumie(), fighter: sera(), enemies: [{ kind: 'slime' }, { kind: 'mushroom' }], bag: { herb: 1, mana: 0 } })
+  let acted = 0
+  for (let k = 0; k < 2000 && acted < 3; k++) {
+    B.update(s, 1 / 30)
+    if (s.phase !== 'command') continue
+    const a = B.currentActor(s)
+    assert.ok(a && a.side === 'party')
+    B.shortcut(s, 'attack')
+    assert.equal(s.cmd.menu, 'target')
+    B.back(s)
+    assert.equal(s.cmd.menu, 'main')
+    B.shortcut(s, 'guard')
+    assert.equal(s.phase, 'exec', 'acts right after choosing')
+    assert.equal(s.cur, a.id)
+    assert.ok(a.guard, 'guard is on right away')
+    acted++
+  }
+  assert.equal(acted, 3)
 }
 console.log('battle ok')

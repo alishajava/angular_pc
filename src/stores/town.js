@@ -194,6 +194,7 @@ export const useTownStore = defineStore('town', () => {
   const bonusAttack = ref(0)
   const bonusMaxHp = ref(0)
   const companionJoined = ref(false)
+  const fighterJoined = ref(false) // 선술집의 창술사 세라
   // 숲길·단풍마을 진행
   const forestKills = ref(0)
   const bought2 = ref({ sword: false, elixir: false })
@@ -256,6 +257,7 @@ export const useTownStore = defineStore('town', () => {
       questDone: questDone.value,
       questRewarded: questRewarded.value,
       companionJoined: companionJoined.value,
+      fighterJoined: fighterJoined.value,
       forestKills: forestKills.value,
       bought2: bought2.value,
       village2Quest: village2Quest.value,
@@ -291,6 +293,7 @@ export const useTownStore = defineStore('town', () => {
     questDone.value = !!data.questDone
     questRewarded.value = !!data.questRewarded
     companionJoined.value = !!data.companionJoined
+    fighterJoined.value = !!data.fighterJoined
     forestKills.value = data.forestKills ?? 0
     bought2.value = data.bought2 ?? { sword: false, elixir: false }
     village2Quest.value = data.village2Quest ?? 'none'
@@ -452,6 +455,7 @@ export const useTownStore = defineStore('town', () => {
     bonusAttack,
     bonusMaxHp,
     companionJoined,
+    fighterJoined,
     dialogueSpeaker,
     dialogueText,
     dialogueTimer,
