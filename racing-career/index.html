@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>챔피언 로드 — 레이서 육성기</title>
+    <style>
+      :root { --bg: #0a0f1a; --panel: #121b2c; --panel2: #18243a; --line: #2a3b5c; --ink: #eef3ff; --sub: #9aabc9; --red: #e10600; --gold: #ffd23f; --green: #4be38d; --blue: #4aa8ff; }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: 'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif; }
+      body { background: radial-gradient(1200px 600px at 50% -10%, #1b2c4d 0%, var(--bg) 60%); min-height: 100vh; }
+      button { font: inherit; cursor: pointer; color: var(--ink); background: #1d2d4a; border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; }
+      button:hover:not(:disabled) { background: #2a4170; border-color: #4a6ba8; }
+      button:disabled { opacity: 0.4; cursor: not-allowed; }
+      button.pri { background: linear-gradient(#ff3b30, #c40700); border: 0; font-weight: 800; letter-spacing: 0.02em; }
+      button.pri:hover:not(:disabled) { filter: brightness(1.12); background: linear-gradient(#ff3b30, #c40700); }
+      button.gold { background: linear-gradient(#ffe27a, #e8b52a); color: #2a1c06; border: 0; font-weight: 800; }
+      h1, h2, h3 { margin: 0; }
+      .screen { display: none; max-width: 1180px; margin: 0 auto; padding: 14px; }
+      .screen.on { display: block; }
+      .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; }
+      .sub { color: var(--sub); font-size: 0.85rem; }
+      .gold { color: var(--gold); }
+      .strip { height: 10px; background: repeating-linear-gradient(90deg, #fff 0 14px, #111 14px 28px); border-radius: 3px; opacity: 0.85; }
+      /* 타이틀 */
+      #title { text-align: center; padding-top: 7vh; }
+      #title h1 { font-size: clamp(2rem, 6vw, 3.6rem); letter-spacing: 0.04em; font-style: italic; }
+      #title h1 em { color: var(--red); font-style: italic; }
+      #title .tag { color: var(--sub); margin: 8px 0 22px; }
+      #title .menu { display: flex; flex-direction: column; gap: 10px; width: min(360px, 90%); margin: 24px auto 0; }
+      #title .menu button { padding: 14px; font-size: 1.1rem; }
+      .cars { font-size: 3rem; letter-spacing: 0.4em; margin: 14px 0; }
+      /* 생성 */
+      .form label { display: block; margin: 12px 0 4px; color: var(--sub); font-size: 0.85rem; }
+      .form input[type=text] { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #0d1626; color: var(--ink); font: inherit; }
+      .opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+      .opt { background: #0f1828; border: 2px solid var(--line); border-radius: 12px; padding: 10px; cursor: pointer; }
+      .opt.sel { border-color: var(--gold); background: #1a2640; }
+      .opt b { display: block; }
+      .opt .d { color: var(--sub); font-size: 0.8rem; margin-top: 3px; line-height: 1.4; }
+      .colors { display: flex; gap: 8px; flex-wrap: wrap; }
+      .colors i { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; display: block; }
+      .colors i.sel { border-color: #fff; }
+      /* 허브 */
+      .hubgrid { display: grid; grid-template-columns: 230px 1fr 1.25fr; gap: 12px; align-items: start; }
+      @media (max-width: 1000px) { .hubgrid { grid-template-columns: 1fr; } }
+      .avatar canvas { width: 100%; max-width: 230px; border-radius: 12px; display: block; margin: 0 auto 8px; }
+      .who b { font-size: 1.2rem; }
+      .goal { background: #2a1214; border: 1px solid #6a2a2e; border-radius: 10px; padding: 8px 10px; margin: 8px 0; font-size: 0.9rem; }
+      .road { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+      .road i { flex: 1; min-width: 20px; height: 8px; border-radius: 4px; background: #26344f; }
+      .road i.done { background: var(--green); } .road i.now { background: var(--gold); }
+      .roadlbl { font-size: 0.72rem; color: var(--sub); margin-top: 4px; }
+      .bars { display: grid; gap: 6px; margin: 8px 0 12px; }
+      .bar { display: grid; grid-template-columns: 92px 1fr 34px; align-items: center; gap: 8px; font-size: 0.88rem; }
+      .bar .t { height: 10px; background: #0d1626; border-radius: 5px; overflow: hidden; }
+      .bar .t i { display: block; height: 100%; background: linear-gradient(90deg, #4aa8ff, #7be0ff); }
+      .bar.stress .t i { background: linear-gradient(90deg, #4be38d, #ffd23f, #ff4b3b); }
+      .bar span.v { text-align: right; color: var(--sub); }
+      .money { font-size: 1.3rem; font-weight: 800; color: var(--gold); }
+      .part { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 6px 0; border-bottom: 1px solid #1d2a44; }
+      .part .pips { letter-spacing: 2px; color: var(--gold); font-size: 0.85rem; }
+      .part button { padding: 5px 10px; font-size: 0.82rem; white-space: nowrap; }
+      .slots { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+      .slot { background: #0f1828; border: 2px dashed var(--line); border-radius: 12px; padding: 10px; min-height: 60px; text-align: left; }
+      .slot.fill { border-style: solid; border-color: #4a6ba8; }
+      .slot.next { border-color: var(--gold); }
+      .acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; margin: 8px 0; }
+      .act { text-align: left; background: #0f1828; border: 1px solid var(--line); border-radius: 12px; padding: 9px; }
+      .act b { display: block; font-size: 0.95rem; }
+      .act .e { font-size: 0.75rem; color: #8fd0ff; margin-top: 3px; line-height: 1.5; }
+      .act .c { font-size: 0.74rem; color: var(--sub); }
+      .act .c.bad { color: #ff8a7a; }
+      .log { margin-top: 12px; font-size: 0.88rem; line-height: 1.7; color: #cdd8ee; }
+      .tip { font-size: 0.82rem; color: var(--sub); background: #0f1828; border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+      /* 모달 */
+      .ov { position: fixed; inset: 0; background: rgba(4,8,16,0.8); display: none; align-items: center; justify-content: center; padding: 12px; z-index: 20; overflow: auto; }
+      .ov.on { display: flex; }
+      .box { background: var(--panel); border: 1px solid #3a5280; border-radius: 18px; padding: 20px; max-width: 620px; width: 100%; max-height: 100%; overflow: auto; }
+      .box h2 { margin-bottom: 8px; }
+      .box .choices { display: grid; gap: 8px; margin-top: 12px; }
+      .box .choices button { text-align: left; padding: 12px; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      .fx { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+      .fx span { background: #0f1828; border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font-size: 0.82rem; }
+      /* 레이스 */
+      #raceWrap { display: none; position: fixed; inset: 0; background: #000; z-index: 30; align-items: center; justify-content: center; }
+      #raceWrap.on { display: flex; }
+      #raceCanvas { max-width: 100vw; max-height: 100vh; aspect-ratio: 960 / 600; background: #111; }
+      /* 브리핑·결과 */
+      .brief { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      @media (max-width: 800px) { .brief { grid-template-columns: 1fr; } }
+      table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+      td, th { padding: 5px 8px; text-align: left; border-bottom: 1px solid #22385a; }
+      tr.me td { color: var(--gold); font-weight: 800; background: rgba(255,210,63,0.08); }
+      tr.rival td { color: #ff9a8a; }
+      .big { font-size: 1.8rem; font-weight: 800; }
+      .center { text-align: center; }
+      .endbox { text-align: center; max-width: 720px; margin: 4vh auto; }
+      .endbox .em { font-size: 5rem; }
+      .gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; }
+      .gal .g { background: #0f1828; border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; }
+      .gal .g.lock { opacity: 0.45; }
+      .gal .g .em { font-size: 2.2rem; }
+      #topbtns { position: fixed; top: 8px; right: 10px; z-index: 15; display: flex; gap: 6px; }
+      #topbtns button { padding: 5px 10px; font-size: 0.82rem; opacity: 0.85; }
+    </style>
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🏆&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="동네 카트장 꼬마를 키워 F1 월드 챔피언으로! 카트→F5→F4→F3→F2→F1, 훈련·정비·이벤트로 성장하고 시즌 최종전(직접 운전)에서 목표 순위를 넘어야 진급해요. 실패하면 정비사·해설가 등 다른 인생이… 엔딩 14종." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+  </head>
+  <body>
+    <div id="topbtns"><button id="bMute">🔊</button><button id="bHome">⌂ 처음으로</button></div>
+
+    <div class="screen on" id="title">
+      <div class="strip"></div>
+      <div class="cars">🏎️ 🏁 🏆</div>
+      <h1>챔피언 <em>로드</em></h1>
+      <div class="tag">레이서 육성기 — 동네 카트장 꼬마에서 F1 월드 챔피언까지</div>
+      <p class="sub">훈련하고, 정비하고, 달려서 이겨야 다음 무대로! 순위가 모자라면 다른 인생이 기다려요.</p>
+      <div class="menu">
+        <button class="pri" id="bNew">▶ 새 레이서 키우기</button>
+        <button id="bCont">↻ 이어하기</button>
+        <button id="bGal">🏅 엔딩 도감</button>
+      </div>
+      <p class="sub" style="margin-top:26px">카트 → F5 → F4 → F3 → F2 → F1 · 각 단계마다 <b class="gold">시즌 최종전</b>에서 목표 순위를 넘으면 진급</p>
+      <div class="strip" style="margin-top:20px"></div>
+    </div>
+
+    <div class="screen" id="create">
+      <div class="card form" style="max-width:760px;margin:2vh auto">
+        <h2>새 레이서</h2>
+        <label>이름</label>
+        <input type="text" id="inName" maxlength="8" value="하루" />
+        <label>타고난 재능</label>
+        <div class="opts" id="optTrait"></div>
+        <label>롤모델 (닮고 싶은 드라이버)</label>
+        <div class="opts" id="optModel"></div>
+        <label>헬멧·유니폼 색</label>
+        <div class="colors" id="optColor"></div>
+        <label>난이도</label>
+        <div class="opts" id="optDiff"></div>
+        <div class="row" style="margin-top:18px"><button class="pri" id="bStart">9살, 카트장에서 시작!</button><button id="bBack">뒤로</button></div>
+      </div>
+    </div>
+
+    <div class="screen" id="hub">
+      <div class="hubgrid">
+        <section class="card avatar">
+          <canvas id="avatar" width="230" height="270"></canvas>
+          <div class="who"><b id="whoName"></b> <span class="sub" id="whoAge"></span></div>
+          <div class="sub" id="whoStage"></div>
+          <div class="goal" id="goal"></div>
+          <div class="road" id="road"></div>
+          <div class="roadlbl" id="roadLbl"></div>
+        </section>
+        <section class="card">
+          <h3>능력치</h3>
+          <div class="bars" id="bars"></div>
+          <h3>상태</h3>
+          <div class="bars" id="resBars"></div>
+          <h3>머신 <span class="sub" id="machSub"></span></h3>
+          <div id="parts"></div>
+        </section>
+        <section class="card">
+          <h3>이번 달 일정 <span class="sub" id="monthSub"></span></h3>
+          <div class="slots" id="slots"></div>
+          <div class="acts" id="acts"></div>
+          <div class="row"><button class="pri" id="bMonth" style="flex:1;padding:12px">한 달 보내기 ▶</button></div>
+          <div class="tip" id="tip"></div>
+        </section>
+      </div>
+      <div class="card log" id="logBox"></div>
+    </div>
+
+    <div class="screen" id="brief">
+      <div class="card" style="margin-bottom:12px"><h2 id="bTitle"></h2><div class="sub" id="bSub"></div></div>
+      <div class="brief">
+        <section class="card"><h3>서킷</h3><canvas id="miniMap" width="420" height="220" style="width:100%;background:#0d1626;border-radius:10px;margin:8px 0"></canvas><div class="sub" id="trackSub"></div><h3 style="margin-top:12px">내 머신 컨디션</h3><div id="cond"></div><div id="partsB"></div></section>
+        <section class="card"><h3>출전 선수</h3><table id="rivals"></table><div class="goal" id="needBox" style="margin-top:12px"></div><div class="row" style="margin-top:12px"><button class="pri" id="bRace" style="flex:1;padding:14px;font-size:1.1rem">🏁 레이스 시작!</button></div><div class="tip">조작: ←→ 핸들 · ↑ 가속 · ↓ 브레이크 · Space 부스터 · 마우스로 도로를 눌러도 달려요 · P 일시정지</div></section>
+      </div>
+    </div>
+
+    <div class="screen" id="ending"><div class="card endbox" id="endBox"></div></div>
+    <div class="screen" id="gallery"><div class="card"><div class="row"><h2 style="flex:1">엔딩 도감</h2><button id="bGalBack">닫기</button></div><div class="sub" id="galSub"></div><div class="gal" id="galGrid"></div></div></div>
+
+    <div class="ov" id="modal"><div class="box" id="modalBox"></div></div>
+    <div id="raceWrap"><canvas id="raceCanvas" width="960" height="600"></canvas></div>
+    <script type="module" src="/src/main.js"></script>
+  <!--SAVEBK:BEGIN--><script>
+/* SYNC:BEGIN — 공용 외부 저장 모듈 (원본: shared/app-sync.js, 앱 HTML 에는 shared/inline-sync.py 가 복사해 넣는다)
+ * 브라우저 데이터를 지워도 남도록, 바뀔 때마다 (1) 내 컴퓨터의 파일, (2) GitHub 비공개 Gist 에 자동 저장한다.
+ * 앱은 createSync({ id, name, payload, size, replace, merge, getUpdated }) 만 넘기면 된다. */
+function createSync(cfg) {
+  const GNAME = cfg.id + '-sync'
+  const GFILE = cfg.id + '.json'
+  const GH_KEY = cfg.id + '-gh-v1'
+  const state = { fileSupported: typeof window.showSaveFilePicker === 'function', fileName: '', fileState: 'none', fileAt: 0, ghLogin: '', ghState: 'none', ghAt: 0, msg: '' }
+  let fileHandle = null
+  let gh = null
+  let timer = null
+  let busy = false
+  let again = false
+  const emit = () => { try { cfg.onChange && cfg.onChange(state) } catch (e) { /* noop */ } }
+
+  // ---- IndexedDB: 파일 핸들 보관 ----
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('app-sync', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const idbGet = async (k) => { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null) }) } catch (e) { return null } }
+  const idbSet = async (k, v) => { try { const db = await idb(); await new Promise((res) => { const tx = db.transaction('kv', 'readwrite'); if (v === null) tx.objectStore('kv').delete(k); else tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = res }) } catch (e) { /* noop */ } }
+
+  const envelope = () => ({ app: cfg.id, version: 2, updatedAt: cfg.getUpdated() || Date.now(), data: cfg.payload() })
+  const unwrap = (env) => (env && env.data ? env.data : env)
+  const stamp = (env) => (env && env.updatedAt) || 0
+  const countOf = (env) => { try { return cfg.size(unwrap(env)) } catch (e) { return 0 } }
+
+  // ---- 파일 ----
+  const FTYPES = [{ description: 'JSON 백업 파일', accept: { 'application/json': ['.json'] } }]
+  async function perm(h, ask) {
+    const o = { mode: 'readwrite' }
+    try {
+      if ((await h.queryPermission(o)) === 'granted') return true
+      if (ask && (await h.requestPermission(o)) === 'granted') return true
+    } catch (e) { /* noop */ }
+    return false
+  }
+  async function fileRead(h) { const f = await h.getFile(); const t = await f.text(); return t.trim() ? JSON.parse(t) : null }
+  async function fileWrite(h, text) { const w = await h.createWritable(); await w.write(text); await w.close() }
+
+  // ---- GitHub Gist ----
+  async function ghFetch(path, opt = {}) {
+    return fetch('https://api.github.com' + path, { ...opt, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + gh.token, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } })
+  }
+  const ghSave = () => { try { localStorage.setItem(GH_KEY, JSON.stringify(gh)) } catch (e) { /* noop */ } }
+  async function ghRead() {
+    if (!gh.gistId) return null
+    const r = await ghFetch('/gists/' + gh.gistId)
+    if (r.status === 404) { gh.gistId = ''; ghSave(); return null }
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+    const g = await r.json()
+    const f = g.files && g.files[GFILE]
+    if (!f) return null
+    const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content
+    return text && text.trim() ? JSON.parse(text) : null
+  }
+  async function ghWrite(text) {
+    if (!gh.gistId) {
+      const r = await ghFetch('/gists', { method: 'POST', body: JSON.stringify({ description: GNAME, public: false, files: { [GFILE]: { content: text } } }) })
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? '토큰 권한(gist)을 확인해 주세요' : 'GitHub 오류 ' + r.status)
+      gh.gistId = (await r.json()).id
+      ghSave()
+      return
+    }
+    const r = await ghFetch('/gists/' + gh.gistId, { method: 'PATCH', body: JSON.stringify({ files: { [GFILE]: { content: text } } }) })
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+  }
+
+  // ---- 보호: (옵션) 백업보다 이 브라우저의 데이터가 훨씬 적으면 자동으로 덮어쓰지 않는다 (데이터가 지워진 직후의 실수 방지) ----
+  let guarded = false
+  async function guardOk() {
+    if (!cfg.guardShrink || guarded) return true
+    let local = 0
+    try { local = cfg.size(cfg.payload()) } catch (e) { /* noop */ }
+    let rc = 0
+    if (fileHandle && (await perm(fileHandle, false))) { try { rc = Math.max(rc, countOf(await fileRead(fileHandle))) } catch (e) { /* noop */ } }
+    if (gh) { try { rc = Math.max(rc, countOf(await ghRead())) } catch (e) { /* noop */ } }
+    if (rc > 0 && local < rc * 0.5) { state.guard = true; state.msg = `백업(${rc}개)보다 이 브라우저(${local}개)가 훨씬 적어서 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈복원〉을 먼저 눌러 주세요`; return false }
+    guarded = true; state.guard = false
+    return true
+  }
+
+  // ---- 밖으로 저장 (바뀐 뒤 0.7초 모아서) ----
+  function schedulePush() {
+    if (!fileHandle && !gh) return
+    clearTimeout(timer)
+    timer = setTimeout(pushNow, 700)
+  }
+  async function pushNow() {
+    if (busy) { again = true; return }
+    busy = true
+    try {
+      if (!(await guardOk())) return
+      const text = JSON.stringify(envelope(), null, 2)
+      if (fileHandle) {
+        if (await perm(fileHandle, false)) {
+          try { await fileWrite(fileHandle, text); state.fileState = 'ok'; state.fileAt = Date.now() } catch (e) { state.fileState = 'error'; state.msg = '파일 저장 실패: ' + e.message }
+        } else state.fileState = 'perm'
+      }
+      if (gh) {
+        try { await ghWrite(text); state.ghState = 'ok'; state.ghAt = Date.now() } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message }
+      }
+    } finally { busy = false; emit(); if (again) { again = false; schedulePush() } }
+  }
+
+  // 새로 연결할 때: 저장된 쪽에 내용이 있는지에 따라 가져오기/합치기/올리기를 정한다
+  async function resolveConnect(remote, where) {
+    const rc = countOf(remote)
+    const lc = (() => { try { return cfg.size(cfg.payload()) } catch (e) { return 0 } })()
+    if (!rc) return 'push'
+    if (!lc) { cfg.replace(unwrap(remote), stamp(remote)); state.msg = `${where}에서 ${rc}개를 불러왔어요`; return 'pulled' }
+    if (confirm(`${where}에 ${rc}개, 이 브라우저에 ${lc}개가 있어요.\n\n[확인] 둘을 합쳐서 계속 저장\n[취소] 연결하지 않음`)) { cfg.merge(unwrap(remote)); state.msg = `${where}의 내용을 합쳤어요`; return 'merged' }
+    return 'cancel'
+  }
+
+  const api = {
+    state,
+    schedulePush,
+    pushNow,
+    get connected() { return !!(fileHandle || gh) },
+    async init(opts = {}) {
+      try { const g = JSON.parse(localStorage.getItem(GH_KEY) || 'null'); if (g && g.token) { gh = g; state.ghState = 'idle'; state.ghLogin = g.login || '' } } catch (e) { /* noop */ }
+      const h = await idbGet('handle:' + cfg.id)
+      if (h) { fileHandle = h; state.fileName = h.name; state.fileState = (await perm(h, false)) ? 'idle' : 'perm' }
+      emit()
+      if (opts.pull !== false) await api.pull(false)
+      else { if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'; if (gh && state.ghState === 'idle') state.ghState = 'ok' }
+      emit()
+    },
+    // 저장해 둔 쪽에서 불러오기: force=false 면 더 최신일 때만, true 면 항상(복원)
+    async pull(force) {
+      const cands = []
+      if (fileHandle && (state.fileState === 'idle' || state.fileState === 'ok' || force)) {
+        if (await perm(fileHandle, !!force)) { try { cands.push(await fileRead(fileHandle)); state.fileState = 'idle' } catch (e) { state.fileState = 'error'; state.msg = '파일을 읽지 못했어요' } } else state.fileState = 'perm'
+      }
+      if (gh) { try { cands.push(await ghRead()) } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message } }
+      const best = cands.filter((c) => c && countOf(c) >= 0).sort((a, b) => stamp(b) - stamp(a))[0]
+      if (best && (force || stamp(best) > (cfg.getUpdated() || 0))) { cfg.replace(unwrap(best), stamp(best), !!force); state.msg = force ? '백업에서 복원했어요' : '저장해 둔 최신 내용을 불러왔어요'; guarded = true }
+      else if (force) state.msg = '불러올 백업이 없어요'
+      if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'
+      if (gh && state.ghState === 'idle') state.ghState = 'ok'
+      emit()
+    },
+    async forcePush() { guarded = true; clearTimeout(timer); await pushNow() },
+    // 파일: 새로 만들기 / 기존 파일 열기
+    async linkFile(mode) {
+      let h
+      try {
+        if (mode === 'new') h = await window.showSaveFilePicker({ suggestedName: cfg.id + '-backup.json', types: FTYPES })
+        else [h] = await window.showOpenFilePicker({ types: FTYPES })
+      } catch (e) { return }
+      if (!(await perm(h, true))) { state.msg = '파일 쓰기 권한이 필요해요'; emit(); return }
+      let remote = null
+      try { remote = await fileRead(h) } catch (e) { remote = null }
+      const r = await resolveConnect(remote, '파일')
+      if (r === 'cancel') { emit(); return }
+      fileHandle = h
+      state.fileName = h.name
+      await idbSet('handle:' + cfg.id, h)
+      await pushNow()
+    },
+    async reauthFile() { if (fileHandle && (await perm(fileHandle, true))) { state.fileState = 'idle'; let r = null; try { r = await fileRead(fileHandle) } catch (e) { /* noop */ } if (r && stamp(r) > (cfg.getUpdated() || 0)) cfg.replace(unwrap(r), stamp(r)); await pushNow() } },
+    async unlinkFile() { fileHandle = null; state.fileName = ''; state.fileState = 'none'; await idbSet('handle:' + cfg.id, null); emit() },
+    // GitHub: 토큰으로 연결
+    async connectGithub(token) {
+      token = (token || '').trim()
+      if (!token) throw new Error('토큰을 입력해 주세요')
+      const prev = gh
+      gh = { token, login: '', gistId: '' }
+      try {
+        const u = await ghFetch('/user')
+        if (!u.ok) throw new Error(u.status === 401 ? '토큰이 올바르지 않아요' : 'GitHub 연결 실패 (' + u.status + ')')
+        gh.login = (await u.json()).login
+        for (let page = 1; page <= 3 && !gh.gistId; page++) {
+          const l = await ghFetch('/gists?per_page=100&page=' + page)
+          if (!l.ok) break
+          const arr = await l.json()
+          const f = arr.find((g) => g.description === GNAME)
+          if (f) gh.gistId = f.id
+          if (arr.length < 100) break
+        }
+        const remote = gh.gistId ? await ghRead() : null
+        const r = await resolveConnect(remote, 'GitHub')
+        if (r === 'cancel') { gh = prev; emit(); return }
+        ghSave()
+        state.ghLogin = gh.login
+        state.ghState = 'idle'
+        await pushNow()
+      } catch (e) { gh = prev; throw e }
+    },
+    disconnectGithub() { gh = null; try { localStorage.removeItem(GH_KEY) } catch (e) { /* noop */ } state.ghState = 'none'; state.ghLogin = ''; emit() },
+    get gistId() { return gh && gh.gistId },
+  }
+  return api
+}
+/* SYNC:END */
+/* SAVEBK 글루 — shared/app-sync.js 의 createSync 위에서 "모든 게임의 저장 데이터"를 백업한다.
+ * 게임들과 목록 페이지는 같은 주소(origin)라 localStorage 를 함께 쓰므로, 한 곳에서 전부 백업·복원할 수 있다.
+ * - 게임 페이지: 연결돼 있으면 저장 데이터가 바뀔 때마다 조용히 백업 (연결은 목록 페이지에서)
+ * - 목록 페이지: 연결·복원·내보내기 UI (window.SaveBackup 사용) */
+(function () {
+  if (window.SaveBackup) return
+  // 제외: GitHub 토큰, 자체 백업이 있는 앱(할 일·가계부·타이머), 이 모듈의 메타
+  var EXCLUDE = /(-gh-v1$|^app-(todo|budget|timer)|^saves-meta-v1$|^ecsy)/
+  var META = 'saves-meta-v1'
+  var meta = { updatedAt: 0, hash: '', count: 0 }
+  try { var m = JSON.parse(localStorage.getItem(META) || '{}'); meta.updatedAt = m.updatedAt || 0; meta.hash = m.hash || ''; meta.count = m.count || 0 } catch (e) { /* noop */ }
+  function saveMeta() { try { localStorage.setItem(META, JSON.stringify(meta)) } catch (e) { /* noop */ } }
+  function snapshot() {
+    var o = {}
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && !EXCLUDE.test(k)) o[k] = localStorage.getItem(k) } } catch (e) { /* noop */ }
+    return o
+  }
+  function hashOf(o) {
+    var s = JSON.stringify(Object.keys(o).sort().map(function (k) { return [k, o[k]] }))
+    var h = 5381
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+    return h + ':' + s.length
+  }
+  // 복원: force=false 면 이 브라우저에 없는 항목만 채우고, true 면 백업 내용으로 덮어쓴다
+  function restore(entries, force) {
+    var n = 0
+    Object.keys(entries || {}).forEach(function (k) {
+      if (EXCLUDE.test(k)) return
+      try { if (force || localStorage.getItem(k) === null) { localStorage.setItem(k, entries[k]); n++ } } catch (e) { /* noop */ }
+    })
+    return n
+  }
+  var lastPush = 0
+  var trackGuard = false
+  var trailing = null
+  var api = { onChange: null, restored: 0 }
+  var sync = createSync({
+    id: 'saves',
+    guardShrink: true,
+    payload: function () { return { entries: snapshot() } },
+    size: function (p) { return Object.keys((p && p.entries) || {}).length },
+    getUpdated: function () { return meta.updatedAt },
+    replace: function (p, at, force) { api.restored = restore(p.entries, !!force); var sn = snapshot(); meta.hash = hashOf(sn); meta.count = Object.keys(sn).length; meta.updatedAt = at || Date.now(); sync.state.guard = false; trackGuard = false; saveMeta(); if (api.onRestore) api.onRestore(api.restored, !!force) },
+    merge: function (p) { api.restored = restore(p.entries, false); track(true); if (api.onRestore) api.onRestore(api.restored, false) },
+    onChange: function (st) { if (api.onChange) api.onChange(st) },
+  })
+  // 저장 데이터가 바뀌었는지 확인하고, 바뀌었으면 (20초에 한 번 이하로) 백업을 예약한다
+  function track(now) {
+    var snap = snapshot()
+    if (!Object.keys(snap).length) return // 비어 있으면(데이터가 지워진 직후) 절대 백업하지 않는다
+    var n = Object.keys(snap).length
+    // 안전장치: 저장 항목이 갑자기 절반 아래로 줄면(데이터 삭제 등) 백업을 덮어쓰지 않고 멈춘다
+    if (sync.connected && meta.count && n < meta.count * 0.5) {
+      if (!trackGuard) {
+        trackGuard = true
+        sync.state.guard = true
+        sync.state.msg = '저장 항목이 ' + meta.count + '개에서 ' + n + '개로 크게 줄어 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈백업에서 복원〉을 누르세요'
+        if (api.onChange) api.onChange(sync.state)
+      }
+      return
+    }
+    if (trackGuard) { trackGuard = false; sync.state.guard = false }
+    var h = hashOf(snap)
+    if (h === meta.hash) return
+    meta.hash = h
+    meta.count = n
+    meta.updatedAt = Date.now()
+    saveMeta()
+    if (!sync.connected) return
+    clearTimeout(trailing)
+    var wait = now ? 0 : Math.max(0, 20000 - (Date.now() - lastPush))
+    trailing = setTimeout(function () { lastPush = Date.now(); sync.schedulePush() }, wait)
+  }
+  function flush() { if (trailing) { clearTimeout(trailing); trailing = null; lastPush = Date.now(); sync.schedulePush() } }
+  // 현재 상태를 기준으로 받아들인다 (의도적으로 줄였을 때 〈지금 백업〉이 사용)
+  api.accept = function () { var sn = snapshot(); meta.hash = hashOf(sn); meta.count = Object.keys(sn).length; meta.updatedAt = Date.now(); trackGuard = false; sync.state.guard = false; saveMeta() }
+  api.sync = sync
+  api.track = track
+  api.flush = flush
+  api.snapshot = snapshot
+  api.meta = meta
+  api.restore = restore
+  api.stats = function () {
+    var snap = snapshot()
+    var keys = Object.keys(snap)
+    var bytes = 0
+    keys.forEach(function (k) { bytes += k.length + snap[k].length })
+    return { count: keys.length, bytes: bytes, updatedAt: meta.updatedAt }
+  }
+  api.exportJson = function () { return JSON.stringify({ app: 'saves', version: 2, updatedAt: meta.updatedAt || Date.now(), data: { entries: snapshot() } }, null, 2) }
+  api.importJson = function (text, force) {
+    var d = JSON.parse(text)
+    var entries = (d && d.data && d.data.entries) || (d && d.entries)
+    if (!entries || typeof entries !== 'object') throw new Error('형식이 달라요')
+    var n = restore(entries, !!force)
+    api.accept()
+    if (sync.connected) sync.schedulePush()
+    return n
+  }
+  // 게임 페이지용: 연결돼 있으면 5초마다 변화를 확인하고, 탭을 떠날 때 바로 백업한다
+  api.start = function () {
+    sync.init({ pull: false }).then(function () {
+      if (!sync.connected) return
+      track()
+      setInterval(track, 5000)
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { track(true); flush() } })
+      window.addEventListener('pagehide', function () { track(true); flush() })
+    })
+  }
+  window.SaveBackup = api
+})()
+SaveBackup.start()
+</script><!--SAVEBK:END-->
+<!--SITENAV:BEGIN--><script>window.SITENAV_CFG = {"landscape": false, "name": "챔피언 로드 — 레이서 육성기"};
+/* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
+ * + 한글 입력 상태에서도 게임 키가 먹게 고쳐 주기
+ * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
+(function () {
+  if (window.__sitenav) return
+  window.__sitenav = true
+  var cfg = window.SITENAV_CFG || {}
+  var home = /github\.io$/.test(location.hostname) ? 'https://alishajava.github.io/TestGitHub/' : '/'
+  var css = '#sn-home{position:fixed;left:50%;top:6px;transform:translate(-50%,-140%);z-index:2147483000;background:rgba(12,18,32,.88);color:#eef3ff;border:1px solid rgba(140,170,230,.5);border-radius:999px;padding:6px 14px;font:600 13px/1.2 system-ui,"Malgun Gothic",sans-serif;text-decoration:none;transition:transform .25s ease,opacity .25s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.35)}' +
+    '#sn-home.on{transform:translate(-50%,0);opacity:1}#sn-home:hover{background:rgba(30,50,90,.95)}' +
+    '#sn-rot{position:fixed;inset:0;z-index:2147483001;background:rgba(6,10,20,.92);color:#fff;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;font:600 16px/1.5 system-ui,"Malgun Gothic",sans-serif;padding:24px}' +
+    '#sn-rot.on{display:flex}#sn-rot .ic{font-size:56px;animation:snr 1.6s ease-in-out infinite}#sn-rot small{opacity:.7;font-weight:400}' +
+    '#sn-rot button{margin-top:8px;font:inherit;background:#2f6fff;color:#fff;border:0;border-radius:10px;padding:8px 18px}' +
+    '@keyframes snr{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}'
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+  // 한글 입력 상태에서도 게임 키가 먹도록: 'Process'·한글 자모(ㅈ·ㅁ…)로 들어온 키를 실제 자판 글자로 바꿔 준다.
+  // (게임들은 e.key 로 W·A·S·D 등을 읽는데, 한글 모드에서는 글자가 달라져 키가 무시되던 문제) 입력칸 안에서는 건드리지 않는다.
+  var KEY_ODD = /^[\u3131-\u318e\uac00-\ud7a3]$|^Process$|^Unidentified$/
+  var CODE_KEY = { Space: [' ', 32], Enter: ['Enter', 13], NumpadEnter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Tab: ['Tab', 9],
+    ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
+    ShiftLeft: ['Shift', 16], ShiftRight: ['Shift', 16], ControlLeft: ['Control', 17], ControlRight: ['Control', 17] }
+  function fixKey(e) {
+    if (!KEY_ODD.test(e.key || '')) return
+    var t = e.target
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    var c = e.code || ''
+    var k = null
+    var kc = 0
+    if (/^Key[A-Z]$/.test(c)) { kc = c.charCodeAt(3); k = e.shiftKey ? c.charAt(3) : c.charAt(3).toLowerCase() }
+    else if (/^Digit[0-9]$/.test(c)) { k = c.charAt(5); kc = 48 + Number(k) }
+    else if (/^Numpad[0-9]$/.test(c)) { k = c.charAt(6); kc = 96 + Number(k) }
+    else if (CODE_KEY[c]) { k = CODE_KEY[c][0]; kc = CODE_KEY[c][1] }
+    if (k === null) return
+    try {
+      Object.defineProperty(e, 'key', { value: k })
+      Object.defineProperty(e, 'keyCode', { value: kc })
+      Object.defineProperty(e, 'which', { value: kc })
+      Object.defineProperty(e, 'isComposing', { value: false })
+    } catch (er) { /* noop */ }
+  }
+  addEventListener('keydown', fixKey, true)
+  addEventListener('keyup', fixKey, true)
+  function ready(fn) { if (document.body) fn(); else document.addEventListener('DOMContentLoaded', fn) }
+  ready(function () {
+    var a = document.createElement('a')
+    a.id = 'sn-home'; a.href = home; a.textContent = '← 게임 목록'; a.title = '모든 게임·앱 목록으로'
+    document.body.appendChild(a)
+    var hideT = null
+    function show(ms) { a.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(function () { if (!a.matches(':hover')) a.classList.remove('on') }, ms || 2500) }
+    show(3500)
+    document.addEventListener('mousemove', function (e) { if (e.clientY < 14) show(2500) }, { passive: true })
+    a.addEventListener('mouseleave', function () { show(1200) })
+    // 가로 화면 게임: 휴대폰 세로일 때 안내 (한 번 닫으면 이번 접속 동안은 다시 안 나온다)
+    if (cfg.landscape) {
+      var r = document.createElement('div')
+      r.id = 'sn-rot'
+      r.innerHTML = '<div class="ic">📱</div><div>휴대폰을 <b>가로로 돌리면</b> 화면이 훨씬 크게 보여요</div><small>세로로 계속하려면 아래 버튼을 누르세요</small><button type="button">세로로 계속하기</button>'
+      document.body.appendChild(r)
+      var closed = false
+      try { closed = sessionStorage.getItem('sn-rot-' + location.pathname) === '1' } catch (e) { /* noop */ }
+      r.querySelector('button').onclick = function (e) { e.stopPropagation(); closed = true; try { sessionStorage.setItem('sn-rot-' + location.pathname, '1') } catch (er) { /* noop */ } r.classList.remove('on') }
+      function check() {
+        var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches
+        var portrait = innerHeight > innerWidth * 1.15
+        r.classList.toggle('on', !!(touch && portrait && !closed && innerWidth < 760))
+        if (touch && !portrait) show(2500)
+      }
+      check()
+      addEventListener('resize', check)
+      addEventListener('orientationchange', function () { setTimeout(check, 300) })
+    }
+  })
+})()
+</script><!--SITENAV:END-->
+</body>
+</html>

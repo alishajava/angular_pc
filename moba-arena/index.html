@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>협곡 아레나 — 3v3 MOBA</title>
+    <style>
+      :root { --bg: #0b1016; --panel: #141c28; --line: #2c3c52; --gold: #e8c060; --blue: #4aa0ff; --red: #ff5a5a; --ink: #f2f5fa; --sub: #9fb0c6; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); color: var(--ink); font-family: 'Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif; overflow: hidden; user-select: none; }
+      canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+      button { font: inherit; cursor: pointer; color: var(--ink); background: #22304a; border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
+      button:hover { background: #2c3e60; }
+      button.pri { background: linear-gradient(#e8c060, #c99a30); color: #2a1c06; font-weight: 800; border: 0; }
+      button.pri:hover { filter: brightness(1.08); }
+      .ov { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(6,9,14,0.82); z-index: 10; padding: 14px; overflow: auto; }
+      .ov.on { display: flex; }
+      .box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; max-width: 1000px; width: 100%; }
+      h1 { margin: 0 0 4px; font-size: 2rem; letter-spacing: 0.03em; }
+      h1 em { color: var(--gold); font-style: normal; }
+      .lead { color: var(--sub); margin: 0 0 14px; }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 10px 0 14px; }
+      .card { background: #101826; border: 2px solid var(--line); border-radius: 12px; padding: 12px; cursor: pointer; }
+      .card:hover { border-color: #4a6a9a; }
+      .card.sel { border-color: var(--gold); background: #1a2438; }
+      .card .em { width: 140px; height: 110px; display: block; }
+      .card b { font-size: 1.1rem; } .card small { color: var(--sub); }
+      .card p { margin: 6px 0 0; font-size: 0.85rem; color: #c5d2e4; line-height: 1.45; }
+      .skills { display: flex; gap: 5px; margin-top: 8px; }
+      .skills span { width: 30px; height: 30px; background: #1c2a40; border-radius: 6px; display: grid; place-items: center; font-size: 1.05rem; }
+      .opts { display: flex; gap: 18px; flex-wrap: wrap; margin: 8px 0 14px; align-items: center; }
+      .opts label { margin-right: 4px; color: var(--sub); }
+      .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+      .seg button { border: 0; border-radius: 0; background: #131c2b; padding: 7px 14px; }
+      .seg button.on { background: var(--gold); color: #2a1c06; font-weight: 800; }
+      .help { color: var(--sub); font-size: 0.82rem; line-height: 1.7; margin-top: 12px; }
+      .help b { color: var(--gold); }
+      #shop .box { max-width: 900px; }
+      #shopGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; margin: 10px 0; max-height: 46vh; overflow: auto; }
+      .item { background: #101826; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+      .item:hover { border-color: var(--gold); }
+      .item.no { opacity: 0.45; cursor: not-allowed; }
+      .item .ic { font-size: 1.6rem; }
+      .item small { color: var(--sub); display: block; font-size: 0.74rem; }
+      .item .cost { color: var(--gold); font-weight: 700; margin-left: auto; font-variant-numeric: tabular-nums; }
+      #inv { display: flex; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+      #inv .slot { width: 54px; height: 54px; border: 1px dashed var(--line); border-radius: 10px; display: grid; place-items: center; font-size: 1.6rem; cursor: pointer; background: #0e1522; }
+      #endStats { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.9rem; }
+      #endStats th, #endStats td { padding: 5px 8px; text-align: center; border-bottom: 1px solid #25344a; }
+      #endStats th { color: var(--sub); font-weight: 500; }
+      #endStats tr.me td { background: #1c2a40; }
+      .win { color: var(--gold); } .lose { color: var(--red); }
+      #toast { position: fixed; left: 50%; top: 14%; transform: translateX(-50%); font-size: 1.5rem; font-weight: 800; color: var(--gold); text-shadow: 0 2px 8px #000; pointer-events: none; opacity: 0; transition: opacity 0.2s; z-index: 5; text-align: center; }
+      #toast.on { opacity: 1; }
+    </style>
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🏰&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="라인을 밀고 미니언을 막타하고 아이템을 사서 적 넥서스를 부수는 3대3 MOBA. 챔피언 4종, 스킬 QWER, 포탑·상점·AI 대전." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="toast"></div>
+
+    <div class="ov on" id="menu">
+      <div class="box">
+        <h1>협곡 <em>아레나</em></h1>
+        <p class="lead">3대3 MOBA — 라인을 밀고, 미니언을 막타하고, 아이템을 사서 적의 넥서스를 부수세요.</p>
+        <div style="font-weight:700">챔피언 선택</div>
+        <div class="cards" id="cards"></div>
+        <div class="opts">
+          <span><label>라인</label><span class="seg" id="segLane"></span></span>
+          <span><label>AI 난이도</label><span class="seg" id="segDiff"></span></span>
+          <p id="diffHint" class="lead" style="margin:6px 0 0;font-size:.85rem"></p>
+          <p style="margin:4px 0 0;font-size:.7rem;opacity:.55">빌드 <span id="buildStamp"></span></p>
+        </div>
+        <button class="pri" id="btnStart" style="font-size:1.15rem;padding:12px 40px">게임 시작</button>
+        <div class="help">
+          <b>기본(키보드) 모드</b> — <b>W A S D / 방향키</b> 이동 · <b>Space</b> 누르고 있는 동안 가장 알맞은 적을 자동 공격(챔피언 → 막타 가능한 미니언 → 약한 미니언 → 포탑 · 이동 키를 같이 누르면 이동 우선) · 스킬 <b>Q E R T</b>(마우스 방향으로 발사 · 숫자 1 2 3 4 도 가능) · <b>Ctrl+숫자</b> 스킬 올리기 · 점멸 <b>C</b> · 회복 <b>F</b> · 우클릭 이동/공격도 그대로 가능<br />
+          <b>Tab</b> 으로 롤 방식 전환 — 우클릭 이동 · <b>A</b>+좌클릭 공격 이동 · <b>Q W E R</b> 스킬 · <b>D</b> 점멸 · <b>F</b> 회복 · <b>S</b> 정지<br />
+          <b>B</b> 귀환(7초 뒤 기지에 도착하면 상점이 자동으로 열려요 · 하단 🏠 버튼도 가능) · <b>P</b> 상점(기지에서만) · <b>M</b> 소리 · <b>Esc</b> 일시정지 — PC 권장
+        </div>
+      </div>
+    </div>
+
+    <div class="ov" id="shop">
+      <div class="box">
+        <div style="display:flex;justify-content:space-between;align-items:center"><h1 style="font-size:1.4rem">🛒 상점</h1><span>보유 골드 <b id="shopGold" style="color:var(--gold)"></b></span><button id="shopClose">닫기 (P / Esc)</button></div>
+        <div id="inv"></div>
+        <div style="color:var(--sub);font-size:0.8rem">인벤토리 칸을 누르면 70% 가격에 판매해요. 아이템은 최대 6개.</div>
+        <div id="shopGrid"></div>
+      </div>
+    </div>
+
+    <div class="ov" id="pause"><div class="box" style="max-width:420px;text-align:center"><h1 style="font-size:1.5rem">일시정지</h1><p class="lead">Esc 를 누르면 계속해요</p><button class="pri" id="btnResume">계속하기</button> <button id="btnQuit">메뉴로</button></div></div>
+
+    <div class="ov" id="end">
+      <div class="box">
+        <h1 id="endTitle"></h1>
+        <p class="lead" id="endSub"></p>
+        <table id="endStats"></table>
+        <button class="pri" id="btnAgain" style="font-size:1.1rem;padding:12px 34px">다시 하기</button> <button id="btnMenu">챔피언 다시 고르기</button>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  <!--SAVEBK:BEGIN--><script>
+/* SYNC:BEGIN — 공용 외부 저장 모듈 (원본: shared/app-sync.js, 앱 HTML 에는 shared/inline-sync.py 가 복사해 넣는다)
+ * 브라우저 데이터를 지워도 남도록, 바뀔 때마다 (1) 내 컴퓨터의 파일, (2) GitHub 비공개 Gist 에 자동 저장한다.
+ * 앱은 createSync({ id, name, payload, size, replace, merge, getUpdated }) 만 넘기면 된다. */
+function createSync(cfg) {
+  const GNAME = cfg.id + '-sync'
+  const GFILE = cfg.id + '.json'
+  const GH_KEY = cfg.id + '-gh-v1'
+  const state = { fileSupported: typeof window.showSaveFilePicker === 'function', fileName: '', fileState: 'none', fileAt: 0, ghLogin: '', ghState: 'none', ghAt: 0, msg: '' }
+  let fileHandle = null
+  let gh = null
+  let timer = null
+  let busy = false
+  let again = false
+  const emit = () => { try { cfg.onChange && cfg.onChange(state) } catch (e) { /* noop */ } }
+
+  // ---- IndexedDB: 파일 핸들 보관 ----
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('app-sync', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const idbGet = async (k) => { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null) }) } catch (e) { return null } }
+  const idbSet = async (k, v) => { try { const db = await idb(); await new Promise((res) => { const tx = db.transaction('kv', 'readwrite'); if (v === null) tx.objectStore('kv').delete(k); else tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = res }) } catch (e) { /* noop */ } }
+
+  const envelope = () => ({ app: cfg.id, version: 2, updatedAt: cfg.getUpdated() || Date.now(), data: cfg.payload() })
+  const unwrap = (env) => (env && env.data ? env.data : env)
+  const stamp = (env) => (env && env.updatedAt) || 0
+  const countOf = (env) => { try { return cfg.size(unwrap(env)) } catch (e) { return 0 } }
+
+  // ---- 파일 ----
+  const FTYPES = [{ description: 'JSON 백업 파일', accept: { 'application/json': ['.json'] } }]
+  async function perm(h, ask) {
+    const o = { mode: 'readwrite' }
+    try {
+      if ((await h.queryPermission(o)) === 'granted') return true
+      if (ask && (await h.requestPermission(o)) === 'granted') return true
+    } catch (e) { /* noop */ }
+    return false
+  }
+  async function fileRead(h) { const f = await h.getFile(); const t = await f.text(); return t.trim() ? JSON.parse(t) : null }
+  async function fileWrite(h, text) { const w = await h.createWritable(); await w.write(text); await w.close() }
+
+  // ---- GitHub Gist ----
+  async function ghFetch(path, opt = {}) {
+    return fetch('https://api.github.com' + path, { ...opt, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + gh.token, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } })
+  }
+  const ghSave = () => { try { localStorage.setItem(GH_KEY, JSON.stringify(gh)) } catch (e) { /* noop */ } }
+  async function ghRead() {
+    if (!gh.gistId) return null
+    const r = await ghFetch('/gists/' + gh.gistId)
+    if (r.status === 404) { gh.gistId = ''; ghSave(); return null }
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+    const g = await r.json()
+    const f = g.files && g.files[GFILE]
+    if (!f) return null
+    const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content
+    return text && text.trim() ? JSON.parse(text) : null
+  }
+  async function ghWrite(text) {
+    if (!gh.gistId) {
+      const r = await ghFetch('/gists', { method: 'POST', body: JSON.stringify({ description: GNAME, public: false, files: { [GFILE]: { content: text } } }) })
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? '토큰 권한(gist)을 확인해 주세요' : 'GitHub 오류 ' + r.status)
+      gh.gistId = (await r.json()).id
+      ghSave()
+      return
+    }
+    const r = await ghFetch('/gists/' + gh.gistId, { method: 'PATCH', body: JSON.stringify({ files: { [GFILE]: { content: text } } }) })
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+  }
+
+  // ---- 보호: (옵션) 백업보다 이 브라우저의 데이터가 훨씬 적으면 자동으로 덮어쓰지 않는다 (데이터가 지워진 직후의 실수 방지) ----
+  let guarded = false
+  async function guardOk() {
+    if (!cfg.guardShrink || guarded) return true
+    let local = 0
+    try { local = cfg.size(cfg.payload()) } catch (e) { /* noop */ }
+    let rc = 0
+    if (fileHandle && (await perm(fileHandle, false))) { try { rc = Math.max(rc, countOf(await fileRead(fileHandle))) } catch (e) { /* noop */ } }
+    if (gh) { try { rc = Math.max(rc, countOf(await ghRead())) } catch (e) { /* noop */ } }
+    if (rc > 0 && local < rc * 0.5) { state.guard = true; state.msg = `백업(${rc}개)보다 이 브라우저(${local}개)가 훨씬 적어서 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈복원〉을 먼저 눌러 주세요`; return false }
+    guarded = true; state.guard = false
+    return true
+  }
+
+  // ---- 밖으로 저장 (바뀐 뒤 0.7초 모아서) ----
+  function schedulePush() {
+    if (!fileHandle && !gh) return
+    clearTimeout(timer)
+    timer = setTimeout(pushNow, 700)
+  }
+  async function pushNow() {
+    if (busy) { again = true; return }
+    busy = true
+    try {
+      if (!(await guardOk())) return
+      const text = JSON.stringify(envelope(), null, 2)
+      if (fileHandle) {
+        if (await perm(fileHandle, false)) {
+          try { await fileWrite(fileHandle, text); state.fileState = 'ok'; state.fileAt = Date.now() } catch (e) { state.fileState = 'error'; state.msg = '파일 저장 실패: ' + e.message }
+        } else state.fileState = 'perm'
+      }
+      if (gh) {
+        try { await ghWrite(text); state.ghState = 'ok'; state.ghAt = Date.now() } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message }
+      }
+    } finally { busy = false; emit(); if (again) { again = false; schedulePush() } }
+  }
+
+  // 새로 연결할 때: 저장된 쪽에 내용이 있는지에 따라 가져오기/합치기/올리기를 정한다
+  async function resolveConnect(remote, where) {
+    const rc = countOf(remote)
+    const lc = (() => { try { return cfg.size(cfg.payload()) } catch (e) { return 0 } })()
+    if (!rc) return 'push'
+    if (!lc) { cfg.replace(unwrap(remote), stamp(remote)); state.msg = `${where}에서 ${rc}개를 불러왔어요`; return 'pulled' }
+    if (confirm(`${where}에 ${rc}개, 이 브라우저에 ${lc}개가 있어요.\n\n[확인] 둘을 합쳐서 계속 저장\n[취소] 연결하지 않음`)) { cfg.merge(unwrap(remote)); state.msg = `${where}의 내용을 합쳤어요`; return 'merged' }
+    return 'cancel'
+  }
+
+  const api = {
+    state,
+    schedulePush,
+    pushNow,
+    get connected() { return !!(fileHandle || gh) },
+    async init(opts = {}) {
+      try { const g = JSON.parse(localStorage.getItem(GH_KEY) || 'null'); if (g && g.token) { gh = g; state.ghState = 'idle'; state.ghLogin = g.login || '' } } catch (e) { /* noop */ }
+      const h = await idbGet('handle:' + cfg.id)
+      if (h) { fileHandle = h; state.fileName = h.name; state.fileState = (await perm(h, false)) ? 'idle' : 'perm' }
+      emit()
+      if (opts.pull !== false) await api.pull(false)
+      else { if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'; if (gh && state.ghState === 'idle') state.ghState = 'ok' }
+      emit()
+    },
+    // 저장해 둔 쪽에서 불러오기: force=false 면 더 최신일 때만, true 면 항상(복원)
+    async pull(force) {
+      const cands = []
+      if (fileHandle && (state.fileState === 'idle' || state.fileState === 'ok' || force)) {
+        if (await perm(fileHandle, !!force)) { try { cands.push(await fileRead(fileHandle)); state.fileState = 'idle' } catch (e) { state.fileState = 'error'; state.msg = '파일을 읽지 못했어요' } } else state.fileState = 'perm'
+      }
+      if (gh) { try { cands.push(await ghRead()) } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message } }
+      const best = cands.filter((c) => c && countOf(c) >= 0).sort((a, b) => stamp(b) - stamp(a))[0]
+      if (best && (force || stamp(best) > (cfg.getUpdated() || 0))) { cfg.replace(unwrap(best), stamp(best), !!force); state.msg = force ? '백업에서 복원했어요' : '저장해 둔 최신 내용을 불러왔어요'; guarded = true }
+      else if (force) state.msg = '불러올 백업이 없어요'
+      if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'
+      if (gh && state.ghState === 'idle') state.ghState = 'ok'
+      emit()
+    },
+    async forcePush() { guarded = true; clearTimeout(timer); await pushNow() },
+    // 파일: 새로 만들기 / 기존 파일 열기
+    async linkFile(mode) {
+      let h
+      try {
+        if (mode === 'new') h = await window.showSaveFilePicker({ suggestedName: cfg.id + '-backup.json', types: FTYPES })
+        else [h] = await window.showOpenFilePicker({ types: FTYPES })
+      } catch (e) { return }
+      if (!(await perm(h, true))) { state.msg = '파일 쓰기 권한이 필요해요'; emit(); return }
+      let remote = null
+      try { remote = await fileRead(h) } catch (e) { remote = null }
+      const r = await resolveConnect(remote, '파일')
+      if (r === 'cancel') { emit(); return }
+      fileHandle = h
+      state.fileName = h.name
+      await idbSet('handle:' + cfg.id, h)
+      await pushNow()
+    },
+    async reauthFile() { if (fileHandle && (await perm(fileHandle, true))) { state.fileState = 'idle'; let r = null; try { r = await fileRead(fileHandle) } catch (e) { /* noop */ } if (r && stamp(r) > (cfg.getUpdated() || 0)) cfg.replace(unwrap(r), stamp(r)); await pushNow() } },
+    async unlinkFile() { fileHandle = null; state.fileName = ''; state.fileState = 'none'; await idbSet('handle:' + cfg.id, null); emit() },
+    // GitHub: 토큰으로 연결
+    async connectGithub(token) {
+      token = (token || '').trim()
+      if (!token) throw new Error('토큰을 입력해 주세요')
+      const prev = gh
+      gh = { token, login: '', gistId: '' }
+      try {
+        const u = await ghFetch('/user')
+        if (!u.ok) throw new Error(u.status === 401 ? '토큰이 올바르지 않아요' : 'GitHub 연결 실패 (' + u.status + ')')
+        gh.login = (await u.json()).login
+        for (let page = 1; page <= 3 && !gh.gistId; page++) {
+          const l = await ghFetch('/gists?per_page=100&page=' + page)
+          if (!l.ok) break
+          const arr = await l.json()
+          const f = arr.find((g) => g.description === GNAME)
+          if (f) gh.gistId = f.id
+          if (arr.length < 100) break
+        }
+        const remote = gh.gistId ? await ghRead() : null
+        const r = await resolveConnect(remote, 'GitHub')
+        if (r === 'cancel') { gh = prev; emit(); return }
+        ghSave()
+        state.ghLogin = gh.login
+        state.ghState = 'idle'
+        await pushNow()
+      } catch (e) { gh = prev; throw e }
+    },
+    disconnectGithub() { gh = null; try { localStorage.removeItem(GH_KEY) } catch (e) { /* noop */ } state.ghState = 'none'; state.ghLogin = ''; emit() },
+    get gistId() { return gh && gh.gistId },
+  }
+  return api
+}
+/* SYNC:END */
+/* SAVEBK 글루 — shared/app-sync.js 의 createSync 위에서 "모든 게임의 저장 데이터"를 백업한다.
+ * 게임들과 목록 페이지는 같은 주소(origin)라 localStorage 를 함께 쓰므로, 한 곳에서 전부 백업·복원할 수 있다.
+ * - 게임 페이지: 연결돼 있으면 저장 데이터가 바뀔 때마다 조용히 백업 (연결은 목록 페이지에서)
+ * - 목록 페이지: 연결·복원·내보내기 UI (window.SaveBackup 사용) */
+(function () {
+  if (window.SaveBackup) return
+  // 제외: GitHub 토큰, 자체 백업이 있는 앱(할 일·가계부·타이머), 이 모듈의 메타
+  var EXCLUDE = /(-gh-v1$|^app-(todo|budget|timer)|^saves-meta-v1$|^ecsy)/
+  var META = 'saves-meta-v1'
+  var meta = { updatedAt: 0, hash: '', count: 0 }
+  try { var m = JSON.parse(localStorage.getItem(META) || '{}'); meta.updatedAt = m.updatedAt || 0; meta.hash = m.hash || ''; meta.count = m.count || 0 } catch (e) { /* noop */ }
+  function saveMeta() { try { localStorage.setItem(META, JSON.stringify(meta)) } catch (e) { /* noop */ } }
+  function snapshot() {
+    var o = {}
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && !EXCLUDE.test(k)) o[k] = localStorage.getItem(k) } } catch (e) { /* noop */ }
+    return o
+  }
+  function hashOf(o) {
+    var s = JSON.stringify(Object.keys(o).sort().map(function (k) { return [k, o[k]] }))
+    var h = 5381
+    for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
+    return h + ':' + s.length
+  }
+  // 복원: force=false 면 이 브라우저에 없는 항목만 채우고, true 면 백업 내용으로 덮어쓴다
+  function restore(entries, force) {
+    var n = 0
+    Object.keys(entries || {}).forEach(function (k) {
+      if (EXCLUDE.test(k)) return
+      try { if (force || localStorage.getItem(k) === null) { localStorage.setItem(k, entries[k]); n++ } } catch (e) { /* noop */ }
+    })
+    return n
+  }
+  var lastPush = 0
+  var trackGuard = false
+  var trailing = null
+  var api = { onChange: null, restored: 0 }
+  var sync = createSync({
+    id: 'saves',
+    guardShrink: true,
+    payload: function () { return { entries: snapshot() } },
+    size: function (p) { return Object.keys((p && p.entries) || {}).length },
+    getUpdated: function () { return meta.updatedAt },
+    replace: function (p, at, force) { api.restored = restore(p.entries, !!force); var sn = snapshot(); meta.hash = hashOf(sn); meta.count = Object.keys(sn).length; meta.updatedAt = at || Date.now(); sync.state.guard = false; trackGuard = false; saveMeta(); if (api.onRestore) api.onRestore(api.restored, !!force) },
+    merge: function (p) { api.restored = restore(p.entries, false); track(true); if (api.onRestore) api.onRestore(api.restored, false) },
+    onChange: function (st) { if (api.onChange) api.onChange(st) },
+  })
+  // 저장 데이터가 바뀌었는지 확인하고, 바뀌었으면 (20초에 한 번 이하로) 백업을 예약한다
+  function track(now) {
+    var snap = snapshot()
+    if (!Object.keys(snap).length) return // 비어 있으면(데이터가 지워진 직후) 절대 백업하지 않는다
+    var n = Object.keys(snap).length
+    // 안전장치: 저장 항목이 갑자기 절반 아래로 줄면(데이터 삭제 등) 백업을 덮어쓰지 않고 멈춘다
+    if (sync.connected && meta.count && n < meta.count * 0.5) {
+      if (!trackGuard) {
+        trackGuard = true
+        sync.state.guard = true
+        sync.state.msg = '저장 항목이 ' + meta.count + '개에서 ' + n + '개로 크게 줄어 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈백업에서 복원〉을 누르세요'
+        if (api.onChange) api.onChange(sync.state)
+      }
+      return
+    }
+    if (trackGuard) { trackGuard = false; sync.state.guard = false }
+    var h = hashOf(snap)
+    if (h === meta.hash) return
+    meta.hash = h
+    meta.count = n
+    meta.updatedAt = Date.now()
+    saveMeta()
+    if (!sync.connected) return
+    clearTimeout(trailing)
+    var wait = now ? 0 : Math.max(0, 20000 - (Date.now() - lastPush))
+    trailing = setTimeout(function () { lastPush = Date.now(); sync.schedulePush() }, wait)
+  }
+  function flush() { if (trailing) { clearTimeout(trailing); trailing = null; lastPush = Date.now(); sync.schedulePush() } }
+  // 현재 상태를 기준으로 받아들인다 (의도적으로 줄였을 때 〈지금 백업〉이 사용)
+  api.accept = function () { var sn = snapshot(); meta.hash = hashOf(sn); meta.count = Object.keys(sn).length; meta.updatedAt = Date.now(); trackGuard = false; sync.state.guard = false; saveMeta() }
+  api.sync = sync
+  api.track = track
+  api.flush = flush
+  api.snapshot = snapshot
+  api.meta = meta
+  api.restore = restore
+  api.stats = function () {
+    var snap = snapshot()
+    var keys = Object.keys(snap)
+    var bytes = 0
+    keys.forEach(function (k) { bytes += k.length + snap[k].length })
+    return { count: keys.length, bytes: bytes, updatedAt: meta.updatedAt }
+  }
+  api.exportJson = function () { return JSON.stringify({ app: 'saves', version: 2, updatedAt: meta.updatedAt || Date.now(), data: { entries: snapshot() } }, null, 2) }
+  api.importJson = function (text, force) {
+    var d = JSON.parse(text)
+    var entries = (d && d.data && d.data.entries) || (d && d.entries)
+    if (!entries || typeof entries !== 'object') throw new Error('형식이 달라요')
+    var n = restore(entries, !!force)
+    api.accept()
+    if (sync.connected) sync.schedulePush()
+    return n
+  }
+  // 게임 페이지용: 연결돼 있으면 5초마다 변화를 확인하고, 탭을 떠날 때 바로 백업한다
+  api.start = function () {
+    sync.init({ pull: false }).then(function () {
+      if (!sync.connected) return
+      track()
+      setInterval(track, 5000)
+      document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { track(true); flush() } })
+      window.addEventListener('pagehide', function () { track(true); flush() })
+    })
+  }
+  window.SaveBackup = api
+})()
+SaveBackup.start()
+</script><!--SAVEBK:END-->
+<!--SITENAV:BEGIN--><script>window.SITENAV_CFG = {"landscape": true, "name": "협곡 아레나"};
+/* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
+ * + 한글 입력 상태에서도 게임 키가 먹게 고쳐 주기
+ * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
+(function () {
+  if (window.__sitenav) return
+  window.__sitenav = true
+  var cfg = window.SITENAV_CFG || {}
+  var home = /github\.io$/.test(location.hostname) ? 'https://alishajava.github.io/TestGitHub/' : '/'
+  var css = '#sn-home{position:fixed;left:50%;top:6px;transform:translate(-50%,-140%);z-index:2147483000;background:rgba(12,18,32,.88);color:#eef3ff;border:1px solid rgba(140,170,230,.5);border-radius:999px;padding:6px 14px;font:600 13px/1.2 system-ui,"Malgun Gothic",sans-serif;text-decoration:none;transition:transform .25s ease,opacity .25s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.35)}' +
+    '#sn-home.on{transform:translate(-50%,0);opacity:1}#sn-home:hover{background:rgba(30,50,90,.95)}' +
+    '#sn-rot{position:fixed;inset:0;z-index:2147483001;background:rgba(6,10,20,.92);color:#fff;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;font:600 16px/1.5 system-ui,"Malgun Gothic",sans-serif;padding:24px}' +
+    '#sn-rot.on{display:flex}#sn-rot .ic{font-size:56px;animation:snr 1.6s ease-in-out infinite}#sn-rot small{opacity:.7;font-weight:400}' +
+    '#sn-rot button{margin-top:8px;font:inherit;background:#2f6fff;color:#fff;border:0;border-radius:10px;padding:8px 18px}' +
+    '@keyframes snr{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}'
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+  // 한글 입력 상태에서도 게임 키가 먹도록: 'Process'·한글 자모(ㅈ·ㅁ…)로 들어온 키를 실제 자판 글자로 바꿔 준다.
+  // (게임들은 e.key 로 W·A·S·D 등을 읽는데, 한글 모드에서는 글자가 달라져 키가 무시되던 문제) 입력칸 안에서는 건드리지 않는다.
+  var KEY_ODD = /^[\u3131-\u318e\uac00-\ud7a3]$|^Process$|^Unidentified$/
+  var CODE_KEY = { Space: [' ', 32], Enter: ['Enter', 13], NumpadEnter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Tab: ['Tab', 9],
+    ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
+    ShiftLeft: ['Shift', 16], ShiftRight: ['Shift', 16], ControlLeft: ['Control', 17], ControlRight: ['Control', 17] }
+  function fixKey(e) {
+    if (!KEY_ODD.test(e.key || '')) return
+    var t = e.target
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    var c = e.code || ''
+    var k = null
+    var kc = 0
+    if (/^Key[A-Z]$/.test(c)) { kc = c.charCodeAt(3); k = e.shiftKey ? c.charAt(3) : c.charAt(3).toLowerCase() }
+    else if (/^Digit[0-9]$/.test(c)) { k = c.charAt(5); kc = 48 + Number(k) }
+    else if (/^Numpad[0-9]$/.test(c)) { k = c.charAt(6); kc = 96 + Number(k) }
+    else if (CODE_KEY[c]) { k = CODE_KEY[c][0]; kc = CODE_KEY[c][1] }
+    if (k === null) return
+    try {
+      Object.defineProperty(e, 'key', { value: k })
+      Object.defineProperty(e, 'keyCode', { value: kc })
+      Object.defineProperty(e, 'which', { value: kc })
+      Object.defineProperty(e, 'isComposing', { value: false })
+    } catch (er) { /* noop */ }
+  }
+  addEventListener('keydown', fixKey, true)
+  addEventListener('keyup', fixKey, true)
+  function ready(fn) { if (document.body) fn(); else document.addEventListener('DOMContentLoaded', fn) }
+  ready(function () {
+    var a = document.createElement('a')
+    a.id = 'sn-home'; a.href = home; a.textContent = '← 게임 목록'; a.title = '모든 게임·앱 목록으로'
+    document.body.appendChild(a)
+    var hideT = null
+    function show(ms) { a.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(function () { if (!a.matches(':hover')) a.classList.remove('on') }, ms || 2500) }
+    show(3500)
+    document.addEventListener('mousemove', function (e) { if (e.clientY < 14) show(2500) }, { passive: true })
+    a.addEventListener('mouseleave', function () { show(1200) })
+    // 가로 화면 게임: 휴대폰 세로일 때 안내 (한 번 닫으면 이번 접속 동안은 다시 안 나온다)
+    if (cfg.landscape) {
+      var r = document.createElement('div')
+      r.id = 'sn-rot'
+      r.innerHTML = '<div class="ic">📱</div><div>휴대폰을 <b>가로로 돌리면</b> 화면이 훨씬 크게 보여요</div><small>세로로 계속하려면 아래 버튼을 누르세요</small><button type="button">세로로 계속하기</button>'
+      document.body.appendChild(r)
+      var closed = false
+      try { closed = sessionStorage.getItem('sn-rot-' + location.pathname) === '1' } catch (e) { /* noop */ }
+      r.querySelector('button').onclick = function (e) { e.stopPropagation(); closed = true; try { sessionStorage.setItem('sn-rot-' + location.pathname, '1') } catch (er) { /* noop */ } r.classList.remove('on') }
+      function check() {
+        var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches
+        var portrait = innerHeight > innerWidth * 1.15
+        r.classList.toggle('on', !!(touch && portrait && !closed && innerWidth < 760))
+        if (touch && !portrait) show(2500)
+      }
+      check()
+      addEventListener('resize', check)
+      addEventListener('orientationchange', function () { setTimeout(check, 300) })
+    }
+  })
+})()
+</script><!--SITENAV:END-->
+</body>
+</html>

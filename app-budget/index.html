@@ -1,0 +1,655 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>가계부</title>
+<style>
+  :root { --bg:#f3f1ec; --card:#fff; --ink:#23262b; --sub:#7b8088; --line:#e6e2d8; --inc:#2f9e6e; --exp:#e0584a; --accent:#4a7cf0; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171c; --card:#1d2229; --ink:#eef1f6; --sub:#8e97a5; --line:#2c3440; --inc:#4cc99a; --exp:#ff7a6b; --accent:#6c97ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,-apple-system,'Noto Sans KR',sans-serif; }
+  .wrap { max-width:720px; margin:0 auto; padding:32px 16px 80px; }
+  h1 { margin:0 0 14px; font-size:1.6rem; letter-spacing:-.02em; }
+  .month { display:flex; align-items:center; justify-content:center; gap:16px; margin-bottom:14px; }
+  .month b { font-size:1.15rem; min-width:130px; text-align:center; }
+  button { font:inherit; cursor:pointer; }
+  .month button { width:36px; height:36px; border-radius:50%; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+  .cards { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-bottom:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px 14px; }
+  .card small { color:var(--sub); }
+  .card div { font-size:1.15rem; font-weight:700; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .inc { color:var(--inc); } .exp { color:var(--exp); }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px 16px; margin-bottom:14px; }
+  .panel h2 { font-size:.95rem; margin:0 0 10px; color:var(--sub); font-weight:600; }
+  form { display:grid; grid-template-columns:auto 1fr 1fr; gap:8px; }
+  form .seg { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; grid-row:span 1; }
+  form .seg button { border:0; padding:9px 14px; background:none; color:var(--sub); }
+  form .seg button.on.e { background:var(--exp); color:#fff; }
+  form .seg button.on.i { background:var(--inc); color:#fff; }
+  input, select { font:inherit; padding:9px 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); min-width:0; }
+  form .wide { grid-column:1 / -1; display:flex; gap:8px; }
+  form .wide input { flex:1; }
+  .save { border:0; border-radius:10px; padding:0 18px; background:var(--accent); color:#fff; font-weight:700; }
+  .cat { display:flex; align-items:center; gap:10px; margin:7px 0; font-size:.9rem; }
+  .cat span:first-child { width:70px; }
+  .cat .bar { flex:1; height:10px; background:var(--line); border-radius:99px; overflow:hidden; }
+  .cat .bar i { display:block; height:100%; border-radius:99px; }
+  .cat span:last-child { width:92px; text-align:right; font-variant-numeric:tabular-nums; color:var(--sub); }
+  .day { font-size:.8rem; color:var(--sub); margin:14px 0 4px; display:flex; justify-content:space-between; }
+  .row { display:flex; align-items:center; gap:10px; padding:9px 0; border-top:1px solid var(--line); }
+  .row .ic { width:34px; height:34px; border-radius:10px; display:grid; place-items:center; background:var(--bg); font-size:1.1rem; flex:none; }
+  .row .mid { flex:1; min-width:0; }
+  .row .mid small { color:var(--sub); display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row .amt { font-weight:700; font-variant-numeric:tabular-nums; }
+  .row .del, .row .edit { border:0; background:none; color:var(--sub); opacity:.55; padding:6px; cursor:pointer; }
+  .row .edit:hover, .row .del:hover { opacity:1; }
+  .row.editing { background:color-mix(in srgb, var(--accent) 12%, transparent); border-radius:10px; }
+  .row .mid { cursor:pointer; }
+  .cancel { border:1px solid var(--line); border-radius:10px; padding:0 14px; background:none; color:var(--sub); }
+  #editBanner { display:none; margin:0 0 8px; padding:6px 10px; border-radius:8px; background:color-mix(in srgb, var(--accent) 14%, transparent); font-size:.85rem; }
+  .empty { text-align:center; color:var(--sub); padding:26px 0; }
+  .tools { display:flex; justify-content:flex-end; gap:8px; margin-top:8px; }
+  .tools button { border:1px solid var(--line); background:var(--card); color:var(--sub); border-radius:99px; padding:5px 12px; font-size:.8rem; }
+  .gwrap { display:flex; gap:18px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .donut { width:170px; height:170px; flex:none; }
+  .donut text { fill:var(--ink); text-anchor:middle; font-family:inherit; }
+  .legend { flex:1; min-width:190px; font-size:.88rem; }
+  .legend div { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:8px; cursor:default; }
+  .legend div:hover, .legend div.hl { background:var(--bg); }
+  .legend i { width:11px; height:11px; border-radius:3px; flex:none; }
+  .legend b { margin-left:auto; font-variant-numeric:tabular-nums; font-weight:600; }
+  .legend small { color:var(--sub); width:42px; text-align:right; }
+  .bars { width:100%; height:auto; display:block; }
+  .bars text { fill:var(--sub); font-size:11px; font-family:inherit; }
+  .bars .grid { stroke:var(--line); stroke-width:1; }
+  .sub { margin:18px 0 6px; font-size:.82rem; color:var(--sub); font-weight:600; }
+  .gtip { min-height:1.3em; font-size:.82rem; color:var(--sub); text-align:center; margin-top:4px; }
+  @media (max-width:520px) { form { grid-template-columns:1fr 1fr; } form .seg { grid-column:1 / -1; } form .seg button { flex:1; } }
+  details.safe { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:12px 16px; margin-bottom:14px; font-size:.88rem; }
+  details.safe summary { cursor:pointer; font-weight:700; }
+  details.safe summary small { font-weight:500; margin-left:6px; }
+  details.safe p { color:var(--sub); margin:8px 0; line-height:1.5; }
+  details.safe .opt { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; }
+  details.safe .row2 { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; }
+  details.safe button { border:1px solid var(--line); background:var(--bg); color:var(--ink); padding:6px 12px; border-radius:99px; font-size:.82rem; }
+  details.safe button.pri { background:var(--accent); color:#fff; border-color:transparent; font-weight:600; }
+  details.safe input[type=password] { flex:1; min-width:140px; }
+  details.safe .st { font-size:.82rem; margin-top:6px; }
+  details.safe .ok { color:var(--inc); } details.safe .bad { color:var(--exp); }
+  details.safe a { color:var(--accent); }
+  #syncToast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#23262be8; color:#fff; padding:9px 16px; border-radius:99px; font-size:.88rem; opacity:0; transition:opacity .25s; pointer-events:none; z-index:20; }
+  #syncToast.on { opacity:1; }
+</style>
+    <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;💰&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="수입·지출을 기록하고 월별 잔액과 분류별 지출을 한눈에. CSV 내보내기 지원." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+  </head>
+<body>
+<div class="wrap">
+  <h1>💰 가계부</h1>
+  <div class="month"><button id="prev" aria-label="이전 달">‹</button><b id="monthLabel"></b><button id="next" aria-label="다음 달">›</button></div>
+  <div class="cards">
+    <div class="card"><small>수입</small><div class="inc" id="sumInc">0</div></div>
+    <div class="card"><small>지출</small><div class="exp" id="sumExp">0</div></div>
+    <div class="card"><small>잔액</small><div id="sumBal">0</div></div>
+  </div>
+  <div class="panel">
+    <h2 id="formTitle">내역 추가</h2>
+    <div id="editBanner">✏️ 선택한 내역을 수정하는 중이에요. 고친 뒤 <b>수정 저장</b>을 눌러 주세요.</div>
+    <form id="form">
+      <div class="seg"><button type="button" class="on e" data-k="e">지출</button><button type="button" data-k="i">수입</button></div>
+      <input type="number" id="amount" placeholder="금액" min="1" inputmode="numeric" required />
+      <select id="cat"></select>
+      <div class="wide"><input type="text" id="memo" placeholder="메모 (선택)" maxlength="40" /><input type="date" id="date" /><button class="cancel" type="button" id="cancelEdit" style="display:none">취소</button><button class="save" type="submit" id="saveBtn">추가</button></div>
+    </form>
+  </div>
+  <div class="panel" id="catPanel"><h2>이번 달 지출 분류</h2><div id="cats"></div></div>
+  <div class="panel"><h2>내역</h2><div id="list"></div><div class="tools"><button id="csv">CSV 내보내기</button> <button id="jsonOut">백업 파일(JSON) 내보내기</button> <button id="jsonIn">백업 파일 가져오기</button><input type="file" id="jsonFile" accept="application/json,.json" hidden /></div></div>
+  <div class="panel" id="graphPanel">
+    <h2>지출 그래프</h2>
+    <div id="graphs"></div>
+  </div>
+  <details class="safe" id="safe">
+    <summary>💾 안전하게 저장하기 <small id="safeBadge"></small></summary>
+    <p>브라우저 데이터를 지우면 가계부 내역도 같이 사라져요. 아래 중 하나(또는 둘 다)를 연결하면 <b>바뀔 때마다 자동으로 밖에도 저장</b>돼요.</p>
+    <div class="opt">
+      <b>📁 내 컴퓨터의 파일</b> <small id="fileSup"></small>
+      <p>OneDrive·구글 드라이브·Dropbox 폴더에 만들면 클라우드에도 자동 백업돼요. 데이터를 지운 뒤에는 <b>기존 파일 열기</b>로 다시 연결하면 복구돼요.</p>
+      <div class="row2"><button class="pri" id="fileNew">새 파일 만들기</button><button id="fileOpen">기존 파일 열기</button><button id="fileAuth" hidden>권한 다시 허용</button><button id="fileOff" hidden>연결 해제</button></div>
+      <div class="st" id="fileSt"></div>
+    </div>
+    <div class="opt">
+      <b>☁ GitHub 비공개 Gist</b> <small>(모든 기기·브라우저)</small>
+      <p>GitHub 계정이 있으면 어디서든 같은 가계부를 써요. <a id="ghLink" href="https://github.com/settings/tokens/new?description=app-sync&scopes=gist" target="_blank" rel="noopener">토큰 만들기</a>(권한은 <b>gist</b> 하나만 체크) → 복사해서 아래에 붙여넣기. 내용은 본인 계정의 비공개 Gist 한 개에만 저장돼요(주소를 아는 사람은 볼 수 있어요). 토큰은 이 브라우저에만 보관되니, 데이터를 지운 뒤엔 토큰을 다시 붙여넣으면 복구돼요.</p>
+      <div class="row2"><input type="password" id="ghToken" placeholder="ghp_… 토큰 붙여넣기" autocomplete="off" /><button class="pri" id="ghOn">연결</button><button id="ghOff" hidden>연결 해제</button></div>
+      <div class="st" id="ghSt"></div>
+    </div>
+  </details>
+</div>
+<div id="syncToast"></div>
+<script>
+/* SYNC:BEGIN — 공용 외부 저장 모듈 (원본: shared/app-sync.js, 앱 HTML 에는 shared/inline-sync.py 가 복사해 넣는다)
+ * 브라우저 데이터를 지워도 남도록, 바뀔 때마다 (1) 내 컴퓨터의 파일, (2) GitHub 비공개 Gist 에 자동 저장한다.
+ * 앱은 createSync({ id, name, payload, size, replace, merge, getUpdated }) 만 넘기면 된다. */
+function createSync(cfg) {
+  const GNAME = cfg.id + '-sync'
+  const GFILE = cfg.id + '.json'
+  const GH_KEY = cfg.id + '-gh-v1'
+  const state = { fileSupported: typeof window.showSaveFilePicker === 'function', fileName: '', fileState: 'none', fileAt: 0, ghLogin: '', ghState: 'none', ghAt: 0, msg: '' }
+  let fileHandle = null
+  let gh = null
+  let timer = null
+  let busy = false
+  let again = false
+  const emit = () => { try { cfg.onChange && cfg.onChange(state) } catch (e) { /* noop */ } }
+
+  // ---- IndexedDB: 파일 핸들 보관 ----
+  const idb = () => new Promise((res, rej) => { const r = indexedDB.open('app-sync', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) })
+  const idbGet = async (k) => { try { const db = await idb(); return await new Promise((res) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null) }) } catch (e) { return null } }
+  const idbSet = async (k, v) => { try { const db = await idb(); await new Promise((res) => { const tx = db.transaction('kv', 'readwrite'); if (v === null) tx.objectStore('kv').delete(k); else tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = res }) } catch (e) { /* noop */ } }
+
+  const envelope = () => ({ app: cfg.id, version: 2, updatedAt: cfg.getUpdated() || Date.now(), data: cfg.payload() })
+  const unwrap = (env) => (env && env.data ? env.data : env)
+  const stamp = (env) => (env && env.updatedAt) || 0
+  const countOf = (env) => { try { return cfg.size(unwrap(env)) } catch (e) { return 0 } }
+
+  // ---- 파일 ----
+  const FTYPES = [{ description: 'JSON 백업 파일', accept: { 'application/json': ['.json'] } }]
+  async function perm(h, ask) {
+    const o = { mode: 'readwrite' }
+    try {
+      if ((await h.queryPermission(o)) === 'granted') return true
+      if (ask && (await h.requestPermission(o)) === 'granted') return true
+    } catch (e) { /* noop */ }
+    return false
+  }
+  async function fileRead(h) { const f = await h.getFile(); const t = await f.text(); return t.trim() ? JSON.parse(t) : null }
+  async function fileWrite(h, text) { const w = await h.createWritable(); await w.write(text); await w.close() }
+
+  // ---- GitHub Gist ----
+  async function ghFetch(path, opt = {}) {
+    return fetch('https://api.github.com' + path, { ...opt, headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + gh.token, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } })
+  }
+  const ghSave = () => { try { localStorage.setItem(GH_KEY, JSON.stringify(gh)) } catch (e) { /* noop */ } }
+  async function ghRead() {
+    if (!gh.gistId) return null
+    const r = await ghFetch('/gists/' + gh.gistId)
+    if (r.status === 404) { gh.gistId = ''; ghSave(); return null }
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+    const g = await r.json()
+    const f = g.files && g.files[GFILE]
+    if (!f) return null
+    const text = f.truncated ? await (await fetch(f.raw_url)).text() : f.content
+    return text && text.trim() ? JSON.parse(text) : null
+  }
+  async function ghWrite(text) {
+    if (!gh.gistId) {
+      const r = await ghFetch('/gists', { method: 'POST', body: JSON.stringify({ description: GNAME, public: false, files: { [GFILE]: { content: text } } }) })
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? '토큰 권한(gist)을 확인해 주세요' : 'GitHub 오류 ' + r.status)
+      gh.gistId = (await r.json()).id
+      ghSave()
+      return
+    }
+    const r = await ghFetch('/gists/' + gh.gistId, { method: 'PATCH', body: JSON.stringify({ files: { [GFILE]: { content: text } } }) })
+    if (!r.ok) throw new Error(r.status === 401 ? '토큰이 만료되었거나 올바르지 않아요' : 'GitHub 오류 ' + r.status)
+  }
+
+  // ---- 보호: (옵션) 백업보다 이 브라우저의 데이터가 훨씬 적으면 자동으로 덮어쓰지 않는다 (데이터가 지워진 직후의 실수 방지) ----
+  let guarded = false
+  async function guardOk() {
+    if (!cfg.guardShrink || guarded) return true
+    let local = 0
+    try { local = cfg.size(cfg.payload()) } catch (e) { /* noop */ }
+    let rc = 0
+    if (fileHandle && (await perm(fileHandle, false))) { try { rc = Math.max(rc, countOf(await fileRead(fileHandle))) } catch (e) { /* noop */ } }
+    if (gh) { try { rc = Math.max(rc, countOf(await ghRead())) } catch (e) { /* noop */ } }
+    if (rc > 0 && local < rc * 0.5) { state.guard = true; state.msg = `백업(${rc}개)보다 이 브라우저(${local}개)가 훨씬 적어서 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈복원〉을 먼저 눌러 주세요`; return false }
+    guarded = true; state.guard = false
+    return true
+  }
+
+  // ---- 밖으로 저장 (바뀐 뒤 0.7초 모아서) ----
+  function schedulePush() {
+    if (!fileHandle && !gh) return
+    clearTimeout(timer)
+    timer = setTimeout(pushNow, 700)
+  }
+  async function pushNow() {
+    if (busy) { again = true; return }
+    busy = true
+    try {
+      if (!(await guardOk())) return
+      const text = JSON.stringify(envelope(), null, 2)
+      if (fileHandle) {
+        if (await perm(fileHandle, false)) {
+          try { await fileWrite(fileHandle, text); state.fileState = 'ok'; state.fileAt = Date.now() } catch (e) { state.fileState = 'error'; state.msg = '파일 저장 실패: ' + e.message }
+        } else state.fileState = 'perm'
+      }
+      if (gh) {
+        try { await ghWrite(text); state.ghState = 'ok'; state.ghAt = Date.now() } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message }
+      }
+    } finally { busy = false; emit(); if (again) { again = false; schedulePush() } }
+  }
+
+  // 새로 연결할 때: 저장된 쪽에 내용이 있는지에 따라 가져오기/합치기/올리기를 정한다
+  async function resolveConnect(remote, where) {
+    const rc = countOf(remote)
+    const lc = (() => { try { return cfg.size(cfg.payload()) } catch (e) { return 0 } })()
+    if (!rc) return 'push'
+    if (!lc) { cfg.replace(unwrap(remote), stamp(remote)); state.msg = `${where}에서 ${rc}개를 불러왔어요`; return 'pulled' }
+    if (confirm(`${where}에 ${rc}개, 이 브라우저에 ${lc}개가 있어요.\n\n[확인] 둘을 합쳐서 계속 저장\n[취소] 연결하지 않음`)) { cfg.merge(unwrap(remote)); state.msg = `${where}의 내용을 합쳤어요`; return 'merged' }
+    return 'cancel'
+  }
+
+  const api = {
+    state,
+    schedulePush,
+    pushNow,
+    get connected() { return !!(fileHandle || gh) },
+    async init(opts = {}) {
+      try { const g = JSON.parse(localStorage.getItem(GH_KEY) || 'null'); if (g && g.token) { gh = g; state.ghState = 'idle'; state.ghLogin = g.login || '' } } catch (e) { /* noop */ }
+      const h = await idbGet('handle:' + cfg.id)
+      if (h) { fileHandle = h; state.fileName = h.name; state.fileState = (await perm(h, false)) ? 'idle' : 'perm' }
+      emit()
+      if (opts.pull !== false) await api.pull(false)
+      else { if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'; if (gh && state.ghState === 'idle') state.ghState = 'ok' }
+      emit()
+    },
+    // 저장해 둔 쪽에서 불러오기: force=false 면 더 최신일 때만, true 면 항상(복원)
+    async pull(force) {
+      const cands = []
+      if (fileHandle && (state.fileState === 'idle' || state.fileState === 'ok' || force)) {
+        if (await perm(fileHandle, !!force)) { try { cands.push(await fileRead(fileHandle)); state.fileState = 'idle' } catch (e) { state.fileState = 'error'; state.msg = '파일을 읽지 못했어요' } } else state.fileState = 'perm'
+      }
+      if (gh) { try { cands.push(await ghRead()) } catch (e) { state.ghState = 'error'; state.msg = 'GitHub: ' + e.message } }
+      const best = cands.filter((c) => c && countOf(c) >= 0).sort((a, b) => stamp(b) - stamp(a))[0]
+      if (best && (force || stamp(best) > (cfg.getUpdated() || 0))) { cfg.replace(unwrap(best), stamp(best), !!force); state.msg = force ? '백업에서 복원했어요' : '저장해 둔 최신 내용을 불러왔어요'; guarded = true }
+      else if (force) state.msg = '불러올 백업이 없어요'
+      if (fileHandle && state.fileState === 'idle') state.fileState = 'ok'
+      if (gh && state.ghState === 'idle') state.ghState = 'ok'
+      emit()
+    },
+    async forcePush() { guarded = true; clearTimeout(timer); await pushNow() },
+    // 파일: 새로 만들기 / 기존 파일 열기
+    async linkFile(mode) {
+      let h
+      try {
+        if (mode === 'new') h = await window.showSaveFilePicker({ suggestedName: cfg.id + '-backup.json', types: FTYPES })
+        else [h] = await window.showOpenFilePicker({ types: FTYPES })
+      } catch (e) { return }
+      if (!(await perm(h, true))) { state.msg = '파일 쓰기 권한이 필요해요'; emit(); return }
+      let remote = null
+      try { remote = await fileRead(h) } catch (e) { remote = null }
+      const r = await resolveConnect(remote, '파일')
+      if (r === 'cancel') { emit(); return }
+      fileHandle = h
+      state.fileName = h.name
+      await idbSet('handle:' + cfg.id, h)
+      await pushNow()
+    },
+    async reauthFile() { if (fileHandle && (await perm(fileHandle, true))) { state.fileState = 'idle'; let r = null; try { r = await fileRead(fileHandle) } catch (e) { /* noop */ } if (r && stamp(r) > (cfg.getUpdated() || 0)) cfg.replace(unwrap(r), stamp(r)); await pushNow() } },
+    async unlinkFile() { fileHandle = null; state.fileName = ''; state.fileState = 'none'; await idbSet('handle:' + cfg.id, null); emit() },
+    // GitHub: 토큰으로 연결
+    async connectGithub(token) {
+      token = (token || '').trim()
+      if (!token) throw new Error('토큰을 입력해 주세요')
+      const prev = gh
+      gh = { token, login: '', gistId: '' }
+      try {
+        const u = await ghFetch('/user')
+        if (!u.ok) throw new Error(u.status === 401 ? '토큰이 올바르지 않아요' : 'GitHub 연결 실패 (' + u.status + ')')
+        gh.login = (await u.json()).login
+        for (let page = 1; page <= 3 && !gh.gistId; page++) {
+          const l = await ghFetch('/gists?per_page=100&page=' + page)
+          if (!l.ok) break
+          const arr = await l.json()
+          const f = arr.find((g) => g.description === GNAME)
+          if (f) gh.gistId = f.id
+          if (arr.length < 100) break
+        }
+        const remote = gh.gistId ? await ghRead() : null
+        const r = await resolveConnect(remote, 'GitHub')
+        if (r === 'cancel') { gh = prev; emit(); return }
+        ghSave()
+        state.ghLogin = gh.login
+        state.ghState = 'idle'
+        await pushNow()
+      } catch (e) { gh = prev; throw e }
+    },
+    disconnectGithub() { gh = null; try { localStorage.removeItem(GH_KEY) } catch (e) { /* noop */ } state.ghState = 'none'; state.ghLogin = ''; emit() },
+    get gistId() { return gh && gh.gistId },
+  }
+  return api
+}
+/* SYNC:END */
+const KEY = 'app-budget-v1'
+const META_KEY = 'app-budget-meta-v1'
+const EXP = [['식비','🍚','#ef7d57'],['교통','🚌','#4a7cf0'],['쇼핑','🛍️','#c46bd6'],['문화','🎬','#e0a93f'],['주거','🏠','#3aa9a0'],['의료','💊','#e0584a'],['도박','🎰','#c0392b'],['기타','📦','#8a93a3']]
+const INC = [['급여','💼','#2f9e6e'],['용돈','🎁','#6bbf59'],['부수입','✨','#3aa9a0'],['기타','📥','#8a93a3']]
+let items = []
+try { items = JSON.parse(localStorage.getItem(KEY)) || [] } catch { items = [] }
+let meta = { updatedAt: 0 }
+try { meta = JSON.parse(localStorage.getItem(META_KEY)) || meta } catch { /* noop */ }
+const persistLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(items)); localStorage.setItem(META_KEY, JSON.stringify(meta)) } catch {} }
+const save = () => { meta.updatedAt = Date.now(); persistLocal(); sync.schedulePush() }
+// 가져오기·불러오기 공통: 형식을 정리하고, 같은 내역(구분·금액·분류·메모·날짜)은 건너뛰며 합치기
+const cleanItems = (arr) => (Array.isArray(arr) ? arr : []).filter((t) => t && (t.kind === 'e' || t.kind === 'i') && Number(t.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(t.date || ''))
+  .map((t, i) => ({ id: Number(t.id) || Date.now() + i, kind: t.kind, amount: Math.round(Number(t.amount)), cat: String(t.cat || '기타').slice(0, 10), memo: String(t.memo || '').slice(0, 40), date: t.date }))
+function mergeItems(arr) {
+  const clean = cleanItems(arr)
+  const same = (a, b) => a.kind === b.kind && a.amount === b.amount && a.cat === b.cat && a.memo === b.memo && a.date === b.date
+  const ids = new Set(items.map((t) => t.id))
+  let added = 0
+  for (const t of clean) {
+    if (items.some((x) => same(x, t))) continue
+    while (ids.has(t.id)) t.id++
+    ids.add(t.id); items.push(t); added++
+  }
+  return { total: clean.length, added }
+}
+const sync = createSync({
+  id: 'app-budget',
+  payload: () => ({ items }),
+  size: (p) => (p && Array.isArray(p.items) ? p.items.length : 0),
+  getUpdated: () => meta.updatedAt,
+  replace: (p, at) => { items = cleanItems(p.items); meta.updatedAt = at || Date.now(); persistLocal(); render() },
+  merge: (p) => { mergeItems(p.items); save(); render() },
+  onChange: (st) => renderSync(st),
+})
+const $ = (id) => document.getElementById(id)
+const won = (n) => n.toLocaleString('ko-KR') + '원'
+let kind = 'e'
+let cur = new Date(); cur.setDate(1)
+const ym = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }
+$('date').value = today()
+const catInfo = (k, name) => (k === 'e' ? EXP : INC).find((c) => c[0] === name) || ['기타', '📦', '#8a93a3']
+
+function fillCats() { $('cat').innerHTML = (kind === 'e' ? EXP : INC).map((c) => `<option>${c[0]}</option>`).join('') }
+document.querySelectorAll('.seg button').forEach((b) => (b.onclick = () => {
+  kind = b.dataset.k
+  document.querySelectorAll('.seg button').forEach((x) => (x.className = x === b ? 'on ' + kind : ''))
+  fillCats()
+}))
+let editing = null // 수정 중인 내역
+function setKind(k) {
+  kind = k
+  document.querySelectorAll('.seg button').forEach((x) => (x.className = x.dataset.k === kind ? 'on ' + kind : ''))
+  fillCats()
+}
+function startEdit(it) {
+  editing = it
+  setKind(it.kind)
+  $('amount').value = it.amount
+  $('cat').value = it.cat
+  $('memo').value = it.memo || ''
+  $('date').value = it.date
+  $('formTitle').textContent = '내역 수정'
+  $('editBanner').style.display = 'block'
+  $('saveBtn').textContent = '수정 저장'
+  $('cancelEdit').style.display = ''
+  $('form').scrollIntoView({ behavior: 'smooth', block: 'center' })
+  $('amount').focus()
+  render()
+}
+function endEdit() {
+  editing = null
+  $('amount').value = ''; $('memo').value = ''; $('date').value = today()
+  $('formTitle').textContent = '내역 추가'
+  $('editBanner').style.display = 'none'
+  $('saveBtn').textContent = '추가'
+  $('cancelEdit').style.display = 'none'
+}
+$('cancelEdit').onclick = () => { endEdit(); render() }
+$('form').onsubmit = (e) => {
+  e.preventDefault()
+  const amount = Math.round(Number($('amount').value))
+  if (!amount || amount < 1) return
+  if (editing) {
+    Object.assign(editing, { kind, amount, cat: $('cat').value, memo: $('memo').value.trim(), date: $('date').value || today() })
+    endEdit()
+  } else {
+    items.push({ id: Date.now(), kind, amount, cat: $('cat').value, memo: $('memo').value.trim(), date: $('date').value || today() })
+    $('amount').value = ''; $('memo').value = ''
+  }
+  const d = new Date($('date').value || today()); cur = new Date(d.getFullYear(), d.getMonth(), 1)
+  save(); render()
+}
+$('prev').onclick = () => { cur = new Date(cur.getFullYear(), cur.getMonth() - 1, 1); render() }
+$('next').onclick = () => { cur = new Date(cur.getFullYear(), cur.getMonth() + 1, 1); render() }
+
+function render() {
+  $('monthLabel').textContent = `${cur.getFullYear()}년 ${cur.getMonth() + 1}월`
+  const mine = items.filter((i) => i.date.startsWith(ym(cur))).sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+  const inc = mine.filter((i) => i.kind === 'i').reduce((s, i) => s + i.amount, 0)
+  const exp = mine.filter((i) => i.kind === 'e').reduce((s, i) => s + i.amount, 0)
+  $('sumInc').textContent = won(inc); $('sumExp').textContent = won(exp)
+  const bal = inc - exp
+  $('sumBal').textContent = (bal < 0 ? '-' : '') + won(Math.abs(bal)); $('sumBal').className = bal < 0 ? 'exp' : 'inc'
+  // 분류별 지출
+  const by = {}
+  mine.filter((i) => i.kind === 'e').forEach((i) => (by[i.cat] = (by[i.cat] || 0) + i.amount))
+  const rows = Object.entries(by).sort((a, b) => b[1] - a[1])
+  $('cats').innerHTML = rows.length ? rows.map(([name, v]) => { const c = catInfo('e', name); return `<div class="cat"><span>${c[1]} ${name}</span><div class="bar"><i style="width:${(v / exp) * 100}%;background:${c[2]}"></i></div><span>${won(v)}</span></div>` }).join('') : '<div class="empty">아직 지출이 없어요</div>'
+  // 내역
+  const list = $('list'); list.innerHTML = ''
+  if (!mine.length) { list.innerHTML = '<div class="empty">이 달의 내역이 없어요</div>'; return }
+  let lastDate = ''
+  for (const it of mine) {
+    if (it.date !== lastDate) {
+      lastDate = it.date
+      const dayTotal = mine.filter((x) => x.date === it.date).reduce((s, x) => s + (x.kind === 'e' ? -x.amount : x.amount), 0)
+      const d = new Date(it.date)
+      const h = document.createElement('div'); h.className = 'day'
+      h.innerHTML = `<span>${d.getMonth() + 1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})</span><span>${dayTotal < 0 ? '-' : '+'}${won(Math.abs(dayTotal))}</span>`
+      list.append(h)
+    }
+    const c = catInfo(it.kind, it.cat)
+    const r = document.createElement('div'); r.className = 'row'
+    r.innerHTML = `<div class="ic">${c[1]}</div><div class="mid"><div>${it.cat}</div><small></small></div><div class="amt ${it.kind === 'e' ? 'exp' : 'inc'}">${it.kind === 'e' ? '-' : '+'}${won(it.amount)}</div><button class="edit" aria-label="수정" title="수정">✏️</button><button class="del" aria-label="삭제" title="삭제">✕</button>`
+    if (editing === it) r.classList.add('editing')
+    r.querySelector('.edit').onclick = () => startEdit(it)
+    r.querySelector('.mid').onclick = () => startEdit(it)
+    r.querySelector('small').textContent = it.memo
+    r.querySelector('.del').onclick = () => { if (editing === it) endEdit(); items = items.filter((x) => x !== it); save(); render() }
+    list.append(r)
+  }
+}
+$('csv').onclick = () => {
+  const esc = (v) => '"' + String(v).replace(/"/g, '""') + '"'
+  const lines = ['날짜,구분,분류,금액,메모', ...items.slice().sort((a, b) => a.date.localeCompare(b.date)).map((i) => [i.date, i.kind === 'e' ? '지출' : '수입', i.cat, i.amount, i.memo].map(esc).join(','))]
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' }))
+  a.download = '가계부.csv'; a.click()
+}
+
+// ---------- 하단 지출 그래프 (도넛: 분류별 / 막대: 일별) ----------
+const svgNS = 'http://www.w3.org/2000/svg'
+function arcPath(cx, cy, r0, r1, a0, a1) {
+  const p = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)]
+  const large = a1 - a0 > Math.PI ? 1 : 0
+  const [x0, y0] = p(r1, a0), [x1, y1] = p(r1, a1), [x2, y2] = p(r0, a1), [x3, y3] = p(r0, a0)
+  return `M${x0} ${y0} A${r1} ${r1} 0 ${large} 1 ${x1} ${y1} L${x2} ${y2} A${r0} ${r0} 0 ${large} 0 ${x3} ${y3}Z`
+}
+function renderGraphs() {
+  const box = $('graphs')
+  const exps = items.filter((i) => i.kind === 'e' && i.date.startsWith(ym(cur)))
+  if (!exps.length) { box.innerHTML = '<div class="empty">이 달의 지출이 없어서 그릴 그래프가 없어요</div>'; return }
+  const total = exps.reduce((s, i) => s + i.amount, 0)
+  const by = {}
+  exps.forEach((i) => (by[i.cat] = (by[i.cat] || 0) + i.amount))
+  const rows = Object.entries(by).sort((a, b) => b[1] - a[1])
+  // 도넛
+  let a = -Math.PI / 2
+  const segs = rows.map(([name, v]) => {
+    const c = catInfo('e', name)
+    const ang = (v / total) * Math.PI * 2
+    const full = rows.length === 1
+    const d = full ? arcPath(85, 85, 52, 80, a, a + Math.PI * 2 - 0.0001) : arcPath(85, 85, 52, 80, a, a + ang)
+    a += ang
+    return `<path d="${d}" fill="${c[2]}" data-cat="${name}"><title>${name} ${won(v)} (${Math.round((v / total) * 100)}%)</title></path>`
+  }).join('')
+  const donut = `<svg class="donut" viewBox="0 0 170 170" role="img" aria-label="분류별 지출 비율">${segs}<text x="85" y="80" font-size="11" style="fill:var(--sub)">총 지출</text><text x="85" y="100" font-size="15" font-weight="700">${won(total)}</text></svg>`
+  const legend = rows.map(([name, v]) => { const c = catInfo('e', name); return `<div data-cat="${name}"><i style="background:${c[2]}"></i>${c[1]} ${name}<b>${won(v)}</b><small>${Math.round((v / total) * 100)}%</small></div>` }).join('')
+  // 일별 막대
+  const days = new Date(cur.getFullYear(), cur.getMonth() + 1, 0).getDate()
+  const per = Array(days + 1).fill(0)
+  exps.forEach((i) => (per[Number(i.date.slice(8, 10))] += i.amount))
+  const max = Math.max(...per)
+  const niceMax = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); const m = max / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p })()
+  const W = 480, H = 180, L = 40, B = 22, T = 10, R = 6
+  const bw = (W - L - R) / days
+  const short = (n) => (n >= 10000 ? (n / 10000).toFixed(n % 10000 ? 1 : 0).replace(/\.0$/, '') + '만' : n >= 1000 ? Math.round(n / 1000) + '천' : String(n))
+  let g = ''
+  for (let k = 0; k <= 4; k++) {
+    const y = T + ((H - T - B) * (4 - k)) / 4
+    g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/><text x="${L - 6}" y="${y + 3}" text-anchor="end">${k ? short((niceMax * k) / 4) : 0}</text>`
+  }
+  for (let d = 1; d <= days; d++) {
+    const v = per[d]
+    const x = L + (d - 1) * bw
+    const h = (v / niceMax) * (H - T - B)
+    if (v) g += `<rect x="${x + bw * 0.15}" y="${H - B - h}" width="${bw * 0.7}" height="${h}" rx="2" fill="var(--exp)" data-day="${d}" data-v="${v}"><title>${cur.getMonth() + 1}월 ${d}일 ${won(v)}</title></rect>`
+    if (d === 1 || d % 5 === 0 || d === days) g += `<text x="${x + bw / 2}" y="${H - 6}" text-anchor="middle">${d}</text>`
+  }
+  box.innerHTML = `<div class="gwrap">${donut}<div class="legend">${legend}</div></div><div class="sub">일별 지출</div><svg class="bars" viewBox="0 0 ${W} ${H}" role="img" aria-label="일별 지출 막대 그래프">${g}</svg><div class="gtip" id="gtip">막대나 조각을 눌러 자세히 보세요</div>`
+  const tip = $('gtip')
+  box.querySelectorAll('[data-day]').forEach((r) => (r.onclick = () => (tip.textContent = `${cur.getMonth() + 1}월 ${r.dataset.day}일 · ${won(Number(r.dataset.v))}`)))
+  const hl = (cat, on) => box.querySelectorAll(`.legend [data-cat="${cat}"]`).forEach((e) => e.classList.toggle('hl', on))
+  box.querySelectorAll('path[data-cat]').forEach((p) => {
+    p.style.cursor = 'pointer'
+    p.onmouseenter = () => hl(p.dataset.cat, true)
+    p.onmouseleave = () => hl(p.dataset.cat, false)
+    p.onclick = () => { const v = by[p.dataset.cat]; tip.textContent = `${p.dataset.cat} · ${won(v)} (${Math.round((v / total) * 100)}%)` }
+  })
+}
+const _render = render
+render = function () { _render(); renderGraphs() }
+fillCats(); render()
+
+// ---- 백업 파일(JSON) 내보내기 / 가져오기 ----
+$('jsonOut').onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: 'app-budget', version: 2, updatedAt: meta.updatedAt || Date.now(), data: { items }, items }, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = `budget-backup-${today()}.json`
+  document.body.append(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+$('jsonIn').onclick = () => $('jsonFile').click()
+$('jsonFile').onchange = async (e) => {
+  const file = e.target.files[0]; e.target.value = ''
+  if (!file) return
+  try {
+    const data = JSON.parse(await file.text())
+    const arr = Array.isArray(data) ? data : (data.data ? data.data.items : data.items)
+    if (!Array.isArray(arr)) throw new Error('형식')
+    const { total, added } = mergeItems(arr)
+    save(); render()
+    alert(`${total}건 중 ${added}건을 추가했어요${total - added ? ` (이미 있는 ${total - added}건은 건너뜀)` : ''}.`)
+  } catch (err) { alert('가져오지 못했어요. 이 앱에서 내보낸 JSON 파일인지 확인해 주세요.') }
+}
+
+// ---- 안전하게 저장하기 UI ----
+const ago = (t) => (t ? new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '')
+function syncToast(t) { const d = $('syncToast'); d.textContent = '✔ ' + t; d.classList.add('on'); clearTimeout(syncToast.h); syncToast.h = setTimeout(() => d.classList.remove('on'), 3500) }
+function renderSync(st) {
+  const fOn = st.fileState !== 'none', gOn = st.ghState !== 'none'
+  $('fileSup').textContent = st.fileSupported ? '(Chrome·Edge 데스크톱)' : '(이 브라우저는 지원하지 않아요 — Chrome·Edge 데스크톱에서 쓸 수 있어요)'
+  for (const id of ['fileNew', 'fileOpen']) $(id).disabled = !st.fileSupported
+  $('fileOff').hidden = !fOn
+  $('fileAuth').hidden = st.fileState !== 'perm'
+  $('fileSt').innerHTML = !fOn ? '' : st.fileState === 'perm' ? `<span class="bad">「${st.fileName}」 — 브라우저를 다시 열면 권한 확인이 필요해요. 〈권한 다시 허용〉을 눌러 주세요.</span>` : st.fileState === 'error' ? `<span class="bad">「${st.fileName}」 저장 실패</span>` : `<span class="ok">● 「${st.fileName}」 자동 저장 중${st.fileAt ? ' · 마지막 ' + ago(st.fileAt) : ''}</span>`
+  $('ghOff').hidden = !gOn
+  $('ghSt').innerHTML = !gOn ? '' : st.ghState === 'error' ? `<span class="bad">GitHub 저장 실패 — ${st.msg || ''}</span>` : `<span class="ok">● ${st.ghLogin || 'GitHub'} 계정에 자동 저장 중${st.ghAt ? ' · 마지막 ' + ago(st.ghAt) : ''}</span>`
+  $('safeBadge').innerHTML = fOn || gOn ? '<span class="ok">● 연결됨</span>' : '<span class="bad">● 이 브라우저에만 저장 중</span>'
+  if (st.msg && !(st.fileState === 'error' || st.ghState === 'error')) { syncToast(st.msg); st.msg = '' }
+}
+$('fileNew').onclick = () => sync.linkFile('new')
+$('fileOpen').onclick = () => sync.linkFile('open')
+$('fileAuth').onclick = () => sync.reauthFile()
+$('fileOff').onclick = () => { if (confirm('파일 연결을 해제할까요? (파일은 지워지지 않아요)')) sync.unlinkFile() }
+$('ghOn').onclick = async () => {
+  $('ghOn').disabled = true
+  try { await sync.connectGithub($('ghToken').value); $('ghToken').value = ''; render() } catch (e) { alert(e.message || '연결하지 못했어요') }
+  $('ghOn').disabled = false
+}
+$('ghOff').onclick = () => { if (confirm('GitHub 연결을 해제할까요? (Gist 는 지워지지 않아요)')) sync.disconnectGithub() }
+renderSync(sync.state)
+sync.init().then(() => { render(); renderSync(sync.state) })
+</script>
+<!--SITENAV:BEGIN--><script>window.SITENAV_CFG = {"landscape": false, "name": "가계부"};
+/* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
+ * + 한글 입력 상태에서도 게임 키가 먹게 고쳐 주기
+ * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
+(function () {
+  if (window.__sitenav) return
+  window.__sitenav = true
+  var cfg = window.SITENAV_CFG || {}
+  var home = /github\.io$/.test(location.hostname) ? 'https://alishajava.github.io/TestGitHub/' : '/'
+  var css = '#sn-home{position:fixed;left:50%;top:6px;transform:translate(-50%,-140%);z-index:2147483000;background:rgba(12,18,32,.88);color:#eef3ff;border:1px solid rgba(140,170,230,.5);border-radius:999px;padding:6px 14px;font:600 13px/1.2 system-ui,"Malgun Gothic",sans-serif;text-decoration:none;transition:transform .25s ease,opacity .25s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.35)}' +
+    '#sn-home.on{transform:translate(-50%,0);opacity:1}#sn-home:hover{background:rgba(30,50,90,.95)}' +
+    '#sn-rot{position:fixed;inset:0;z-index:2147483001;background:rgba(6,10,20,.92);color:#fff;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;font:600 16px/1.5 system-ui,"Malgun Gothic",sans-serif;padding:24px}' +
+    '#sn-rot.on{display:flex}#sn-rot .ic{font-size:56px;animation:snr 1.6s ease-in-out infinite}#sn-rot small{opacity:.7;font-weight:400}' +
+    '#sn-rot button{margin-top:8px;font:inherit;background:#2f6fff;color:#fff;border:0;border-radius:10px;padding:8px 18px}' +
+    '@keyframes snr{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}'
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+  // 한글 입력 상태에서도 게임 키가 먹도록: 'Process'·한글 자모(ㅈ·ㅁ…)로 들어온 키를 실제 자판 글자로 바꿔 준다.
+  // (게임들은 e.key 로 W·A·S·D 등을 읽는데, 한글 모드에서는 글자가 달라져 키가 무시되던 문제) 입력칸 안에서는 건드리지 않는다.
+  var KEY_ODD = /^[\u3131-\u318e\uac00-\ud7a3]$|^Process$|^Unidentified$/
+  var CODE_KEY = { Space: [' ', 32], Enter: ['Enter', 13], NumpadEnter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Tab: ['Tab', 9],
+    ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
+    ShiftLeft: ['Shift', 16], ShiftRight: ['Shift', 16], ControlLeft: ['Control', 17], ControlRight: ['Control', 17] }
+  function fixKey(e) {
+    if (!KEY_ODD.test(e.key || '')) return
+    var t = e.target
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    var c = e.code || ''
+    var k = null
+    var kc = 0
+    if (/^Key[A-Z]$/.test(c)) { kc = c.charCodeAt(3); k = e.shiftKey ? c.charAt(3) : c.charAt(3).toLowerCase() }
+    else if (/^Digit[0-9]$/.test(c)) { k = c.charAt(5); kc = 48 + Number(k) }
+    else if (/^Numpad[0-9]$/.test(c)) { k = c.charAt(6); kc = 96 + Number(k) }
+    else if (CODE_KEY[c]) { k = CODE_KEY[c][0]; kc = CODE_KEY[c][1] }
+    if (k === null) return
+    try {
+      Object.defineProperty(e, 'key', { value: k })
+      Object.defineProperty(e, 'keyCode', { value: kc })
+      Object.defineProperty(e, 'which', { value: kc })
+      Object.defineProperty(e, 'isComposing', { value: false })
+    } catch (er) { /* noop */ }
+  }
+  addEventListener('keydown', fixKey, true)
+  addEventListener('keyup', fixKey, true)
+  function ready(fn) { if (document.body) fn(); else document.addEventListener('DOMContentLoaded', fn) }
+  ready(function () {
+    var a = document.createElement('a')
+    a.id = 'sn-home'; a.href = home; a.textContent = '← 게임 목록'; a.title = '모든 게임·앱 목록으로'
+    document.body.appendChild(a)
+    var hideT = null
+    function show(ms) { a.classList.add('on'); clearTimeout(hideT); hideT = setTimeout(function () { if (!a.matches(':hover')) a.classList.remove('on') }, ms || 2500) }
+    show(3500)
+    document.addEventListener('mousemove', function (e) { if (e.clientY < 14) show(2500) }, { passive: true })
+    a.addEventListener('mouseleave', function () { show(1200) })
+    // 가로 화면 게임: 휴대폰 세로일 때 안내 (한 번 닫으면 이번 접속 동안은 다시 안 나온다)
+    if (cfg.landscape) {
+      var r = document.createElement('div')
+      r.id = 'sn-rot'
+      r.innerHTML = '<div class="ic">📱</div><div>휴대폰을 <b>가로로 돌리면</b> 화면이 훨씬 크게 보여요</div><small>세로로 계속하려면 아래 버튼을 누르세요</small><button type="button">세로로 계속하기</button>'
+      document.body.appendChild(r)
+      var closed = false
+      try { closed = sessionStorage.getItem('sn-rot-' + location.pathname) === '1' } catch (e) { /* noop */ }
+      r.querySelector('button').onclick = function (e) { e.stopPropagation(); closed = true; try { sessionStorage.setItem('sn-rot-' + location.pathname, '1') } catch (er) { /* noop */ } r.classList.remove('on') }
+      function check() {
+        var touch = window.matchMedia && matchMedia('(pointer: coarse)').matches
+        var portrait = innerHeight > innerWidth * 1.15
+        r.classList.toggle('on', !!(touch && portrait && !closed && innerWidth < 760))
+        if (touch && !portrait) show(2500)
+      }
+      check()
+      addEventListener('resize', check)
+      addEventListener('orientationchange', function () { setTimeout(check, 300) })
+    }
+  })
+})()
+</script><!--SITENAV:END-->
+</body>
+</html>
