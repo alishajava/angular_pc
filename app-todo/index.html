@@ -441,6 +441,7 @@ sync.init().then(() => { render(); renderSync(sync.state) })
 </script>
 <!--SITENAV:BEGIN--><script>window.SITENAV_CFG = {"landscape": false, "name": "할 일 목록"};
 /* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
+ * + 한글 입력 상태에서도 게임 키가 먹게 고쳐 주기
  * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
 (function () {
   if (window.__sitenav) return
@@ -454,6 +455,33 @@ sync.init().then(() => { render(); renderSync(sync.state) })
     '#sn-rot button{margin-top:8px;font:inherit;background:#2f6fff;color:#fff;border:0;border-radius:10px;padding:8px 18px}' +
     '@keyframes snr{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}'
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st)
+  // 한글 입력 상태에서도 게임 키가 먹도록: 'Process'·한글 자모(ㅈ·ㅁ…)로 들어온 키를 실제 자판 글자로 바꿔 준다.
+  // (게임들은 e.key 로 W·A·S·D 등을 읽는데, 한글 모드에서는 글자가 달라져 키가 무시되던 문제) 입력칸 안에서는 건드리지 않는다.
+  var KEY_ODD = /^[\u3131-\u318e\uac00-\ud7a3]$|^Process$|^Unidentified$/
+  var CODE_KEY = { Space: [' ', 32], Enter: ['Enter', 13], NumpadEnter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], Tab: ['Tab', 9],
+    ArrowUp: ['ArrowUp', 38], ArrowDown: ['ArrowDown', 40], ArrowLeft: ['ArrowLeft', 37], ArrowRight: ['ArrowRight', 39],
+    ShiftLeft: ['Shift', 16], ShiftRight: ['Shift', 16], ControlLeft: ['Control', 17], ControlRight: ['Control', 17] }
+  function fixKey(e) {
+    if (!KEY_ODD.test(e.key || '')) return
+    var t = e.target
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+    var c = e.code || ''
+    var k = null
+    var kc = 0
+    if (/^Key[A-Z]$/.test(c)) { kc = c.charCodeAt(3); k = e.shiftKey ? c.charAt(3) : c.charAt(3).toLowerCase() }
+    else if (/^Digit[0-9]$/.test(c)) { k = c.charAt(5); kc = 48 + Number(k) }
+    else if (/^Numpad[0-9]$/.test(c)) { k = c.charAt(6); kc = 96 + Number(k) }
+    else if (CODE_KEY[c]) { k = CODE_KEY[c][0]; kc = CODE_KEY[c][1] }
+    if (k === null) return
+    try {
+      Object.defineProperty(e, 'key', { value: k })
+      Object.defineProperty(e, 'keyCode', { value: kc })
+      Object.defineProperty(e, 'which', { value: kc })
+      Object.defineProperty(e, 'isComposing', { value: false })
+    } catch (er) { /* noop */ }
+  }
+  addEventListener('keydown', fixKey, true)
+  addEventListener('keyup', fixKey, true)
   function ready(fn) { if (document.body) fn(); else document.addEventListener('DOMContentLoaded', fn) }
   ready(function () {
     var a = document.createElement('a')

@@ -32,7 +32,12 @@ function onKeyDown(e) {
   if ([...MOVE_UP, ...MOVE_DOWN, ...MOVE_LEFT, ...MOVE_RIGHT, ...BATTLE_KEYS, 'enter', 'escape', 'backspace'].includes(key)) {
     e.preventDefault()
   }
-  if (e.repeat) return // 키를 꾹 눌러도 화면 전환/행동이 반복되지 않게
+  if (e.repeat) {
+    // 키를 꾹 눌러도 행동이 반복되지는 않게. 단, 전투 메뉴 위아래 이동은 계속 움직인다
+    const b = store.battle
+    if (b.active && b.phase === 'command' && ['arrowup', 'arrowdown', 'w', 's'].includes(key)) store.battleMove(key === 'arrowup' || key === 'w' ? -1 : 1)
+    return
+  }
   heldKeys.add(key)
   if (key === 'i') showStats.value = !showStats.value
   if (key === 'm') toggleMusic()
@@ -125,6 +130,10 @@ function onCanvasClick(e) {
 
 function onKeyUp(e) {
   heldKeys.delete(e.key.toLowerCase())
+}
+// 다른 창으로 갔다 오면 눌린 키가 붙어 있지 않게
+function onBlur() {
+  heldKeys.clear()
 }
 
 function buildInput() {
@@ -1159,12 +1168,14 @@ onMounted(() => {
   setMusicTrack(props.level === 'forest' ? 'forest' : 'dungeon')
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', onBlur)
   rafId = requestAnimationFrame(loop)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onBlur)
   if (rafId) cancelAnimationFrame(rafId)
 })
 </script>

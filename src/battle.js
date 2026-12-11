@@ -13,8 +13,8 @@ const rand = () => rng()
 
 export const FIELD = { W: 624, H: 300, top: 172, bottom: 268, left: 40, right: 584 }
 export const CONTACT = 48 // 근접 공격할 때 상대와의 거리
-const WALK_SPEED = 330 // px/s (걷는 연출 속도)
-const ACT_WAIT = 0.8 // 행동 후 다음 유닛까지 쉬는 시간
+const WALK_SPEED = 400 // px/s (걷는 연출 속도)
+const ACT_WAIT = 0.62 // 행동 후 다음 유닛까지 쉬는 시간
 const GUARD_RATE = 0.4
 const POISON_DAMAGE = 3
 const BURN_DAMAGE = 3

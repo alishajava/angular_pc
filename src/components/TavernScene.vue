@@ -31,6 +31,9 @@ function onKeyDown(e) {
 function onKeyUp(e) {
   heldKeys.delete(e.key.toLowerCase())
 }
+function onBlur() {
+  heldKeys.clear()
+}
 
 function buildInput() {
   return {
@@ -146,12 +149,14 @@ onMounted(() => {
   setMusicTrack('town')
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', onBlur)
   rafId = requestAnimationFrame(loop)
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('keyup', onKeyUp)
+  window.removeEventListener('blur', onBlur)
   if (rafId) cancelAnimationFrame(rafId)
 })
 </script>
