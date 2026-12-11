@@ -73,5 +73,7 @@ export const sfx = {
   sleep: () => { tone(523, 0.2, { vol: 0.07 }); tone(440, 0.2, { vol: 0.07, delay: 0.18 }); tone(349, 0.36, { vol: 0.07, delay: 0.36 }) },
   fanfare: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, { type: 'triangle', delay: i * 0.12 })); tone(1319, 0.4, { type: 'triangle', delay: 0.5 }) },
   lose: () => { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.2, { type: 'triangle', vol: 0.08, delay: i * 0.16 })) },
+  cannon: () => { noise(0.25, { vol: 0.22, freq: 500 }); tone(90, 0.22, { type: 'square', vol: 0.09, to: 40 }) },
+  boost: () => { tone(200, 0.35, { type: 'sawtooth', vol: 0.06, to: 700 }); noise(0.3, { vol: 0.08, freq: 3000 }) },
   alarm: () => { tone(880, 0.12, { type: 'square', vol: 0.05 }); tone(660, 0.12, { type: 'square', vol: 0.05, delay: 0.14 }) },
 }

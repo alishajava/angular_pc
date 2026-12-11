@@ -1,4 +1,6 @@
 import { sfx, unlockSfx, toggleMute } from './sfx.js'
+import { initCombatState, updateCombat, fireCannon, fireHarpoon, updateBoost, combatStats, WEAPON_UPGRADES, HARPOON, josa } from './combat.js'
+import { drawMonsters, drawShots, drawCombatFx, drawBoostTrail, drawCombatHud } from './combatDraw.js'
 
 const canvas = document.getElementById('game')
 canvas.width = 900
@@ -157,7 +159,7 @@ function makeInitialState() {
     isNewBest: false,
     gold: 150,
     hull: 100,
-    upgrades: { sail: 0, hull: 0, hold: 0 },
+    upgrades: { sail: 0, hull: 0, hold: 0, cannon: 0, reload: 0, range: 0, armor: 0, booster: 0 },
     hold: {}, // 상품 id -> 수량
     market: makeMarket(),
     known: {}, // 방문/소문으로 알게 된 항구별 시세 { portId: { good: price } }
@@ -173,6 +175,7 @@ function makeInitialState() {
     activeTyphoon: null,
     wasInStorm: false,
     stormCargoTimer: 0,
+    ...initCombatState(), // 바다 괴물·대포·작살·부스터
   }
 }
 let state = makeInitialState()
@@ -209,6 +212,8 @@ function snapshot() {
     contract: s.contract ? { ...s.contract } : null,
     typhoons: s.typhoons.map((t) => ({ ...t })),
     nextTyphoonAt: s.nextTyphoonAt,
+    kills: s.kills,
+    harpoons: s.harpoons,
   }
 }
 function readSave() {
@@ -263,6 +268,9 @@ function loadGame() {
     contract: d.contract || null,
     typhoons: d.typhoons || [],
     nextTyphoonAt: d.nextTyphoonAt ?? fresh.nextTyphoonAt,
+    kills: d.kills || 0,
+    harpoons: Number.isFinite(d.harpoons) ? d.harpoons : fresh.harpoons,
+    monsterSpawnAt: (d.elapsed || 0) + 6,
     dockedPortId: null,
     ui: null,
   }
@@ -302,6 +310,11 @@ window.addEventListener('keydown', (e) => {
   if (state.ui) { handleMenuKey(e, key); return }
   if (key === 'e' && !e.repeat && state.phase === 'racing' && state.dockedPortId) { openPort(state.dockedPortId); return }
   heldKeys.add(key)
+  if (key === ' ' || key === 'shift') e.preventDefault()
+  if (state.phase === 'racing') {
+    if (key === ' ' && !e.repeat) doFire()
+    if (key === 'f' && !e.repeat) doHarpoon()
+  }
   if (key === 'm' && !e.repeat) showToast(toggleMute() ? '소리 끔 (M으로 다시 켜기)' : '소리 켬')
   if (key === 'p' && !e.repeat) saveGame(true)
   if (key === 'l' && !e.repeat) {
@@ -469,7 +482,11 @@ function updateRacing(dt) {
   const dragMult = inStorm ? TYPHOON_SPEED_DRAG : 1
   const sailMult = 1 + 0.08 * state.upgrades.sail
   const leakMult = state.hull < maxHull() * 0.3 ? 0.78 : 1
-  state.boat.speed = BASE_SPEED * sailMult * leakMult * mult * dragMult
+  const boost = updateBoost(state, dt, held(['shift']))
+  if (boost.mult > 1 && !state.wasBoosting) sfx.boost()
+  state.wasBoosting = boost.mult > 1
+  const inkMult = state.inkSlow > 0 ? 0.6 : 1
+  state.boat.speed = (BASE_SPEED * sailMult * leakMult * mult * dragMult * boost.mult + boost.add) * inkMult
   state.boat.x += Math.sin(state.boat.heading) * state.boat.speed * dt
   state.boat.y += -Math.cos(state.boat.heading) * state.boat.speed * dt
 
@@ -505,6 +522,7 @@ function updateRacing(dt) {
   }
 
   resolveIslandCollisions()
+  handleCombatEvents(updateCombat(state, dt, { ports: PORTS, islands: ISLANDS }))
   if (state.hull <= 0) sinkAndTow()
 
   state.wake.push({ x: state.boat.x, y: state.boat.y, t: state.elapsed })
@@ -527,6 +545,43 @@ function updateRacing(dt) {
       }
     }
   }
+}
+
+// ---------- 해전 ----------
+let lastAggroToast = -99
+function handleCombatEvents(events) {
+  for (const ev of events) {
+    if (ev.type === 'aggro') {
+      sfx.alarm()
+      if (state.elapsed - lastAggroToast > 6) {
+        lastAggroToast = state.elapsed
+        showToast(`⚠ ${ev.name} 출현! Space로 포격 · 위험하면 Shift 부스터로 도망`)
+      }
+    } else if (ev.type === 'lost') showToast(`${josa(ev.name, '을', '를')} 따돌렸다`)
+    else if (ev.type === 'kill') {
+      state.gold += ev.gold
+      if (ev.boss) sfx.fanfare()
+      else sfx.coin()
+      showToast(ev.boss ? `🏆 ${josa(ev.name, '을', '를')} 쓰러뜨렸다! +${ev.gold} 골드` : `${ev.name} 퇴치! +${ev.gold} 골드`)
+    } else if (ev.type === 'boss') {
+      sfx.alarm()
+      showToast('🌊 바다가 울린다… 심해왕 레비아가 나타났다! (퇴치하면 400 골드)')
+    } else if (ev.type === 'hurt') sfx.hurt()
+    else if (ev.type === 'impact') sfx.heavy()
+    else if (ev.type === 'ranged') sfx.whoosh()
+    else if (ev.type === 'eshotHit') sfx.splash()
+  }
+}
+function doFire() {
+  const r = fireCannon(state, state.elapsed)
+  if (r.ok) sfx.cannon()
+  else if (r.reason === 'noTarget') showToast(`사거리(${combatStats(state).range}) 안에 괴물이 없다`)
+}
+function doHarpoon() {
+  const r = fireHarpoon(state)
+  if (r.ok) sfx.whoosh()
+  else if (r.reason === 'empty') showToast('작살이 없다 — 항구 무기고에서 살 수 있어요')
+  else if (r.reason === 'noTarget') showToast('작살이 닿을 거리에 괴물이 없다')
 }
 
 function nowSec() { return performance.now() / 1000 }
@@ -849,6 +904,9 @@ function sinkAndTow() {
   state.gold -= fee
   state.dockedPortId = null
   state.wake.length = 0
+  state.eshots = []
+  state.shots = []
+  for (const m of state.monsters) if (m.mode === 'chase') m.mode = 'return'
   sfx.lose()
   showToast(`배가 침몰 직전! ${near.name}로 예인됐다 (화물 손실, 예인료 -${fee}G)`)
 }
@@ -1034,14 +1092,36 @@ const TABS = [
   { id: 'market', label: '시장', icon: '⚖️', rows: GOODS.length },
   { id: 'talk', label: '대화', icon: '💬', rows: 3 },
   { id: 'yard', label: '정비', icon: '🔧', rows: 1 + 1 + UPGRADES.length },
+  { id: 'arms', label: '무기고', icon: '⚔️', rows: WEAPON_UPGRADES.length + 1 },
 ]
 function rowCount(tab) {
-  return tab === 'market' ? GOODS.length : tab === 'talk' ? 3 : 2 + UPGRADES.length
+  return tab === 'market' ? GOODS.length : tab === 'talk' ? 3 : tab === 'arms' ? WEAPON_UPGRADES.length + 1 : 2 + UPGRADES.length
 }
 function activate(ui) {
   if (ui.tab === 'market') buyGood(GOODS[ui.sel].id)
   else if (ui.tab === 'talk') talkAction(ui.sel)
+  else if (ui.tab === 'arms') armsAction(ui.sel)
   else yardAction(ui.sel)
+}
+function armsAction(i) {
+  if (i === WEAPON_UPGRADES.length) {
+    if (state.harpoons >= HARPOON.max) return fail(`작살은 ${HARPOON.max}개까지 실을 수 있다`)
+    if (state.gold < HARPOON.price) return fail('골드가 부족하다')
+    state.gold -= HARPOON.price
+    state.harpoons++
+    sfx.build()
+    showToast(`작살 구매! (${state.harpoons}/${HARPOON.max})`)
+    return
+  }
+  const up = WEAPON_UPGRADES[i]
+  const lv = state.upgrades[up.id] || 0
+  if (lv >= up.max) return fail('이미 최대 강화다')
+  const cost = up.costs[lv]
+  if (state.gold < cost) return fail('골드가 부족하다')
+  state.gold -= cost
+  state.upgrades[up.id] = lv + 1
+  sfx.fanfare()
+  showToast(`${up.name} Lv.${lv + 1} 완료!`)
 }
 function handleMenuKey(e, key) {
   const ui = state.ui
@@ -1051,6 +1131,7 @@ function handleMenuKey(e, key) {
   if (key === '1') return setTab('market')
   if (key === '2') return setTab('talk')
   if (key === '3') return setTab('yard')
+  if (key === '4') return setTab('arms')
   if (key === 'tab' || key === 'arrowright' || key === 'arrowleft') {
     const i = TABS.findIndex((t) => t.id === ui.tab)
     const d = key === 'arrowleft' ? -1 : 1
@@ -1173,16 +1254,16 @@ function drawPortMenu() {
   const ty = PY + 62
   TABS.forEach((tab, i) => {
     const active = ui.tab === tab.id
-    const x = PX + 20 + i * 150
-    ctx.fillStyle = active ? '#2f6f9f' : 'rgba(255,255,255,0.07)'
+    const x = PX + 20 + i * 136
+    ctx.fillStyle = active ? (tab.id === 'arms' ? '#9a3f3f' : '#2f6f9f') : 'rgba(255,255,255,0.07)'
     ctx.beginPath()
-    ctx.roundRect(x, ty, 140, 38, [10, 10, 0, 0])
+    ctx.roundRect(x, ty, 128, 38, [10, 10, 0, 0])
     ctx.fill()
     ctx.fillStyle = active ? '#fff' : 'rgba(255,255,255,0.65)'
-    ctx.font = 'bold 15px sans-serif'
+    ctx.font = 'bold 14px sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(`${tab.icon} ${tab.label} (${i + 1})`, x + 70, ty + 20)
-    hits.push({ x, y: ty, w: 140, h: 38, fn: () => setTab(tab.id) })
+    ctx.fillText(`${tab.icon} ${tab.label} (${i + 1})`, x + 64, ty + 20)
+    hits.push({ x, y: ty, w: 128, h: 38, fn: () => setTab(tab.id) })
   })
   ctx.fillStyle = '#2f6f9f'
   ctx.fillRect(PX + 20, ty + 38, PW - 40, 3)
@@ -1193,6 +1274,7 @@ function drawPortMenu() {
   const cy = ty + 56
   if (ui.tab === 'market') drawMarketTab(port, ui, PX, cy, PW)
   else if (ui.tab === 'talk') drawTalkTab(port, ui, PX, cy, PW, t)
+  else if (ui.tab === 'arms') drawArmsTab(port, ui, PX, cy, PW)
   else drawYardTab(port, ui, PX, cy, PW)
 
   ctx.textAlign = 'center'
@@ -1200,7 +1282,8 @@ function drawPortMenu() {
   ctx.font = '12px sans-serif'
   const hint = ui.tab === 'market' ? '↑↓ 선택 · B/Enter 사기 · S 팔기 · X 모두 팔기 · 1/2/3 탭 · E/Esc 출항'
     : ui.tab === 'talk' ? '↑↓ 선택 · Enter 고르기 · 1/2/3 탭 · E/Esc 출항'
-    : '↑↓ 선택 · Enter 수리/강화 · 1/2/3 탭 · E/Esc 출항'
+    : ui.tab === 'arms' ? '↑↓ 선택 · Enter 강화/구매 · 1~4 탭 · E/Esc 출항'
+    : '↑↓ 선택 · Enter 수리/강화 · 1~4 탭 · E/Esc 출항'
   ctx.fillText(hint, PX + PW / 2, PY + PH - 14)
 }
 
@@ -1392,6 +1475,51 @@ function drawYardTab(port, ui, PX, y0, PW) {
   ctx.fillStyle = 'rgba(255,255,255,0.65)'
   const lv = repLevel(port.id)
   ctx.fillText(`수리비 개당 ${Math.round(REPAIR_COST_PER_HP * (1 - 0.03 * lv) * 10) / 10}G (친밀도 할인 ${lv * 3}%) · 선체 30% 미만이면 배가 새서 느려지고, 0이 되면 침몰합니다.`, PX + 24, y0 - 6 + rows.length * rowH + 12)
+}
+
+function drawArmsTab(port, ui, PX, y0, PW) {
+  const rowH = 54
+  const rows = [
+    ...WEAPON_UPGRADES.map((u) => {
+      const lv = state.upgrades[u.id] || 0
+      return { icon: u.icon, name: `${u.name}  Lv.${lv}/${u.max}`, sub: lv >= u.max ? '최대 강화 완료' : u.desc(lv), cost: lv >= u.max ? null : u.costs[lv], btn: lv >= u.max ? 'MAX' : '강화', up: u, lv }
+    }),
+    { icon: '🔱', name: `작살 ${state.harpoons}/${HARPOON.max}`, sub: `F 키로 발사 · ${HARPOON.dmg} 피해 + 괴물을 ${HARPOON.slow}초간 느리게`, cost: state.harpoons >= HARPOON.max ? null : HARPOON.price, btn: state.harpoons >= HARPOON.max ? '가득' : '1개 구매' },
+  ]
+  rows.forEach((r, i) => {
+    const y = y0 - 6 + i * rowH
+    const sel = ui.sel === i
+    ctx.fillStyle = sel ? 'rgba(214,107,77,0.28)' : i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)'
+    ctx.beginPath()
+    ctx.roundRect(PX + 20, y, PW - 40, rowH - 6, 8)
+    ctx.fill()
+    hits.push({ x: PX + 20, y, w: 560, h: rowH - 6, fn: () => { ui.sel = i } })
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'left'
+    ctx.font = '24px sans-serif'
+    ctx.fillStyle = '#fff'
+    ctx.fillText(r.icon, PX + 34, y + 24)
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillText(r.name, PX + 76, y + 15)
+    ctx.font = '12.5px sans-serif'
+    ctx.fillStyle = '#ffd8c8'
+    ctx.fillText(r.sub, PX + 76, y + 34)
+    if (r.up) {
+      for (let k = 0; k < r.up.max; k++) {
+        ctx.fillStyle = k < r.lv ? '#ff9a5c' : 'rgba(255,255,255,0.18)'
+        ctx.fillRect(PX + 400 + k * 22, y + 10, 18, 10)
+      }
+    }
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillStyle = r.cost != null && state.gold >= r.cost ? '#ffd23f' : '#ff8a6a'
+    ctx.textAlign = 'right'
+    ctx.fillText(r.cost == null ? '' : `${r.cost}G`, PX + 640, y + 24)
+    uiBtn(PX + 660, y + 5, 110, 36, r.btn, () => { ui.sel = i; armsAction(i) }, { enabled: r.cost != null && state.gold >= r.cost, color: '#9a3f3f' })
+  })
+  ctx.textAlign = 'left'
+  ctx.font = '12.5px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.65)'
+  ctx.fillText(`괴물 처치 ${state.kills}마리 · 바다뱀 45G · 대왕문어 80G · 심해왕 레비아 400G (5마리 퇴치 후 등장). 항구 근처는 안전해요.`, PX + 24, y0 - 6 + rows.length * rowH + 8)
 }
 
 function drawToast() {
@@ -2195,10 +2323,10 @@ function drawTitleOverlay() {
   ctx.fillText('항해 시뮬레이션', W / 2, H * 0.2)
   ctx.font = '16px sans-serif'
   ctx.fillStyle = '#cfe8ff'
-  ctx.fillText('바람을 읽어 체크포인트를 돌고, 항구에서 사고팔고 · 대화하고 · 정비하세요', W / 2, H * 0.2 + 32)
+  ctx.fillText('바람을 읽어 체크포인트를 돌고, 항구에서 사고팔고 · 정비하고 · 바다 괴물과 싸우세요', W / 2, H * 0.2 + 32)
   ctx.font = '14px sans-serif'
   ctx.fillStyle = 'rgba(255,255,255,0.85)'
-  ctx.fillText('A/D 또는 ←/→ 조타 · 항구에서 E 메뉴 · P 저장 · L 불러오기 · R 재시작 · M 소리', W / 2, H * 0.86)
+  ctx.fillText('A/D 또는 ←/→ 조타 · Space 포격 · F 작살 · Shift 부스터 · 항구에서 E 메뉴 · P 저장 · L 불러오기 · R 재시작 · M 소리', W / 2, H * 0.86)
   ctx.globalAlpha = 0.55 + Math.sin(t * 3) * 0.45
   ctx.font = 'bold 18px sans-serif'
   ctx.fillStyle = '#fff'
@@ -2245,11 +2373,22 @@ function loop(time) {
   drawPorts()
   drawCheckpoints()
   drawTyphoons()
+  const tNow = nowSec()
+  drawMonsters(ctx, state, worldToScreen, tNow, canvas.width, canvas.height)
   drawWake()
+  drawBoostTrail(ctx, state, worldToScreen, tNow)
   drawBoat()
+  drawShots(ctx, state, worldToScreen, tNow)
+  drawCombatFx(ctx, state, worldToScreen)
   ctx.restore()
   if (inStorm) drawStormOverlay()
   drawHud()
+  if (state.phase === 'racing' && !state.ui) {
+    for (const r of drawCombatHud(ctx, state, canvas.width, canvas.height, tNow)) {
+      const fn = r.id === 'fire' ? doFire : r.id === 'harpoon' ? doHarpoon : () => { state.boostLatch = 1.2 }
+      hits.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn })
+    }
+  }
   if (state.phase === 'finished') drawFinishOverlay()
   if (state.ui) drawPortMenu()
   if (state.phase === 'title') drawTitleOverlay()
