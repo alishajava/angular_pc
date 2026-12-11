@@ -25,7 +25,8 @@
       }
       #app {
         width: 100%;
-        max-width: 760px;
+        /* 화면을 크게: 가로 최대 1120px, 세로는 창 높이에 맞춘다 */
+        max-width: min(1120px, calc((100vh - 4.5rem) * 4 / 3));
         aspect-ratio: 4 / 3;
         position: relative;
         border-radius: 16px;
@@ -87,7 +88,7 @@
         font-weight: bold;
         padding: 0.25rem 0.9rem;
         border-radius: 8px 8px 0 0;
-        font-size: clamp(0.78rem, 2vw, 0.95rem);
+        font-size: clamp(0.78rem, 2vw, 1.1rem);
         margin-left: 0.6rem;
         margin-bottom: -1px;
         position: relative;
@@ -100,7 +101,7 @@
         border-radius: 10px;
         padding: clamp(0.45rem, 1.5vh, 0.65rem) clamp(0.7rem, 2.5vw, 1.1rem);
         min-height: 2.6rem;
-        font-size: clamp(0.74rem, 2vw, 0.88rem);
+        font-size: clamp(0.74rem, 2vw, 1.04rem);
         line-height: 1.42;
         white-space: pre-wrap;
       }
@@ -118,7 +119,7 @@
         border: 1px solid rgba(255, 255, 255, 0.16);
         border-radius: 8px;
         color: inherit;
-        font-size: clamp(0.72rem, 1.8vw, 0.84rem);
+        font-size: clamp(0.72rem, 1.8vw, 1rem);
         cursor: pointer;
       }
       .choice-btn:hover { background: rgba(255, 255, 255, 0.18); }
@@ -139,8 +140,8 @@
 
       /* Title screen */
       .title-wrap { align-items: center; text-align: center; justify-content: flex-end; height: 100%; }
-      .title-wrap h1 { font-size: clamp(1.1rem, 4vw, 1.7rem); margin: 0 0 0.3rem; }
-      .title-wrap .subtitle { opacity: 0.8; font-size: clamp(0.7rem, 1.8vw, 0.85rem); margin-bottom: 0.9rem; }
+      .title-wrap h1 { font-size: clamp(1.1rem, 4vw, 2.1rem); margin: 0 0 0.3rem; }
+      .title-wrap .subtitle { opacity: 0.8; font-size: clamp(0.7rem, 1.8vw, 1rem); margin-bottom: 0.9rem; }
       .primary-btn {
         font-family: inherit;
         padding: 0.7rem 2rem;

@@ -67,18 +67,18 @@ const FIELD_W = 1000
 const FIELD_H = 750
 const LOCATION_SPOTS = [
   { id: 'gallery', x: 150, y: 150, label: '전시 공간' },
-  { id: 'square', x: 500, y: 110, label: '정문 광장' },
+  { id: 'square', x: 500, y: 140, label: '정문 광장' },
   { id: 'library', x: 850, y: 150, label: '서가' },
   { id: 'cafe', x: 150, y: 400, label: '카페' },
   { id: 'park', x: 850, y: 400, label: '공원' },
-  { id: 'reading', x: 150, y: 640, label: '독서 코너' },
-  { id: 'styling', x: 500, y: 680, label: '스타일링 부스' },
-  { id: 'stage', x: 850, y: 640, label: '소형 무대' },
+  { id: 'reading', x: 150, y: 615, label: '독서 코너' },
+  { id: 'styling', x: 500, y: 630, label: '스타일링 부스' },
+  { id: 'stage', x: 850, y: 615, label: '소형 무대' },
 ]
 const PLAYER_START = { x: 500, y: 400 }
-const PLAYER_SPEED = 160
-const INTERACT_RANGE = 48
-const SPRITE_R = 30
+const PLAYER_SPEED = 200
+const INTERACT_RANGE = 70
+const SPRITE_R = 50 // 탑뷰 캐릭터 얼굴 원 크기
 
 const charImages = {}
 for (const id of Object.keys(PORTRAIT_IMAGES)) {
@@ -128,8 +128,8 @@ function updateField(dt) {
     const len = Math.hypot(dx, dy)
     dx /= len
     dy /= len
-    field.playerX = Math.max(26, Math.min(FIELD_W - 26, field.playerX + dx * PLAYER_SPEED * dt))
-    field.playerY = Math.max(54, Math.min(FIELD_H - 26, field.playerY + dy * PLAYER_SPEED * dt))
+    field.playerX = Math.max(30, Math.min(FIELD_W - 30, field.playerX + dx * PLAYER_SPEED * dt))
+    field.playerY = Math.max(90, Math.min(FIELD_H - 36, field.playerY + dy * PLAYER_SPEED * dt))
   }
 
   const hit = nearbyOccupiedSpot()
@@ -252,12 +252,12 @@ function drawField(ctx) {
     const charId = field.placement[spot.id]
     const near = Math.hypot(field.playerX - spot.x, field.playerY - spot.y) < INTERACT_RANGE + 40
     // 장소 바닥 원판
-    const plate = ctx.createRadialGradient(spot.x, spot.y, 8, spot.x, spot.y, 72)
+    const plate = ctx.createRadialGradient(spot.x, spot.y, 8, spot.x, spot.y, 96)
     plate.addColorStop(0, charId ? 'rgba(255,214,150,0.30)' : 'rgba(255,255,255,0.10)')
     plate.addColorStop(1, 'rgba(255,255,255,0)')
     ctx.fillStyle = plate
     ctx.beginPath()
-    ctx.arc(spot.x, spot.y, 72, 0, Math.PI * 2)
+    ctx.arc(spot.x, spot.y, 96, 0, Math.PI * 2)
     ctx.fill()
 
     if (charId) {
@@ -278,12 +278,12 @@ function drawField(ctx) {
       ctx.shadowBlur = 0
       drawCharSprite(ctx, charId, spot)
       ctx.restore()
-      drawChip(ctx, ch.name, spot.x, spot.y - SPRITE_R - 20, { fg: '#fff', bg: 'rgba(40,24,60,0.85)', border: ch.color })
-      ctx.font = '12px sans-serif'
+      drawChip(ctx, ch.name, spot.x, spot.y - SPRITE_R - 20, { font: 'bold 15px sans-serif', h: 26, padX: 12, fg: '#fff', bg: 'rgba(40,24,60,0.88)', border: ch.color })
+      ctx.font = '15px sans-serif'
       ctx.textAlign = 'center'
       ctx.fillStyle = '#ff9db8'
-      ctx.fillText(heartsFor(ch.affection), spot.x, spot.y + SPRITE_R + 34)
-      if (near) drawChip(ctx, '말 걸기 (클릭)', spot.x, spot.y + SPRITE_R + 54, { font: 'bold 11px sans-serif', fg: '#2a1a08', bg: '#ffd76a', border: '#fff2b0' })
+      ctx.fillText(heartsFor(ch.affection), spot.x, spot.y + SPRITE_R + 40)
+      if (near) drawChip(ctx, '말 걸기 (클릭)', spot.x, spot.y + SPRITE_R + 62, { font: 'bold 13px sans-serif', h: 24, fg: '#2a1a08', bg: '#ffd76a', border: '#fff2b0' })
     } else {
       ctx.strokeStyle = 'rgba(255,255,255,0.20)'
       ctx.lineWidth = 2
@@ -292,7 +292,7 @@ function drawField(ctx) {
       ctx.arc(spot.x, spot.y, SPRITE_R + 2, 0, Math.PI * 2)
       ctx.stroke()
       ctx.setLineDash([])
-      ctx.font = '26px sans-serif'
+      ctx.font = '38px sans-serif'
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.globalAlpha = 0.5
@@ -300,35 +300,67 @@ function drawField(ctx) {
       ctx.globalAlpha = 1
       ctx.textBaseline = 'alphabetic'
     }
-    drawChip(ctx, spot.label, spot.x, spot.y + SPRITE_R + 14, { font: '11px sans-serif', fg: 'rgba(255,255,255,0.8)', bg: 'rgba(20,14,34,0.55)', border: 'rgba(255,255,255,0.12)', h: 18 })
+    drawChip(ctx, spot.label, spot.x, spot.y + SPRITE_R + 16, { font: '13px sans-serif', fg: 'rgba(255,255,255,0.85)', bg: 'rgba(20,14,34,0.6)', border: 'rgba(255,255,255,0.14)', h: 22 })
   }
 
   // player
   const walking = heldKeys.size > 0
   const bob = walking ? Math.abs(Math.sin(t * 12)) * 2 : 0
+  const step = walking ? Math.sin(t * 12) * 3 : 0
   ctx.save()
   ctx.translate(field.playerX, field.playerY)
+  ctx.scale(1.9, 1.9) // 탑뷰 주인공을 크게
   ctx.fillStyle = 'rgba(0,0,0,0.3)'
   ctx.beginPath()
   ctx.ellipse(0, 17, 12, 4, 0, 0, Math.PI * 2)
   ctx.fill()
   ctx.translate(0, -bob)
   ctx.fillStyle = '#2b2440'
-  ctx.fillRect(-7, 7, 5, 9)
-  ctx.fillRect(2, 7, 5, 9)
+  roundRectPath(ctx, -7, 6 + step * 0.4, 5, 10, 2)
+  ctx.fill()
+  roundRectPath(ctx, 2, 6 - step * 0.4, 5, 10, 2)
+  ctx.fill()
+  ctx.fillStyle = '#4a8ad0'
+  roundRectPath(ctx, -12.5, -8 - step * 0.5, 4.5, 12, 2)
+  ctx.fill()
+  roundRectPath(ctx, 8, -8 + step * 0.5, 4.5, 12, 2)
+  ctx.fill()
   ctx.fillStyle = '#5aa0e0'
   roundRectPath(ctx, -9, -11, 18, 20, 4)
   ctx.fill()
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.moveTo(-3, -11)
+  ctx.lineTo(0, -6)
+  ctx.lineTo(3, -11)
+  ctx.closePath()
+  ctx.fill()
   ctx.fillStyle = '#f2c79b'
   ctx.beginPath()
-  ctx.arc(0, -10, 8, 0, Math.PI * 2)
+  ctx.arc(0, -14, 8, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#2b2430'
+  ctx.beginPath()
+  ctx.ellipse(-3, -13, 1.2, 1.7, 0, 0, Math.PI * 2)
+  ctx.ellipse(3, -13, 1.2, 1.7, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255,120,120,0.35)'
+  ctx.beginPath()
+  ctx.ellipse(-5, -10.5, 1.6, 1, 0, 0, Math.PI * 2)
+  ctx.ellipse(5, -10.5, 1.6, 1, 0, 0, Math.PI * 2)
   ctx.fill()
   ctx.fillStyle = '#4a2f1c'
   ctx.beginPath()
-  ctx.arc(0, -12, 8, Math.PI, 0)
+  ctx.arc(0, -16, 8.4, Math.PI, 0)
+  ctx.lineTo(8.4, -14)
+  ctx.lineTo(4, -16.5)
+  ctx.lineTo(0, -14.5)
+  ctx.lineTo(-4, -16.5)
+  ctx.lineTo(-8.4, -14)
+  ctx.closePath()
   ctx.fill()
   ctx.restore()
-  drawChip(ctx, '나', field.playerX, field.playerY - 32, { font: 'bold 10px sans-serif', h: 16, padX: 7, bg: 'rgba(90,160,224,0.85)', border: 'rgba(255,255,255,0.5)' })
+  drawChip(ctx, '나', field.playerX, field.playerY - 60, { font: 'bold 13px sans-serif', h: 22, padX: 9, bg: 'rgba(90,160,224,0.9)', border: 'rgba(255,255,255,0.55)' })
 
   // HUD
   const bar = ctx.createLinearGradient(0, 0, 0, 50)
