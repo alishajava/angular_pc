@@ -2,7 +2,7 @@
 import * as THREE from 'three'
 import { buildArena, HALF, resolveXZ, groundAt, rayWorld } from './world.js'
 import { WEAPONS, makeViewModel, animateViewModel, makeKnife, animateKnife } from './weapons.js'
-import { ETYPES, makeEnemy, setEnemyPos, rayEnemy, updateEnemy } from './enemies.js'
+import { ETYPES, makeEnemy, setEnemyPos, rayEnemy, updateEnemy, muzzleOf, markShot } from './enemies.js'
 import { createFx } from './fx.js'
 import { unlockAudio, sfx, toggleMute, isMuted } from './sfx.js'
 
@@ -390,7 +390,7 @@ function reviveAlly(a, i) {
   a.maxHp = a.hp = allyHp()
   a.group.rotation.x = 0
   a.group.position.y = 0
-  for (const m of a.mats) { m.transparent = false; m.opacity = 1 }
+  for (const m of a.mats.concat(a.glows || [])) { m.transparent = false; m.opacity = 1 }
   placeNearPlayer(a, i)
   a.flash = 1
   toastSmall(`${a.name} 합류!`)
@@ -418,7 +418,8 @@ function enemyShootAlly(e, a) {
   const blockT = rayWorld(colliders, ex, ey, ez, dx / L, dy / L, dz / L, L)
   const blocked = blockT < L - 0.35
   const hit = !blocked && Math.random() < clamp(def.acc * (1.05 - L / 55) * 0.8, 0.08, 0.8)
-  const origin = new THREE.Vector3(ex + Math.sin(e.yaw) * 0.5, ey, ez + Math.cos(e.yaw) * 0.5)
+  markShot(e)
+  const origin = muzzleOf(e, new THREE.Vector3())
   const end = blocked ? new THREE.Vector3(ex + (dx / L) * blockT, ey + (dy / L) * blockT, ez + (dz / L) * blockT) : new THREE.Vector3(a.x + (Math.random() - 0.5) * 0.6, 1.15, a.z + (Math.random() - 0.5) * 0.6)
   tracer(origin, end, 0xff7a4a, 0.09)
   const dp = Math.hypot(P.x - ex, P.z - ez)
@@ -435,7 +436,8 @@ function allyShoot(a) {
   const blocked = blockT < L - 0.35
   const k = assistNow()
   const hit = !blocked && Math.random() < clamp(a.def.acc * (1.05 - L / 60) * (1 + 0.3 * k), 0.1, 0.92)
-  const origin = new THREE.Vector3(ex + Math.sin(a.yaw) * 0.5, ey, ez + Math.cos(a.yaw) * 0.5)
+  markShot(a)
+  const origin = muzzleOf(a, new THREE.Vector3())
   const end = blocked ? new THREE.Vector3(ex + (dx / L) * blockT, ey + (dy / L) * blockT, ez + (dz / L) * blockT) : new THREE.Vector3(t.x + (Math.random() - 0.5) * 0.5, 1.2 * t.def.scale, t.z + (Math.random() - 0.5) * 0.5)
   tracer(origin, end, 0x6ab0ff, 0.08)
   const dp = Math.hypot(P.x - ex, P.z - ez)
@@ -818,7 +820,8 @@ const enemyEnv = {
     const pHit = clamp(def.acc * (1.05 - L / 55) * (moving ? 0.8 : 1) * (1 - 0.2 * P.crouch) * (1 - 0.25 * assistNow()), 0.08, 0.85)
     const hit = !blocked && Math.random() < pHit
     const off = hit ? 0 : 1.2
-    const origin = new THREE.Vector3(ex + Math.sin(e.yaw) * 0.5, ey, ez + Math.cos(e.yaw) * 0.5)
+    markShot(e)
+    const origin = muzzleOf(e, new THREE.Vector3())
     let end
     if (blocked) {
       end = new THREE.Vector3(ex + (dx / L) * blockT, ey + (dy / L) * blockT, ez + (dz / L) * blockT)
