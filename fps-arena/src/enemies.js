@@ -1,6 +1,7 @@
 // 적: 관절이 있는 인간형 모델(군복·장비·얼굴·총) · 종류별 능력치 · AI(추격 / 사격 / 근접) · 광선 충돌
 import * as THREE from 'three'
 import { resolveXZ, rayWorld } from './world.js'
+import { mergeLocal } from './merge.js'
 
 export const ETYPES = {
   grunt: { name: '병사', hp: 70, speed: 3.5, scale: 1.0, body: '#3d6b48', head: '#d9b48f', range: 30, keep: 15, fireRate: 1.1, burst: 1, dmg: 5, acc: 0.6, score: 100, melee: false },
@@ -349,6 +350,10 @@ export function makeEnemy(type, look = null) {
   }
 
   g.scale.setScalar(s)
+  // 축마다 부품을 합친다: 단색 부품은 꼭짓점 색 재질 하나로 (사람 한 명당 그리기 횟수 크게 감소)
+  const vc = new THREE.MeshLambertMaterial({ vertexColors: true })
+  mats.push(vc)
+  mergeLocal(g, new Set(), vc)
   const hp = def.hp
   return {
     type, def, group: g, legs, knees, armL: L.sh, armR: R.sh, elL: L.el, elR: R.el, head, mats, glows, gun, muzzle, mflash: flash, spin, shotT: 9, gunZ: gun.position.z,

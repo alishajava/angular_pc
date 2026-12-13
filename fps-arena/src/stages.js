@@ -3,6 +3,7 @@
 // 적은 길찾기 없이 곧장 다가오므로, 장애물은 볼록한 상자 위주로 두고 길은 넓게 남긴다.
 import * as THREE from 'three'
 import { buildArenaInto, canvasTex, rng, HALF } from './world.js'
+import { mergeStatic } from './merge.js'
 
 export const STAGE_LIST = [
   { id: 'arena', name: '훈련장', icon: '🎯', desc: '상자와 기둥이 있는 실내 훈련장' },
@@ -155,17 +156,26 @@ function buildCity(root, colliders) {
   })
   const facades = [facade(1, 0.1), facade(2, 0.25), facade(3, 0.05)]
   const tints = [0xd8c8b0, 0xb8c0cc, 0xc8a890, 0xa8b0a0, 0xe0d8c8]
-  const bmat = (sx, sy, sz, i) => {
-    const t = facades[i % 3].clone()
-    t.needsUpdate = true
-    t.repeat.set(Math.max(1, Math.round(Math.max(sx, sz) / 8)), Math.max(1, Math.round(sy / 8)))
-    return lam({ map: t, color: tints[i % tints.length] })
+  // 재질은 외벽 3종 × 색 5종만 만들어 나눠 쓰고, 창문 반복 횟수는 상자 UV 를 늘려서 맞춘다 (나중에 한 덩어리로 합칠 수 있게)
+  const bmats = {}
+  const bmat = (i) => {
+    const k = `${i % 3}-${i % tints.length}`
+    if (!bmats[k]) bmats[k] = lam({ map: facades[i % 3], color: tints[i % tints.length] })
+    return bmats[k]
   }
   const roofMat = lam({ color: 0x3a3a3e })
+  const machineMat = lam({ color: 0x6a6e74 })
   const building = (cx, cz, sx, sy, sz, i) => {
-    K.box(cx, cz, sx, sy, sz, bmat(sx, sy, sz, i))
+    const m = K.box(cx, cz, sx, sy, sz, bmat(i))
+    const uv = m.geometry.attributes.uv
+    const rv = Math.max(1, Math.round(sy / 8))
+    for (let v = 0; v < 24; v++) {
+      if (v >= 8 && v < 16) continue // 윗면·아랫면은 그대로
+      const ru = Math.max(1, Math.round((v < 8 ? sz : sx) / 8))
+      uv.setXY(v, uv.getX(v) * ru, uv.getY(v) * rv)
+    }
     K.box(cx, cz, sx + 0.4, 0.5, sz + 0.4, roofMat, sy, false) // 옥상 테두리
-    if (r() < 0.5) K.box(cx + (r() - 0.5) * sx * 0.4, cz + (r() - 0.5) * sz * 0.4, 2, 1.4, 2, lam({ color: 0x6a6e74 }), sy + 0.5, false) // 옥상 기계실
+    if (r() < 0.5) K.box(cx + (r() - 0.5) * sx * 0.4, cz + (r() - 0.5) * sz * 0.4, 2, 1.4, 2, machineMat, sy + 0.5, false) // 옥상 기계실
   }
   // 바깥 테두리 건물들 (빈틈 없이)
   let i = 0
@@ -641,6 +651,8 @@ export function buildStage(id, scene, colliders) {
     info = { start: { x: 4, z: 24, yaw: 0 }, spawns: null }
     id = 'arena'
   }
+  // 움직이지 않는 맵 부품을 재질별로 합쳐 그리기 횟수를 줄인다 (눈 입자 등은 그대로)
+  mergeStatic(group)
   scene.add(group)
   return { id, group, look: LOOK[id], ...info }
 }

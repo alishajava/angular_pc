@@ -1,5 +1,6 @@
 // 무기 정의 + 1인칭 총 모델(상자로 조립)
 import * as THREE from 'three'
+import { mergeLocal } from './merge.js'
 
 export const WEAPONS = [
   { id: 'pistol', name: '권총', dmg: 30, rate: 0.2, mag: 12, reserveMax: 96, reserve0: 48, reload: 1.15, auto: false, spread: 0.004, bloom: 0.01, pellets: 1, kick: 0.9 },
@@ -340,6 +341,7 @@ export function makeViewModel(id) {
   flash.visible = false
   g.add(flash)
   g.userData = { flash, muzzleZ, parts }
+  mergeLocal(g, new Set(), new THREE.MeshLambertMaterial({ vertexColors: true })) // 움직이는 부품(슬라이드·탄창 등)은 축 단위로 남기고 그 안의 조각만 합친다
   return g
 }
 
@@ -489,6 +491,7 @@ export function makeKnife() {
   void edge
   hand.position.set(0.02, -0.06, -0.12)
   g.userData = { arm, hand, blade }
+  mergeLocal(g, new Set(), new THREE.MeshLambertMaterial({ vertexColors: true }))
   return g
 }
 const lerpv = (a, b, t) => a + (b - a) * t

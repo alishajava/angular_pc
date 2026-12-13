@@ -16,7 +16,12 @@ const params = new URLSearchParams(location.search)
 // ---------- 렌더러 / 장면 ----------
 const canvas = $('view')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75))
+// 화질(해상도) 단계: 느린 컴퓨터에서는 자동으로 낮춘다. Q 키로 직접 바꿀 수도 있다
+const QUAL_KEY = 'fps-quality-v1'
+const QUALS = [{ name: '높음', pr: 1.5 }, { name: '보통', pr: 1.15 }, { name: '낮음', pr: 0.85 }, { name: '아주 낮음', pr: 0.65 }]
+let qLevel = 1
+try { const v = localStorage.getItem(QUAL_KEY); if (v !== null) qLevel = Math.max(0, Math.min(QUALS.length - 1, +v)) } catch { /* noop */ }
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALS[qLevel].pr))
 const scene = new THREE.Scene()
 scene.background = new THREE.Color(0x8fa8c4)
 scene.fog = new THREE.Fog(0x9db6d2, 55, 180)
@@ -151,6 +156,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return
   if (e.code === 'KeyM') { toggleMute(); toastMsg(isMuted() ? '소리 끔' : '소리 켬', '', 0.8) }
   if (e.code === 'KeyB') { brightIdx = (brightIdx + 1) % 3; applyBright(); try { localStorage.setItem(BRIGHT_KEY, String(brightIdx)) } catch { /* noop */ } toastMsg(['밝기: 보통', '밝기: 더 밝게', '밝기: 어둡게'][brightIdx], '', 0.8) }
+  if (e.code === 'KeyQ') setQuality((qLevel + 1) % QUALS.length, 'Q 키: 높음 → 보통 → 낮음 → 아주 낮음')
   if (e.code === 'BracketLeft') setSens(sens / 1.2)
   if (e.code === 'BracketRight') setSens(sens * 1.2)
   if (state === 'dead' && (e.code === 'KeyR' || e.code === 'Enter')) { startGame(mode === 'story' ? { mode, mission: missionIdx } : { mode, stage: endlessStage }); requestLock() }
@@ -1158,9 +1164,14 @@ function startGame(opts = {}) {
 const radar = $('radar')
 const rg = radar.getContext('2d')
 let hudT = 0
-function toastMsg(a, b = '', dur = 2) { $('toast').textContent = a; $('sub').textContent = b; toastT = dur }
+// 화면 글자·막대는 값이 바뀔 때만 고친다 (매 프레임 다시 쓰면 느린 컴퓨터에서 부담)
+const elCache = {}
+const el = (id) => elCache[id] || (elCache[id] = $(id))
+function txt(id, v) { const e = el(id); v = String(v); if (e._t !== v) { e._t = v; e.textContent = v } }
+function sty(id, k, v) { const e = el(id); const key = '_s' + k; if (e[key] !== v) { e[key] = v; e.style[k] = v } }
+function toastMsg(a, b = '', dur = 2) { txt('toast', a); txt('sub', b); toastT = dur }
 let smallT = 0
-function toastSmall(txt) { $('sub').textContent = txt; smallT = 1.0; if (toastT <= 0) $('toast').textContent = '' }
+function toastSmall(m) { txt('sub', m); smallT = 1.0; if (toastT <= 0) txt('toast', '') }
 function hitMarker(head) {
   const el = $('hitm')
   el.querySelector('svg').setAttribute('stroke', head ? '#ffd23f' : '#fff')
@@ -1168,24 +1179,25 @@ function hitMarker(head) {
   clearTimeout(hitMarker.tm)
   hitMarker.tm = setTimeout(() => el.classList.remove('on'), 90)
 }
+let radarT = 0
 function updateHUD(dt) {
   hudT += dt
   const w = WEAPONS[P.weapon]
   const a = P.ammo[P.weapon]
-  $('wave').textContent = mode === 'story' ? `${mission().title.split(' — ')[0]} · ${wave}/${mission().waves.length}` : `WAVE ${wave}`
+  txt('wave', mode === 'story' ? `${mission().title.split(' — ')[0]} · ${wave}/${mission().waves.length}` : `WAVE ${wave}`)
   const bossOn = bossRef && !bossRef.dead && enemies.includes(bossRef)
   $('boss').classList.toggle('on', !!bossOn)
-  if (bossOn) $('bossbar').style.width = `${clamp(bossRef.hp / bossRef.maxHp, 0, 1) * 100}%`
-  $('score').textContent = `점수 ${score}`
-  $('kills').textContent = `처치 ${kills} · 남은 적 ${queue.length + enemies.filter((e) => !e.dead).length}`
-  $('hpn').textContent = Math.max(0, Math.ceil(P.health))
+  if (bossOn) sty('bossbar', 'width', `${clamp(bossRef.hp / bossRef.maxHp, 0, 1) * 100}%`)
+  txt('score', `점수 ${score}`)
+  txt('kills', `처치 ${kills} · 남은 적 ${queue.length + enemies.filter((e) => !e.dead).length}`)
+  txt('hpn', Math.max(0, Math.ceil(P.health)))
   const hp = clamp(P.health / P.maxHealth, 0, 1)
-  $('hpbar').style.width = `${hp * 100}%`
-  $('weapon').textContent = (P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name) + (P.crouch > 0.5 ? '  · 숙임' : '')
-  $('mag').textContent = a.mag
-  $('res').textContent = a.reserve
-  $('gren').textContent = `💣 수류탄 ×${P.grenades}  [G]   🔪 칼 [V]` + (w.scope ? (P.scoped ? '   🔭 줌 중 [우클릭/Z]' : '   🔭 스코프 [우클릭/Z]') : '')
-  $('gren').style.opacity = P.grenades > 0 ? '0.95' : '0.4'
+  sty('hpbar', 'width', `${hp * 100}%`)
+  txt('weapon', (P.reloadT > 0 ? `${w.name} — 재장전 중…` : w.name) + (P.crouch > 0.5 ? '  · 숙임' : ''))
+  txt('mag', a.mag)
+  txt('res', a.reserve)
+  txt('gren', `💣 수류탄 ×${P.grenades}  [G]   🔪 칼 [V]` + (w.scope ? (P.scoped ? '   🔭 줌 중 [우클릭/Z]' : '   🔭 스코프 [우클릭/Z]') : ''))
+  sty('gren', 'opacity', P.grenades > 0 ? '0.95' : '0.4')
   updateAlliesHUD()
   // 조준선: 퍼짐에 따라 벌어진다
   const gap = 5 + (w.spread + P.bloom + (Math.hypot(P.vx, P.vz) > 1 ? 0.008 : 0)) * 900
@@ -1196,16 +1208,19 @@ function updateHUD(dt) {
   c[3].style.top = `${gap}px`
   // 피격 효과
   vignT = Math.max(0, vignT - dt * 0.9)
-  $('vign').style.opacity = String(vignT)
-  $('low').style.opacity = String(P.health < 35 && state === 'playing' ? 0.5 + Math.sin(t * 6) * 0.25 : 0)
+  sty('vign', 'opacity', String(vignT))
+  sty('low', 'opacity', String(P.health < 35 && state === 'playing' ? 0.5 + Math.sin(t * 6) * 0.25 : 0))
   for (const d of dirEls) {
     d.t = Math.max(0, d.t - dt)
     d.el.style.opacity = String(Math.min(1, d.t * 1.2))
     d.el.style.transform = `rotate(${(d.a - P.yaw + Math.PI) * -1 + Math.PI}rad)`
   }
-  if (toastT > 0) { toastT -= dt; if (toastT <= 0) { $('toast').textContent = ''; if (smallT <= 0) $('sub').textContent = '' } }
-  if (smallT > 0) { smallT -= dt; if (smallT <= 0 && toastT <= 0) $('sub').textContent = '' }
-  // 레이더
+  if (toastT > 0) { toastT -= dt; if (toastT <= 0) { txt('toast', ''); if (smallT <= 0) txt('sub', '') } }
+  if (smallT > 0) { smallT -= dt; if (smallT <= 0 && toastT <= 0) txt('sub', '') }
+  // 레이더 (초당 20번이면 충분)
+  radarT -= dt
+  if (radarT > 0 && dt > 0) return
+  radarT = 0.05
   rg.clearRect(0, 0, 130, 130)
   rg.save()
   rg.translate(65, 65)
@@ -1251,6 +1266,30 @@ function updateHUD(dt) {
 }
 
 // ---------- 갱신 ----------
+// 화질 자동 조절: 게임 중 2초 동안 평균이 40fps 아래면 해상도를 한 단계 낮춘다 (두 번 연속일 때만)
+let qAcc = 0
+let qN = 0
+let qLow = 0
+function setQuality(l, msg) {
+  qLevel = Math.max(0, Math.min(QUALS.length - 1, l))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, QUALS[qLevel].pr))
+  resize()
+  try { localStorage.setItem(QUAL_KEY, String(qLevel)) } catch { /* noop */ }
+  if (msg) toastMsg(`화질: ${QUALS[qLevel].name}`, msg, 1.6)
+}
+function autoQuality(raw) {
+  if (state !== 'playing' || document.hidden) { qAcc = 0; qN = 0; return }
+  qAcc += raw
+  qN++
+  if (qAcc < 2) return
+  const fps = qN / qAcc
+  qAcc = 0
+  qN = 0
+  if (fps < 40 && qLevel < QUALS.length - 1) {
+    qLow++
+    if (qLow >= 2) { qLow = 0; setQuality(qLevel + 1, '느려서 해상도를 낮췄어요 (Q 키로 바꿀 수 있어요)') }
+  } else qLow = 0
+}
 let fpsAcc = 0
 let fpsN = 0
 function update(dt) {
@@ -1419,6 +1458,7 @@ function frame(now) {
   updateCameraAndViewmodel(dt)
   renderer.render(scene, camera)
   if (started) updateHUD(state === 'paused' ? 0 : dt)
+  autoQuality(raw)
   fpsAcc += raw
   fpsN++
   if (fpsAcc > 0.5) { if (params.has('debug')) $('fps').textContent = `${Math.round(fpsN / fpsAcc)} fps · ${renderer.info.render.calls} draw`; fpsAcc = 0; fpsN = 0 }
