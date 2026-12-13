@@ -8,8 +8,10 @@ const cv = document.getElementById('game')
 cv.width = W
 cv.height = H
 const ctx = cv.getContext('2d')
+// 화면 크기: PC에서는 최대 960×540(원래 크기)이고 창보다 조금 작게, 휴대폰에서는 화면에 꽉 차게
 function fit() {
-  const s = Math.min(innerWidth / W, innerHeight / H)
+  const phone = matchMedia('(pointer: coarse)').matches
+  const s = phone ? Math.min(innerWidth / W, innerHeight / H) : Math.min((innerWidth * 0.9) / W, (innerHeight * 0.86) / H, 1)
   cv.style.width = `${Math.floor(W * s)}px`
   cv.style.height = `${Math.floor(H * s)}px`
 }
