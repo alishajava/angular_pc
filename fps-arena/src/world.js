@@ -4,7 +4,7 @@ import * as THREE from 'three'
 export const HALF = 42 // 아레나 반변 길이
 const WALL_H = 7
 
-function canvasTex(w, h, draw, rep = null) {
+export function canvasTex(w, h, draw, rep = null) {
   const c = document.createElement('canvas')
   c.width = w; c.height = h
   draw(c.getContext('2d'), w, h)
@@ -15,10 +15,10 @@ function canvasTex(w, h, draw, rep = null) {
   if (rep) t.repeat.set(rep[0], rep[1])
   return t
 }
-const rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
+export const rng = (seed) => () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
 
-export function buildArena(scene) {
-  const colliders = []
+// 훈련장(원래 아레나): root 그룹에 붙이고, 충돌 상자는 colliders 배열에 넣는다
+export function buildArenaInto(root, colliders) {
   const r = rng(7)
   // 바닥: 콘크리트 패널 (2×2 칸마다 색이 조금씩 다르고, 이음매·볼트·얼룩이 있다)
   const floorTex = canvasTex(512, 512, (g, w, h) => {
@@ -39,7 +39,7 @@ export function buildArena(scene) {
   }, [HALF * 2 / 8, HALF * 2 / 8])
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2, HALF * 2), new THREE.MeshLambertMaterial({ map: floorTex }))
   floor.rotation.x = -Math.PI / 2
-  scene.add(floor)
+  root.add(floor)
   // 벽 텍스처: 패널 4장마다 이음매·환기구·볼트, 아래엔 노랑/검정 경고띠와 때
   const wallTex = canvasTex(512, 256, (g, w, h) => {
     g.fillStyle = '#4c566c'; g.fillRect(0, 0, w, h)
@@ -80,7 +80,7 @@ export function buildArena(scene) {
   const addBox = (cx, cz, sx, sy, sz, mat, y0 = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat)
     m.position.set(cx, y0 + sy / 2, cz)
-    scene.add(m)
+    root.add(m)
     colliders.push({ minX: cx - sx / 2, maxX: cx + sx / 2, minZ: cz - sz / 2, maxZ: cz + sz / 2, minY: y0, maxY: y0 + sy })
     return m
   }
@@ -117,7 +117,7 @@ export function buildArena(scene) {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshLambertMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
     m.rotation.x = -Math.PI / 2; m.rotation.z = rot; m.position.set(x, 0.012, z)
-    scene.add(m)
+    root.add(m)
   }
   decal(17, 17, (g, w, h) => {
     g.translate(w / 2, h / 2)
@@ -141,8 +141,8 @@ export function buildArena(scene) {
   const capMat = new THREE.MeshLambertMaterial({ color: 0x2d3340 })
   const L = HALF * 2
   for (const [x, z, sx, sz] of [[0, -HALF + 0.08, L, 0.12], [0, HALF - 0.08, L, 0.12], [-HALF + 0.08, 0, 0.12, L], [HALF - 0.08, 0, 0.12, L]]) {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.16, sz), lightMat); strip.position.set(x, WALL_H - 1.1, z); scene.add(strip)
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(sx === 0.12 ? 0.5 : L, 0.45, sz === 0.12 ? 0.5 : L), capMat); cap.position.set(x * 1.0, WALL_H - 0.22, z * 1.0); scene.add(cap)
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.16, sz), lightMat); strip.position.set(x, WALL_H - 1.1, z); root.add(strip)
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(sx === 0.12 ? 0.5 : L, 0.45, sz === 0.12 ? 0.5 : L), capMat); cap.position.set(x * 1.0, WALL_H - 0.22, z * 1.0); root.add(cap)
   }
   for (const [x, z] of [[-HALF + 0.6, -HALF + 0.6], [HALF - 0.6, -HALF + 0.6], [-HALF + 0.6, HALF - 0.6], [HALF - 0.6, HALF - 0.6]]) addBox(x, z, 1.2, WALL_H, 1.2, pil)
   // 하늘: 그라데이션 돔 + 멀리 보이는 도시 스카이라인 (벽 위로 건물 윗부분이 보인다)
@@ -154,7 +154,7 @@ export function buildArena(scene) {
   skyTex.wrapS = skyTex.wrapT = THREE.ClampToEdgeWrapping
   const dome = new THREE.Mesh(new THREE.SphereGeometry(250, 32, 16), new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false }))
   dome.renderOrder = -2
-  scene.add(dome)
+  root.add(dome)
   const cityTex = canvasTex(2048, 256, (g, w, h) => {
     const rr = rng(99)
     let x = 0
@@ -173,8 +173,7 @@ export function buildArena(scene) {
   const city = new THREE.Mesh(new THREE.CylinderGeometry(200, 200, 80, 64, 1, true), new THREE.MeshBasicMaterial({ map: cityTex, side: THREE.BackSide, transparent: true, fog: false, depthWrite: false }))
   city.position.y = 38
   city.renderOrder = -1
-  scene.add(city)
-  return { colliders }
+  root.add(city)
 }
 
 // ---- 충돌 도우미 ----

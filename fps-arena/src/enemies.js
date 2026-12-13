@@ -7,6 +7,7 @@ export const ETYPES = {
   runner: { name: '돌격병', hp: 42, speed: 6.4, scale: 0.95, body: '#a83a3a', head: '#e0b890', range: 2, keep: 0, fireRate: 0.9, burst: 0, dmg: 10, acc: 1, score: 120, melee: true },
   ally: { name: '알파', hp: 160, speed: 4.6, scale: 1.0, body: '#2f6fd0', head: '#e0b890', range: 38, keep: 13, fireRate: 0.6, burst: 2, dmg: 13, acc: 0.72, score: 0, melee: false },
   ally2: { name: '브라보', hp: 160, speed: 4.6, scale: 1.0, body: '#1f9a96', head: '#d9b48f', range: 38, keep: 13, fireRate: 0.6, burst: 2, dmg: 13, acc: 0.72, score: 0, melee: false },
+  boss: { name: '흑철 대장', hp: 1500, speed: 2.5, scale: 1.65, body: '#3a1418', head: '#8d93a6', range: 38, keep: 14, fireRate: 1.5, burst: 5, dmg: 6, acc: 0.5, score: 3000, melee: false },
   heavy: { name: '중무장', hp: 340, speed: 2.1, scale: 1.4, body: '#4a4f66', head: '#8d93a6', range: 34, keep: 18, fireRate: 1.8, burst: 3, dmg: 6, acc: 0.55, score: 400, melee: false },
 }
 
@@ -47,15 +48,17 @@ function camoTex(base) {
 // 종류별 겉모습
 const LOOKS = {
   grunt: { uni: '#4a6b3e', vest: '#3a4a30', camo: true, skin: '#d9b48f', helmet: 'helmet', face: 'goggles', gun: 'rifle' },
-  ally: { uni: '#3a5e9a', vest: '#2a3a5a', camo: true, skin: '#e0b890', helmet: 'helmet', face: 'plain', gun: 'rifle', light: 0x66b8ff },
+  ally: { female: true, hair: 'ponytail', hairCol: '#2a1a12', uni: '#3a5e9a', vest: '#2a3a5a', camo: true, skin: '#e0b890', helmet: 'helmet', face: 'plain', gun: 'rifle', light: 0x66b8ff },
   ally2: { uni: '#2f7f7a', vest: '#24504c', camo: true, skin: '#c99a72', helmet: 'cap', face: 'plain', gun: 'rifle', light: 0x5fe6d8 },
   runner: { uni: '#8a3030', vest: null, camo: false, skin: '#e0b890', helmet: 'beanie', face: 'bandana', gun: 'machete', bareArms: true },
+  boss: { uni: '#2a1c20', vest: '#1e1416', camo: false, skin: '#8d93a6', helmet: 'heavyHelm', face: 'gasmask', gun: 'minigun', armor: true, plate: '#7a1e24', plate2: '#a82a2a', plate3: '#3a1418', trim: '#d8a838' },
   heavy: { uni: '#4a4f66', vest: '#30343f', camo: false, skin: '#8d93a6', helmet: 'heavyHelm', face: 'gasmask', gun: 'minigun', armor: true },
 }
 
-export function makeEnemy(type) {
+// look: 겉모습 덮어쓰기 (플레이어 캐릭터 미리보기 등). hair: 'ponytail'|'bob'|'short', female, beard, helmet: 'beret'|'headset'|'none'
+export function makeEnemy(type, look = null) {
   const def = ETYPES[type]
-  const lk = LOOKS[type] || LOOKS.grunt
+  const lk = { ...(LOOKS[type] || LOOKS.grunt), ...(look || {}) }
   const s = def.scale
   const g = new THREE.Group()
   const mats = []
@@ -100,6 +103,7 @@ export function makeEnemy(type) {
   }
   const UNI = M(lk.uni, { camo: lk.camo })
   const UNI_D = M(lk.uni === '#4a4f66' ? '#3a3e52' : lk.uni, { camo: lk.camo })
+  const TRIM = lk.trim ? M(lk.trim, { shiny: 90 }) : null
   const VEST = lk.vest ? M(lk.vest) : null
   const SKIN = M(lk.skin)
   const BOOT = M('#1e1a16')
@@ -117,7 +121,7 @@ export function makeEnemy(type) {
     box(hip, 0.05, 0.12, 0.1, UNI_D, sx * 0.1, -0.22, 0.02) // 허벅지 주머니
     const knee = piv(hip, 0, -0.42, 0)
     box(knee, 0.16, 0.4, 0.18, UNI, 0, -0.2, 0) // 정강이
-    box(knee, 0.14, 0.1, 0.05, lk.armor ? M('#5a6078', { shiny: 40 }) : DARK, 0, -0.02, 0.1) // 무릎 보호대
+    box(knee, 0.14, 0.1, 0.05, lk.armor ? M(lk.plate || '#5a6078', { shiny: 40 }) : DARK, 0, -0.02, 0.1) // 무릎 보호대
     box(knee, 0.17, 0.14, 0.2, BOOT, 0, -0.38, 0.01) // 군화 목
     box(knee, 0.17, 0.07, 0.3, BOOT, 0, -0.43, 0.05) // 군화 바닥
     legs.push(hip)
@@ -129,6 +133,7 @@ export function makeEnemy(type) {
   box(g, 0.06, 0.05, 0.02, STEEL, 0, 1.0, 0.135) // 버클
   // ---- 몸통 (아래가 좁고 가슴이 넓다)
   const torso = piv(g, 0, 1.0, 0)
+  if (lk.female) torso.scale.set(0.88, 1, 0.95) // 어깨·가슴 폭을 조금 좁게
   box(torso, 0.4, 0.2, 0.23, UNI, 0, 0.1, 0)
   box(torso, 0.5, 0.32, 0.27, UNI, 0, 0.34, 0)
   if (VEST) {
@@ -151,11 +156,19 @@ export function makeEnemy(type) {
   }
   if (lk.armor) {
     // 중무장: 가슴 장갑판 + 큰 어깨 보호대 + 등의 탄약통
-    box(torso, 0.52, 0.34, 0.08, M('#5a6078', { shiny: 40 }), 0, 0.32, 0.16)
-    box(torso, 0.4, 0.1, 0.09, M('#6a7088', { shiny: 40 }), 0, 0.12, 0.15)
+    box(torso, 0.52, 0.34, 0.08, M(lk.plate || '#5a6078', { shiny: 40 }), 0, 0.32, 0.16)
+    box(torso, 0.4, 0.1, 0.09, M(lk.plate2 || '#6a7088', { shiny: 40 }), 0, 0.12, 0.15)
     box(torso, 0.3, 0.36, 0.2, M('#3a3f2a'), 0, 0.3, -0.24) // 탄약통
+    if (TRIM) {
+      // 대장: 금빛 테두리 · 해골 휘장 · 망토
+      box(torso, 0.54, 0.03, 0.09, TRIM, 0, 0.49, 0.17)
+      box(torso, 0.54, 0.03, 0.09, TRIM, 0, 0.15, 0.17)
+      box(torso, 0.1, 0.1, 0.02, M('#e8e0d0'), 0, 0.33, 0.21)
+      const cape = box(torso, 0.56, 0.9, 0.03, M('#4a0e12'), 0, 0.05, -0.36)
+      cape.rotation.x = 0.12
+    }
     for (const sx of [-1, 1]) {
-      const pad = box(torso, 0.2, 0.12, 0.3, M('#5a6078', { shiny: 40 }), sx * 0.33, 0.5, 0)
+      const pad = box(torso, 0.2, 0.12, 0.3, M(lk.plate || '#5a6078', { shiny: 40 }), sx * 0.33, 0.5, 0)
       pad.rotation.z = sx * -0.35
     }
   }
@@ -165,11 +178,13 @@ export function makeEnemy(type) {
   for (const sx of [-1, 1]) sph(g, 0.03, SKIN, sx * 0.13, 1.65, -0.01, 0.6, 1, 1) // 귀
   if (lk.face !== 'gasmask') {
     for (const sx of [-1, 1]) {
-      box(g, 0.035, 0.018, 0.01, M('#1a1410'), sx * 0.05, 1.67, 0.128) // 눈
-      box(g, 0.05, 0.012, 0.01, M('#3a2a1a'), sx * 0.05, 1.695, 0.125) // 눈썹
+      box(g, 0.035, lk.female ? 0.024 : 0.018, 0.01, M('#1a1410'), sx * 0.05, 1.67, 0.128) // 눈
+      if (lk.female) box(g, 0.045, 0.008, 0.012, M('#0a0806'), sx * 0.052, 1.684, 0.129) // 속눈썹
+      box(g, 0.05, lk.female ? 0.008 : 0.012, 0.01, M(lk.hairCol || '#3a2a1a'), sx * 0.05, 1.7, 0.125) // 눈썹
     }
     box(g, 0.03, 0.05, 0.03, SKIN, 0, 1.635, 0.135) // 코
-    box(g, 0.06, 0.01, 0.01, M('#7a3a30'), 0, 1.595, 0.125) // 입
+    box(g, lk.female ? 0.05 : 0.06, lk.female ? 0.016 : 0.01, 0.01, M(lk.female ? '#c04a5a' : '#7a3a30'), 0, 1.595, 0.125) // 입
+    if (lk.beard) { box(g, 0.2, 0.08, 0.08, M(lk.hairCol || '#2a1a10'), 0, 1.565, 0.09); box(g, 0.1, 0.02, 0.02, M(lk.hairCol || '#2a1a10'), 0, 1.612, 0.132) } // 수염
   }
   if (lk.face === 'goggles') {
     // 헬멧 위로 올려 둔 고글
@@ -189,8 +204,39 @@ export function makeEnemy(type) {
     filt.rotation.x = Math.PI / 2
     for (let i = 0; i < 3; i++) box(g, 0.1, 0.006, 0.006, DARK, 0, 1.55 + i * 0.02, 0.21)
   }
+  // 머리카락
+  if (lk.hair) {
+    const HAIR = M(lk.hairCol || '#2a1a12')
+    sph(g, 0.142, HAIR, 0, 1.68, -0.012, 1, 1.02, 1.08, Math.PI / 2.5) // 머리 윗부분 (눈썹 위까지만)
+    box(g, 0.26, 0.16, 0.12, HAIR, 0, 1.66, -0.075) // 뒷머리
+    box(g, 0.22, 0.04, 0.04, HAIR, 0, 1.735, 0.115) // 앞머리
+    if (lk.hair === 'bob') {
+      box(g, 0.29, 0.2, 0.2, HAIR, 0, 1.6, -0.05) // 단발: 뒤·옆으로 턱선까지
+      for (const sx of [-1, 1]) box(g, 0.05, 0.2, 0.14, HAIR, sx * 0.135, 1.6, 0.04)
+    } else if (lk.hair === 'ponytail') {
+      box(g, 0.25, 0.12, 0.12, HAIR, 0, 1.64, -0.09)
+      sph(g, 0.045, M('#c83a3a'), 0, 1.68, -0.16) // 머리끈
+      const tail = piv(g, 0, 1.68, -0.17)
+      tail.rotation.x = 0.35
+      box(tail, 0.08, 0.3, 0.07, HAIR, 0, -0.15, -0.02)
+      sph(tail, 0.05, HAIR, 0, -0.3, -0.02, 1, 1.4, 1)
+    } else {
+      box(g, 0.27, 0.1, 0.14, HAIR, 0, 1.64, -0.07)
+    }
+  }
   // 모자·헬멧
-  if (lk.helmet === 'helmet') {
+  if (lk.helmet === 'beret') {
+    const b = sph(g, 0.15, M(lk.beretCol || '#7a1e2a'), 0.02, 1.76, -0.01, 1.05, 0.38, 1.05)
+    b.rotation.z = -0.25
+    box(g, 0.29, 0.025, 0.29, M(lk.beretCol || '#7a1e2a'), 0, 1.735, 0)
+    box(g, 0.035, 0.04, 0.01, M('#d8b040', { shiny: 90 }), -0.07, 1.765, 0.14) // 휘장
+  } else if (lk.helmet === 'headset') {
+    sph(g, 0.15, DARK, 0, 1.68, 0, 0.98, 1.02, 0.3, Math.PI / 2) // 머리띠
+    for (const sx of [-1, 1]) cyl(g, 0.045, 0.045, 0.04, DARK, sx * 0.145, 1.65, 0).rotation.z = Math.PI / 2
+    const mic = box(g, 0.012, 0.012, 0.14, DARK, 0.14, 1.6, 0.07)
+    mic.rotation.y = -0.4
+    box(g, 0.025, 0.025, 0.025, M('#3a3a3a'), 0.11, 1.6, 0.14)
+  } else if (lk.helmet === 'helmet') {
     sph(g, 0.162, M(lk.uni, { camo: true }), 0, 1.675, -0.01, 1, 0.9, 1.08, Math.PI / 2)
     const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.172, 0.03, 16), M(lk.uni, { camo: true }))
     rim.position.set(0, 1.68, -0.01)
@@ -213,14 +259,15 @@ export function makeEnemy(type) {
     sph(g, 0.142, M('#2a2a2a'), 0, 1.7, -0.01, 1, 0.85, 1.05, Math.PI / 2)
     box(g, 0.29, 0.04, 0.29, M('#3a3a3a'), 0, 1.7, -0.005)
   } else if (lk.helmet === 'heavyHelm') {
-    sph(g, 0.17, M('#5a6078', { shiny: 40 }), 0, 1.68, -0.01, 1, 0.9, 1.1, Math.PI / 2)
-    box(g, 0.36, 0.05, 0.36, M('#4a5068', { shiny: 40 }), 0, 1.68, 0)
-    for (const sx of [-1, 1]) box(g, 0.04, 0.16, 0.18, M('#4a5068', { shiny: 40 }), sx * 0.17, 1.61, 0.0) // 옆 귀 보호대
+    sph(g, 0.17, M(lk.plate || '#5a6078', { shiny: 40 }), 0, 1.68, -0.01, 1, 0.9, 1.1, Math.PI / 2)
+    box(g, 0.36, 0.05, 0.36, M(lk.plate3 || '#4a5068', { shiny: 40 }), 0, 1.68, 0)
+    for (const sx of [-1, 1]) box(g, 0.04, 0.16, 0.18, M(lk.plate3 || '#4a5068', { shiny: 40 }), sx * 0.17, 1.61, 0.0) // 옆 귀 보호대
+    if (TRIM) { box(g, 0.04, 0.12, 0.3, TRIM, 0, 1.84, -0.02); for (const sx of [-1, 1]) { const h = box(g, 0.03, 0.16, 0.03, TRIM, sx * 0.14, 1.86, 0.02); h.rotation.z = sx * -0.5 } } // 볏·뿔
   }
 
   // ---- 팔: 어깨 축 → 팔꿈치 축 → 장갑
   const makeArm = (sx) => {
-    const sh = piv(g, sx * 0.31, 1.44, 0)
+    const sh = piv(g, sx * (lk.female ? 0.275 : 0.31), 1.44, 0)
     sph(sh, 0.085, UNI, 0, 0, 0) // 어깨
     box(sh, 0.12, 0.28, 0.13, lk.bareArms ? SKIN : UNI, 0, -0.15, 0) // 위팔
     if (!lk.bareArms) box(sh, 0.13, 0.05, 0.14, UNI_D, 0, -0.05, 0) // 소매 접힘

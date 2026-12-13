@@ -1,7 +1,10 @@
 // FPS 아레나 — 웨이브 서바이벌 (three.js, 1인칭)
 import * as THREE from 'three'
-import { buildArena, HALF, resolveXZ, groundAt, rayWorld } from './world.js'
-import { WEAPONS, makeViewModel, animateViewModel, makeKnife, animateKnife } from './weapons.js'
+import { HALF, resolveXZ, groundAt, rayWorld } from './world.js'
+import { buildStage, disposeStage, STAGE_LIST } from './stages.js'
+import { MISSIONS, SPEAKERS } from './story.js'
+import { WEAPONS, makeViewModel, animateViewModel, makeKnife, animateKnife, setViewStyle } from './weapons.js'
+import { CHARS } from './chars.js'
 import { ETYPES, makeEnemy, setEnemyPos, rayEnemy, updateEnemy, muzzleOf, markShot } from './enemies.js'
 import { createFx } from './fx.js'
 import { unlockAudio, sfx, toggleMute, isMuted } from './sfx.js'
@@ -30,12 +33,11 @@ const BRIGHTS = [1, 1.35, 0.75]
 let brightIdx = 0
 try { brightIdx = clamp(+localStorage.getItem(BRIGHT_KEY) || 0, 0, 2) } catch { /* noop */ }
 function applyBright() {
-  const k = BRIGHTS[brightIdx]
+  const k = BRIGHTS[brightIdx] * (stage ? stage.look.k : 1)
   hemi.intensity = 2.1 * k
   ambient.intensity = 0.45 * k
   sun.intensity = 1.6 * k
 }
-applyBright()
 const camera = new THREE.PerspectiveCamera(78, 1, 0.05, 300)
 camera.rotation.order = 'YXZ'
 scene.add(camera)
@@ -49,21 +51,24 @@ function resize() {
 window.addEventListener('resize', resize)
 resize()
 
-const { colliders } = buildArena(scene)
-const fx = createFx(scene, 16)
-
-// 하늘 오브젝트(구름 느낌의 기둥 조명 대신 간단한 하늘 반구)
-{
-  const g = new THREE.SphereGeometry(200, 16, 10)
-  const cols = []
-  const pos = g.attributes.position
-  const top = new THREE.Color('#4a78b8'), hor = new THREE.Color('#cfe0f0'), c = new THREE.Color()
-  for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) / 200; c.copy(hor).lerp(top, clamp(y * 1.4, 0, 1)); cols.push(c.r, c.g, c.b) }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3))
-  const sky = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }))
-  sky.renderOrder = -10
-  scene.add(sky)
+// ---------- 스테이지 ----------
+const colliders = []
+let stage = null
+function loadStage(id) {
+  if (stage && stage.id === id) return
+  disposeStage(scene, stage)
+  stage = buildStage(id, scene, colliders)
+  const L = stage.look
+  scene.background = new THREE.Color(L.bg)
+  scene.fog = new THREE.Fog(L.fog[0], L.fog[1], L.fog[2])
+  hemi.color.set(L.hemi[0])
+  hemi.groundColor.set(L.hemi[1])
+  sun.color.set(L.sun)
+  sun.position.set(L.sunPos[0], L.sunPos[1], L.sunPos[2])
+  applyBright()
 }
+loadStage('arena')
+const fx = createFx(scene, 16)
 
 // ---------- 플레이어 ----------
 const BEST_KEY = 'fps-arena-best-v1'
@@ -89,11 +94,26 @@ const vmHolder = new THREE.Group()
 vmHolder.position.set(0.2, -0.19, -0.32)
 vmHolder.scale.setScalar(0.8)
 camera.add(vmHolder)
-const vms = WEAPONS.map((w) => { const g = makeViewModel(w.id); g.visible = false; vmHolder.add(g); return g })
-vms[P.weapon].visible = true
-const knifeVM = makeKnife()
-knifeVM.visible = false
-vmHolder.add(knifeVM)
+// ---------- 캐릭터 ----------
+const CHAR_KEY = 'fps-char-v1'
+let charIdx = 0
+try { charIdx = clamp(+localStorage.getItem(CHAR_KEY) || 0, 0, CHARS.length - 1) } catch { /* noop */ }
+const CH = () => CHARS[charIdx]
+const vms = []
+let knifeVM = null
+// 1인칭 총·칼을 고른 캐릭터의 소매·장갑 색으로 다시 만든다
+function buildViewModels() {
+  for (const v of vms) vmHolder.remove(v)
+  if (knifeVM) vmHolder.remove(knifeVM)
+  setViewStyle({ sleeve: CH().sleeve, glove: CH().glove })
+  vms.length = 0
+  for (const w of WEAPONS) { const g = makeViewModel(w.id); g.visible = false; vmHolder.add(g); vms.push(g) }
+  vms[P.weapon].visible = true
+  knifeVM = makeKnife()
+  knifeVM.visible = false
+  vmHolder.add(knifeVM)
+}
+buildViewModels()
 const muzzleLight = new THREE.PointLight(0xffc070, 0, 9)
 muzzleLight.position.set(0.1, 0, -0.9)
 camera.add(muzzleLight)
@@ -112,6 +132,14 @@ let pickups = []
 let toastT = 0
 const tracers = []
 let started = false
+// 모드: 'endless'(무한 웨이브) | 'story'(스토리 작전)
+let mode = 'endless'
+let missionIdx = 0
+let endlessStage = 'arena'
+const STORY_KEY = 'fps-story-v1'
+let storyDone = 0 // 끝낸 작전 수
+try { storyDone = Math.max(0, Math.min(MISSIONS.length, +localStorage.getItem(STORY_KEY) || 0)) } catch { /* noop */ }
+const mission = () => MISSIONS[missionIdx]
 
 // ---------- 입력 ----------
 const keys = {}
@@ -125,7 +153,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyB') { brightIdx = (brightIdx + 1) % 3; applyBright(); try { localStorage.setItem(BRIGHT_KEY, String(brightIdx)) } catch { /* noop */ } toastMsg(['밝기: 보통', '밝기: 더 밝게', '밝기: 어둡게'][brightIdx], '', 0.8) }
   if (e.code === 'BracketLeft') setSens(sens / 1.2)
   if (e.code === 'BracketRight') setSens(sens * 1.2)
-  if (state === 'dead' && (e.code === 'KeyR' || e.code === 'Enter')) { startGame(); requestLock() }
+  if (state === 'dead' && (e.code === 'KeyR' || e.code === 'Enter')) { startGame(mode === 'story' ? { mode, mission: missionIdx } : { mode, stage: endlessStage }); requestLock() }
   if (state !== 'playing') return
   if (e.code === 'Digit1') selectWeapon(0)
   if (e.code === 'Digit2') selectWeapon(1)
@@ -167,14 +195,120 @@ document.addEventListener('pointerlockchange', () => {
     if (state === 'paused') resume()
   } else if (state === 'playing' && lockEverGranted) pause()
 })
-for (const id of ['ovStart', 'ovPause', 'ovDead']) {
-  $(id).addEventListener('click', () => {
-    unlockAudio()
-    if (id === 'ovStart') { startGame(); requestLock() }
-    else if (id === 'ovPause') { resume(); requestLock() }
-    else { startGame(); requestLock() }
+$('ovPause').addEventListener('click', () => { unlockAudio(); resume(); requestLock() })
+// 메뉴 화면들 (버튼마다 data-act)
+const OVERLAYS = ['ovStart', 'ovPause', 'ovDead', 'ovMissions', 'ovStages', 'ovBrief', 'ovClear']
+function showOverlay(id) { for (const o of OVERLAYS) $(o).classList.toggle('on', o === id) }
+const nameIn = (txt) => txt.replace(/레이븐/g, CH().name)
+function talkHTML(lines) {
+  return lines.map(([who, text]) => { const sp = SPEAKERS[who]; return `<div class="line"><span class="who" style="color:${sp.color}">${sp.icon} ${sp.name}</span><span class="txt"></span></div>` }).join('')
+}
+function fillTalk(el, lines) {
+  el.innerHTML = talkHTML(lines)
+  el.querySelectorAll('.txt').forEach((t, i) => { t.textContent = nameIn(lines[i][1]) })
+}
+// 캐릭터 미리보기 그림: 작은 렌더러로 한 번씩 찍어 이미지로 만든다
+const portraits = {}
+function makePortraits() {
+  try {
+    const cv = document.createElement('canvas')
+    const R = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true })
+    R.setSize(220, 300, false)
+    const sc = new THREE.Scene()
+    sc.add(new THREE.HemisphereLight(0xeef4ff, 0x6a6458, 2.2))
+    const d = new THREE.DirectionalLight(0xffffff, 1.6)
+    d.position.set(2, 4, 5)
+    sc.add(d)
+    const cam = new THREE.PerspectiveCamera(30, 220 / 300, 0.1, 50)
+    cam.position.set(0.9, 1.45, 3.6)
+    cam.lookAt(0, 1.05, 0)
+    for (const c of CHARS) {
+      const e = makeEnemy('ally', { female: false, hair: null, beard: false, light: null, ...c.look, gun: 'rifle' })
+      e.group.rotation.y = 0.55
+      sc.add(e.group)
+      R.render(sc, cam)
+      portraits[c.id] = cv.toDataURL('image/png')
+      sc.remove(e.group)
+    }
+    R.dispose()
+    R.forceContextLoss()
+  } catch { /* 미리보기 없이도 선택은 된다 */ }
+}
+function renderChars() {
+  const list = $('charList')
+  if (!list) return
+  if (!Object.keys(portraits).length) makePortraits()
+  list.innerHTML = ''
+  CHARS.forEach((c, i) => {
+    const b = document.createElement('button')
+    b.className = 'card char' + (i === charIdx ? ' sel' : '')
+    b.innerHTML = `${portraits[c.id] ? `<img alt="" src="${portraits[c.id]}">` : ''}<b></b><small></small><span class="perks"></span>`
+    b.querySelector('b').textContent = `${c.name} · ${c.role} (${c.gender})`
+    b.querySelector('small').textContent = c.desc
+    b.querySelector('.perks').innerHTML = c.perks.map((p) => `<span>${p}</span>`).join('')
+    b.onclick = (e) => {
+      e.stopPropagation()
+      charIdx = i
+      try { localStorage.setItem(CHAR_KEY, String(i)) } catch { /* noop */ }
+      buildViewModels()
+      renderChars()
+    }
+    list.appendChild(b)
   })
 }
+function renderMissions() {
+  const list = $('missionList')
+  list.innerHTML = ''
+  MISSIONS.forEach((m, i) => {
+    const st = STAGE_LIST.find((x) => x.id === m.stage)
+    const locked = i > storyDone
+    const b = document.createElement('button')
+    b.className = 'card' + (locked ? ' locked' : '')
+    b.innerHTML = `<span class="ic">${locked ? '🔒' : st.icon}</span><b></b><small></small><i>${i < storyDone ? '✔ 완료' : locked ? '앞 작전을 끝내면 열려요' : '▶ 도전'}</i>`
+    b.querySelector('b').textContent = m.title
+    b.querySelector('small').textContent = m.place
+    if (!locked) b.onclick = (e) => { e.stopPropagation(); openBrief(i) }
+    list.appendChild(b)
+  })
+}
+function renderStages() {
+  const list = $('stageList')
+  list.innerHTML = ''
+  for (const st of STAGE_LIST) {
+    const b = document.createElement('button')
+    b.className = 'card'
+    b.innerHTML = `<span class="ic">${st.icon}</span><b></b><small></small>`
+    b.querySelector('b').textContent = st.name
+    b.querySelector('small').textContent = st.desc
+    b.onclick = (e) => { e.stopPropagation(); unlockAudio(); endlessStage = st.id; startGame({ mode: 'endless', stage: st.id }); requestLock() }
+    list.appendChild(b)
+  }
+}
+function openBrief(i) {
+  missionIdx = i
+  const m = mission()
+  loadStage(m.stage) // 브리핑 뒤로 그 장소가 미리 보인다
+  P.x = stage.start.x; P.z = stage.start.z; P.y = 0; P.yaw = stage.start.yaw; P.pitch = 0.05
+  $('briefTitle').textContent = m.title
+  $('briefPlace').textContent = '📍 ' + m.place
+  fillTalk($('briefTalk'), m.brief)
+  showOverlay('ovBrief')
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]')
+  if (!b) return
+  e.stopPropagation()
+  unlockAudio()
+  const act = b.dataset.act
+  if (act === 'story') { renderMissions(); showOverlay('ovMissions') }
+  else if (act === 'endless') { renderStages(); showOverlay('ovStages') }
+  else if (act === 'menu') { state = 'menu'; renderChars(); showOverlay('ovStart') }
+  else if (act === 'go') { startGame({ mode: 'story', mission: missionIdx }); requestLock() }
+  else if (act === 'retry') { startGame(mode === 'story' ? { mode, mission: missionIdx } : { mode, stage: endlessStage }); requestLock() }
+  else if (act === 'next') { if (missionIdx + 1 < MISSIONS.length) openBrief(missionIdx + 1); else { renderMissions(); showOverlay('ovMissions') } }
+  else if (act === 'missions') { renderMissions(); showOverlay('ovMissions') }
+}, true)
+renderChars()
 function pause() {
   if (state !== 'playing') return
   P.scoped = false
@@ -330,6 +464,7 @@ function hurtEnemy(e, dmg, head, at, byAlly = false) {
       sfx.kill()
       toastSmall(`+${gain}${head ? '  헤드샷!' : ''}`)
     }
+    if (e.type === 'boss') toastMsg('흑철 대장 격파!', '남은 부하들을 정리하세요', 3)
     if (Math.random() < 0.28) dropPickup(e.x, e.z)
   } else if (!byAlly) sfx.hit(head)
 }
@@ -544,7 +679,7 @@ function meleeStrike() {
   for (const e of hitAny) {
     const at = new THREE.Vector3(e.x, 1.2 * e.def.scale, e.z)
     const wasAlive = !e.dead
-    hurtEnemy(e, MELEE_DMG, false, at)
+    hurtEnemy(e, MELEE_DMG * CH().knife, false, at)
     // 베인 방향으로 살짝 밀려난다 (중무장은 버틴다)
     if (!e.dead && e.type !== 'heavy') { const l = Math.hypot(e.x - P.x, e.z - P.z) || 1; setEnemyPos(e, e.x + ((e.x - P.x) / l) * 0.45, e.z + ((e.z - P.z) / l) * 0.45) }
     for (let i = 0; i < 6; i++) fx.chip(at.x, at.y, at.z, (Math.random() - 0.5) * 3 + fx0 * 2, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 3 + fz0 * 2, 0xc23030, 0.05, 0.05, 0.05, 0.5)
@@ -837,6 +972,21 @@ const enemyEnv = {
   },
 }
 function randSpawn() {
+  if (stage.spawns) {
+    // 스테이지가 정해 둔 출현 지점 중 플레이어에게서 먼 곳 (조금씩 흩어서)
+    const far = stage.spawns.filter(([x, z]) => Math.hypot(x - P.x, z - P.z) > 20)
+    const pool = far.length ? far : stage.spawns
+    for (let i = 0; i < 30; i++) {
+      const [bx, bz] = pool[Math.floor(Math.random() * pool.length)]
+      const x = bx + (Math.random() - 0.5) * 4
+      const z = bz + (Math.random() - 0.5) * 4
+      const p = { x, z }
+      resolveXZ(colliders, p, 0.6, 0, 1.8)
+      if (Math.hypot(p.x - x, p.z - z) > 0.01) continue
+      return p
+    }
+    return { x: pool[0][0], z: pool[0][1] }
+  }
   for (let i = 0; i < 40; i++) {
     const side = Math.floor(Math.random() * 4)
     const a = (Math.random() * 2 - 1) * (HALF - 4)
@@ -853,6 +1003,7 @@ function randSpawn() {
 }
 function spawnEnemy(type, x, z) {
   const e = makeEnemy(type)
+  if (type === 'boss') { e.maxHp = e.hp = Math.round(e.def.hp * (1 - 0.35 * assist)); bossRef = e }
   if (x === undefined) { const p = randSpawn(); x = p.x; z = p.z }
   setEnemyPos(e, x, z)
   e.yaw = Math.atan2(P.x - x, P.z - z)
@@ -860,8 +1011,24 @@ function spawnEnemy(type, x, z) {
   enemies.push(e)
   return e
 }
+let bossRef = null
 function startWave(n) {
   wave = n
+  if (mode === 'story') {
+    const m = mission()
+    const W = m.waves[n - 1]
+    queue = []
+    const k = 1 - 0.18 * assist
+    for (const type of ['grunt', 'runner', 'heavy']) for (let i = 0; i < Math.max(W[type] ? 1 : 0, Math.round((W[type] || 0) * k)); i++) queue.push(type)
+    for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]] }
+    if (W.boss) queue.splice(Math.min(2, queue.length), 0, 'boss')
+    spawnT = 1.5
+    breakT = 0
+    const rd = m.radio[n]
+    toastMsg(`${m.title.split(' — ')[0]} · ${n}/${m.waves.length}`, rd ? `${SPEAKERS[rd[0]].icon} ${SPEAKERS[rd[0]].name}: ${nameIn(rd[1])}` : `${queue.length}명의 적`, rd ? 5 : 2.4)
+    sfx.wave()
+    return
+  }
   const total = Math.max(4, Math.round(Math.min(40, 5 + n * 3) * (1 - 0.18 * assist)))
   queue = []
   for (let i = 0; i < total; i++) {
@@ -879,6 +1046,7 @@ function startWave(n) {
 function updateWaves(dt) {
   const alive = enemies.filter((e) => !e.dead).length
   if (queue.length === 0 && alive === 0) {
+    if (mode === 'story' && wave >= mission().waves.length && breakT <= 0) { missionClear(); return }
     if (breakT <= 0) {
       const bonus = 200 + wave * 50
       score += bonus
@@ -888,7 +1056,7 @@ function updateWaves(dt) {
       WEAPONS.forEach((w, i) => { P.ammo[i].reserve = Math.min(w.reserveMax, P.ammo[i].reserve + Math.ceil(w.reserveMax * 0.3)) })
       P.grenades = Math.min(GREN_MAX, P.grenades + 1)
       toastMsg(`웨이브 ${wave} 클리어!`, `보너스 +${bonus} · 체력/탄약/수류탄 보급`, 3)
-      breakT = 6
+      breakT = mode === 'story' ? 4.5 : 6
     } else {
       breakT -= dt
       if (breakT <= 0) startWave(wave + 1)
@@ -928,23 +1096,53 @@ function die() {
   sfx.death()
   if (document.pointerLockElement) document.exitPointerLock()
   const acc = P.shots ? Math.round((P.hits / P.shots) * 100) : 0
-  const isBest = score > best.score
-  if (isBest) { best = { score, wave }; try { localStorage.setItem(BEST_KEY, JSON.stringify(best)) } catch { /* noop */ } }
-  $('stats').innerHTML = [['도달 웨이브', wave], ['점수', score], ['처치', kills], ['명중률', `${acc}%`], ['헤드샷', P.heads], ['최고 점수', best.score]].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')
-  $('newbest').textContent = isBest ? '★ 새 최고 기록!' : ''
-  setTimeout(() => $('ovDead').classList.add('on'), 900)
+  if (mode === 'story') {
+    $('stats').innerHTML = [['작전', mission().title], ['웨이브', `${wave} / ${mission().waves.length}`], ['처치', kills], ['명중률', `${acc}%`]].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')
+    $('newbest').textContent = '팀원이 더 강해졌어요(자동 보정). 다시 해 보세요!'
+  } else {
+    const isBest = score > best.score
+    if (isBest) { best = { score, wave }; try { localStorage.setItem(BEST_KEY, JSON.stringify(best)) } catch { /* noop */ } }
+    $('stats').innerHTML = [['장소', STAGE_LIST.find((x) => x.id === stage.id).name], ['도달 웨이브', wave], ['점수', score], ['처치', kills], ['명중률', `${acc}%`], ['헤드샷', P.heads], ['최고 점수', best.score]].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')
+    $('newbest').textContent = isBest ? '★ 새 최고 기록!' : ''
+    $('best').textContent = `최고 기록: ${best.score}점 (웨이브 ${best.wave})`
+  }
+  setTimeout(() => { if (state === 'dead') showOverlay('ovDead') }, 900)
+}
+// 작전 성공: 대사 + 기록, 다음 작전 열기
+function missionClear() {
+  state = 'clear'
+  mouseDown = false
+  P.scoped = false
+  gAiming = false
+  hideTrajectory()
+  if (document.pointerLockElement) document.exitPointerLock()
+  if (missionIdx + 1 > storyDone) { storyDone = missionIdx + 1; try { localStorage.setItem(STORY_KEY, String(storyDone)) } catch { /* noop */ } }
+  adjustAssist(P.health / P.maxHealth)
+  sfx.wave()
+  const m = mission()
+  const last = missionIdx === MISSIONS.length - 1
+  const acc = P.shots ? Math.round((P.hits / P.shots) * 100) : 0
+  $('clearTitle').innerHTML = last ? '모든 작전 <em>완료!</em>' : '작전 <em>성공</em>'
+  $('clearSub').textContent = m.title
+  fillTalk($('clearTalk'), m.outro)
+  $('clearStats').innerHTML = [['처치', kills], ['점수', score], ['명중률', `${acc}%`], ['헤드샷', P.heads]].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('')
+  $('btnNext').textContent = last ? '작전 목록' : '다음 작전 ▶'
+  setTimeout(() => showOverlay('ovClear'), 600)
 }
 
 // ---------- 게임 시작 ----------
-function startGame() {
+function startGame(opts = {}) {
+  mode = opts.mode || mode
+  if (mode === 'story') { missionIdx = opts.mission ?? missionIdx; loadStage(mission().stage) } else loadStage(opts.stage || endlessStage)
+  bossRef = null
   for (const e of enemies) scene.remove(e.group)
   for (const p of pickups) scene.remove(p.g)
   enemies.length = 0
   pickups = []
   clearGrenades()
   enemyEnv.others = enemies
-  Object.assign(P, { x: 4, z: 24, y: 0, vy: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: 100, weapon: 1, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: 1, shots: 0, hits: 0, heads: 0, grenades: 2, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0, scoped: false })
-  P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 }))
+  Object.assign(P, { x: stage.start.x, z: stage.start.z, y: 0, vy: 0, yaw: stage.start.yaw, pitch: 0, vx: 0, vz: 0, onGround: true, crouch: 0, shotT: 9, magDropped: true, pumpPending: false, health: CH().hp, maxHealth: CH().hp, weapon: CH().weapon, fireCd: 0, reloadT: 0, swapT: 0, bloom: 0, kick: 0, flashT: 0, wantWeapon: CH().weapon, shots: 0, hits: 0, heads: 0, grenades: CH().gren, throwCd: 0, throwAnim: 0, meleeT: 0, meleeCd: 0, meleeHit: true, shake: 0, scoped: false })
+  P.ammo = WEAPONS.map((w) => ({ mag: w.mag, reserve: w.reserve0 + (w.scope ? CH().sniperAmmo || 0 : 0) }))
   vms.forEach((v, i) => { v.visible = i === P.weapon })
   resetAllies()
   score = 0
@@ -952,7 +1150,7 @@ function startGame() {
   t = 0
   state = 'playing'
   started = true
-  for (const id of ['ovStart', 'ovPause', 'ovDead']) $(id).classList.remove('on')
+  showOverlay(null)
   startWave(1)
 }
 
@@ -974,7 +1172,10 @@ function updateHUD(dt) {
   hudT += dt
   const w = WEAPONS[P.weapon]
   const a = P.ammo[P.weapon]
-  $('wave').textContent = `WAVE ${wave}`
+  $('wave').textContent = mode === 'story' ? `${mission().title.split(' — ')[0]} · ${wave}/${mission().waves.length}` : `WAVE ${wave}`
+  const bossOn = bossRef && !bossRef.dead && enemies.includes(bossRef)
+  $('boss').classList.toggle('on', !!bossOn)
+  if (bossOn) $('bossbar').style.width = `${clamp(bossRef.hp / bossRef.maxHp, 0, 1) * 100}%`
   $('score').textContent = `점수 ${score}`
   $('kills').textContent = `처치 ${kills} · 남은 적 ${queue.length + enemies.filter((e) => !e.dead).length}`
   $('hpn').textContent = Math.max(0, Math.ceil(P.health))
@@ -1022,8 +1223,8 @@ function updateHUD(dt) {
     const px = rx * R
     const py = rz * R
     if (Math.hypot(px, py) > 60) continue
-    rg.fillStyle = e.type === 'heavy' ? '#ff9a3a' : '#ff4b3b'
-    rg.beginPath(); rg.arc(px, py, e.type === 'heavy' ? 4.5 : 3, 0, 6.3); rg.fill()
+    rg.fillStyle = e.type === 'boss' ? '#ff3af0' : e.type === 'heavy' ? '#ff9a3a' : '#ff4b3b'
+    rg.beginPath(); rg.arc(px, py, e.type === 'boss' ? 6 : e.type === 'heavy' ? 4.5 : 3, 0, 6.3); rg.fill()
   }
   for (const a of allies) {
     if (a.dead) continue
@@ -1062,7 +1263,7 @@ function update(dt) {
   P.crouch += (wantCrouch - P.crouch) * Math.min(1, dt * 12)
   if (Math.abs(P.crouch - wantCrouch) < 0.02) P.crouch = wantCrouch
   const sprint = (keys.ShiftLeft || keys.ShiftRight) && fw > 0 && P.reloadT <= 0.01 && !mouseDown && P.crouch < 0.2
-  const speed = (sprint ? 9.2 : 6.0) * (1 - 0.5 * P.crouch)
+  const speed = (sprint ? 9.2 : 6.0) * (1 - 0.5 * P.crouch) * CH().speed
   const sy = Math.sin(P.yaw)
   const cy = Math.cos(P.yaw)
   let wx = -sy * fw + cy * st
@@ -1198,7 +1399,7 @@ function updateCameraAndViewmodel(dt) {
   $('cross').style.display = scopeOn ? 'none' : ''
   if (P.scoped && state === 'playing') {
     // 호흡 흔들림 (숙이면 줄고, 움직이면 커진다)
-    const calm = (1 - 0.55 * P.crouch) * (Math.hypot(P.vx, P.vz) > 1 ? 3 : 1)
+    const calm = (1 - 0.55 * P.crouch) * (Math.hypot(P.vx, P.vz) > 1 ? 3 : 1) * CH().sway
     camera.rotation.y += Math.sin(t * 1.3) * 0.0012 * calm
     camera.rotation.x += Math.sin(t * 1.9 + 1) * 0.0011 * calm
   }
@@ -1214,7 +1415,7 @@ function frame(now) {
   else if (state === 'dead') { for (const e of enemies) if (e.dead) updateEnemy(e, dt, enemyEnv) }
   // 트레이서 · 효과
   for (const tr of tracers) { if (tr.life > 0) { tr.life -= dt; tr.line.material.opacity = Math.max(0, tr.life / tr.max); if (tr.life <= 0) tr.line.visible = false } }
-  if (state !== 'paused') { fx.update(dt); updateBlasts(dt) }
+  if (state !== 'paused') { fx.update(dt); updateBlasts(dt); if (stage.update) stage.update(dt, camera) }
   updateCameraAndViewmodel(dt)
   renderer.render(scene, camera)
   if (started) updateHUD(state === 'paused' ? 0 : dt)

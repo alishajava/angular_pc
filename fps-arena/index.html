@@ -55,10 +55,46 @@
       .overlay .keys { display: grid; grid-template-columns: auto auto; gap: 4px 22px; text-align: left; font-size: 15px; margin: 14px 0; opacity: 0.92; }
       .overlay .keys b { color: #ffd23f; }
       .overlay .btn { margin-top: 12px; padding: 12px 34px; border-radius: 10px; background: #e03a3a; font-size: 20px; font-weight: 700; }
+      .overlay .btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+      .overlay .btns .btn { margin-top: 0; }
+      .overlay .btn.alt { background: #2f5fb8; }
+      .overlay .btn.ghost { background: rgba(255,255,255,0.12); font-size: 16px; padding: 10px 22px; }
+      .overlay .btn:hover { filter: brightness(1.15); }
+      .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; width: min(980px, 94vw); margin: 14px 0; }
+      .cards .card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.07); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+      .cards .card:hover { background: rgba(255,255,255,0.15); border-color: #ffd23f; }
+      .cards .card .ic { font-size: 30px; }
+      .cards .card b { font-size: 17px; }
+      .cards .card small { opacity: 0.75; font-size: 13px; }
+      .cards .card i { font-style: normal; font-size: 13px; color: #ffd23f; margin-top: 4px; }
+      .cards .card.locked { opacity: 0.45; cursor: default; }
+      .talk { width: min(760px, 94vw); display: flex; flex-direction: column; gap: 8px; margin: 14px 0; text-align: left; max-height: 46vh; overflow-y: auto; }
+      .talk .line { background: rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; animation: talkIn 0.4s both; }
+      .talk .line:nth-child(2) { animation-delay: 0.25s } .talk .line:nth-child(3) { animation-delay: 0.5s } .talk .line:nth-child(4) { animation-delay: 0.75s } .talk .line:nth-child(5) { animation-delay: 1s }
+      .talk .who { font-weight: 700; font-size: 14px; }
+      .talk .txt { font-size: 17px; line-height: 1.45; }
+      @keyframes talkIn { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+      #ovBrief, #ovClear, #ovMissions, #ovStages, #ovStart { cursor: default; }
+      #ovStart, #ovBrief, #ovClear, #ovMissions, #ovStages { justify-content: flex-start; overflow-y: auto; padding-top: 28px; }
+      #ovStart > *, #ovBrief > *, #ovClear > *, #ovMissions > *, #ovStages > * { flex-shrink: 0; }
+      #ovStart h1 { font-size: 44px; }
+      .cards.chars { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 8px 0 6px; }
+      .cards .card.char { align-items: center; text-align: center; padding: 8px 10px 12px; }
+      .cards .card.char img { width: 120px; height: 164px; object-fit: contain; background: radial-gradient(circle at 50% 45%, rgba(255,255,255,0.16), rgba(255,255,255,0) 70%); border-radius: 10px; }
+      .cards .card.char.sel { border: 2px solid #ffd23f; background: rgba(255,210,63,0.14); box-shadow: 0 0 0 3px rgba(255,210,63,0.15); }
+      .cards .card.char.sel b::before { content: '✔ '; color: #ffd23f; }
+      .cards .card .perks { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; margin-top: 4px; }
+      .cards .card .perks span { font-size: 12px; background: rgba(0,0,0,0.35); border-radius: 999px; padding: 2px 8px; }
+      details.howto { margin-top: 10px; opacity: 0.9; }
+      details.howto summary { cursor: pointer; font-size: 15px; color: #ffd23f; }
+      #boss { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); width: min(520px, 60vw); display: none; text-align: center; font-weight: 800; color: #ffb0a0; text-shadow: 0 2px 4px #000; }
+      #boss.on { display: block; }
+      #boss .bar { height: 12px; border-radius: 6px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,120,100,0.6); overflow: hidden; margin-top: 4px; }
+      #boss .bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #a01828, #ff5a3a); }
       .stats { display: grid; grid-template-columns: auto auto; gap: 4px 28px; font-size: 18px; margin: 14px 0; text-align: left; }
       .stats span:nth-child(odd) { opacity: 0.75; }
     </style>
-      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🔫&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="밀려오는 적을 막아내는 1인칭 웨이브 서바이벌. 권총·소총·샷건·저격총과 수류탄·칼, 함께 싸우는 아군 2명, 군장을 갖춘 보병·돌격병·개틀링 중무장병. 헤드샷, 엄폐." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🔫&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="캐릭터 4명(여성 2명) 중 골라 싸우는 1인칭 슈팅. 훈련장→무너진 도시→붉은 협곡→설산 레이더 기지→흑철 요새로 이어지는 5개 작전 스토리와 최종 보스, 장소를 고르는 무한 웨이브. 권총·소총·샷건·저격총, 수류탄·칼, 함께 싸우는 아군 2명." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
   </head>
   <body>
     <div id="wrap">
@@ -75,18 +111,20 @@
       <div class="hud" id="hitm"><svg viewBox="0 0 30 30" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M5 5 L12 12 M25 5 L18 12 M5 25 L12 18 M25 25 L18 18"/></svg></div>
       <div class="hud" id="hp"><span>체력 <b id="hpn">100</b></span><div class="bar"><i id="hpbar"></i></div></div>
       <div class="hud" id="ammo"><div id="weapon">권총</div><b id="mag">12</b> <span>/ <span id="res">48</span></span><div id="wlist">[1] 권총 [2] 소총 [3] 샷건 [4] 저격총</div><div id="gren" style="font-size:16px;margin-top:6px;font-weight:700"></div></div>
+      <div class="hud" id="boss">☠️ 흑철 대장<div class="bar"><i id="bossbar"></i></div></div>
       <div class="hud" id="toast"></div>
       <div class="hud" id="sub"></div>
       <div class="overlay on" id="ovStart">
         <h1>FPS <em>ARENA</em></h1>
-        <p>밀려오는 적을 막아내는 웨이브 서바이벌</p>
-        <div class="keys">
+        <p>캐릭터를 고르고, 5개 작전 스토리나 끝없는 웨이브에 도전하세요</p>
+        <div class="cards chars" id="charList"></div>
+        <div class="btns"><div class="btn" data-act="story">📖 스토리 작전</div><div class="btn alt" data-act="endless">♾️ 무한 웨이브 (장소 선택)</div></div>
+        <details class="howto"><summary>조작법 보기</summary><div class="keys">
           <span><b>WASD</b> 이동</span><span><b>마우스</b> 조준 · <b>좌클릭</b> 발사</span>
           <span><b>Shift</b> 달리기</span><span><b>Space</b> 점프 (상자 위로 올라가요)</span>
           <span><b>C / Ctrl</b> 숙이기 (낮은 엄폐물 뒤에 숨기)</span><span><b>R</b> 재장전</span><span><b>1 · 2 · 3 / 휠</b> 무기 교체</span>
           <span><b>G</b> 수류탄 (누르면 궤적, 떼면 투척)</span><span><b>V</b> 칼 베기 (적이 바로 앞이면 좌클릭도 칼)</span><span><b>4</b> 드라구노프 저격총 · <b>우클릭 / Z</b> 스코프 줌 (저격총일 때, 그 외엔 우클릭이 칼)</span><span><b>Esc</b> 일시정지</span><span><b>파란 팀원 2명</b>이 함께 싸워요 · 어려우면 팀원이 더 강해지고 적은 약해져요(자동 보정)</span><span><b>M</b> 소리 · <b>B</b> 밝기 · <b>[ ]</b> 감도</span>
-        </div>
-        <div class="btn">클릭해서 시작</div>
+        </div></details>
         <p id="best" style="font-size:14px;opacity:0.7"></p>
         <p style="font-size:13px;opacity:0.6">키보드 + 마우스용 게임이에요 (PC 권장)</p>
       </div>
@@ -95,7 +133,32 @@
         <h1>작전 <em>실패</em></h1>
         <div class="stats" id="stats"></div>
         <p id="newbest" style="color:#ffd23f;font-weight:700"></p>
-        <div class="btn">클릭 또는 R — 다시 도전</div>
+        <div class="btns"><div class="btn" data-act="retry">다시 도전 (R)</div><div class="btn ghost" data-act="menu">처음 화면</div></div>
+      </div>
+      <div class="overlay" id="ovMissions">
+        <h1>스토리 <em>작전</em></h1>
+        <p>흑철단을 쫓아 훈련장 → 도시 → 협곡 → 설산 → 요새로!</p>
+        <div class="cards" id="missionList"></div>
+        <div class="btn ghost" data-act="menu">← 뒤로</div>
+      </div>
+      <div class="overlay" id="ovStages">
+        <h1>무한 <em>웨이브</em></h1>
+        <p>싸울 장소를 고르세요</p>
+        <div class="cards" id="stageList"></div>
+        <div class="btn ghost" data-act="menu">← 뒤로</div>
+      </div>
+      <div class="overlay" id="ovBrief">
+        <h1 id="briefTitle" style="font-size:38px"></h1>
+        <p id="briefPlace" style="opacity:0.8"></p>
+        <div class="talk" id="briefTalk"></div>
+        <div class="btns"><div class="btn" data-act="go">▶ 출격</div><div class="btn ghost" data-act="missions">작전 목록</div></div>
+      </div>
+      <div class="overlay" id="ovClear">
+        <h1 id="clearTitle">작전 <em>성공</em></h1>
+        <p id="clearSub"></p>
+        <div class="talk" id="clearTalk"></div>
+        <div class="stats" id="clearStats"></div>
+        <div class="btns"><div class="btn" data-act="next" id="btnNext">다음 작전 ▶</div><div class="btn ghost" data-act="missions">작전 목록</div><div class="btn ghost" data-act="menu">처음 화면</div></div>
       </div>
     </div>
     <script type="module" src="/src/main.js"></script>

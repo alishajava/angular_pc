@@ -58,8 +58,10 @@ function woodGrain() {
   return woodTex
 }
 const SKIN = 0xd9b48f
-const GLOVE = 0x2b2f38
-const SLEEVE = 0x3d6b48
+// 1인칭 소매·장갑 색 (캐릭터마다 다르다). setViewStyle 뒤에 makeViewModel/makeKnife 를 다시 만들면 적용
+const VM_STYLE = { sleeve: 0x3d6b48, glove: 0x2b2f38 }
+export function setViewStyle(o) { Object.assign(VM_STYLE, o) }
+const darker = (c, k) => new THREE.Color(c).multiplyScalar(k).getHex()
 
 // 1인칭 총 모델: 움직이는 부품(슬라이드/노리쇠/탄창/펌프/총열)과 양손을 따로 만들어 둔다.
 // 모양은 makeViewModel, 움직임은 animateViewModel 이 매 프레임 계산한다. (좌표: 총구 방향이 -Z)
@@ -83,7 +85,7 @@ export function makeViewModel(id) {
   // 손: 손바닥 + 손가락 4개 + 엄지, 소매 + 소맷부리
   const makeHand = (mirror) => {
     const h = pivot(g, 0, 0, 0)
-    box(h, 0.075, 0.05, 0.085, GLOVE, 0, 0, 0)
+    box(h, 0.075, 0.05, 0.085, VM_STYLE.glove, 0, 0, 0)
     for (let i = 0; i < 4; i++) box(h, 0.016, 0.02, 0.06, 0x23262d, -0.027 + i * 0.018, -0.02, -0.065).rotation.x = 0.5 // 손가락
     box(h, 0.022, 0.024, 0.06, 0x23262d, mirror * 0.05, 0.005, -0.03).rotation.set(0, mirror * 0.5, 0) // 엄지
     box(h, 0.082, 0.07, 0.04, 0x1a1c22, 0, -0.01, 0.07) // 장갑 소맷부리
@@ -92,9 +94,9 @@ export function makeViewModel(id) {
     box(h, 0.03, 0.006, 0.02, 0x15171b, 0, 0.027, 0.07) // 벨크로 탭
     const sl = pivot(h, 0, -0.045, 0.24)
     sl.rotation.x = -0.2
-    box(sl, 0.07, 0.07, 0.32, mat(SLEEVE, { map: wear() }), 0, 0, 0)
-    for (let i = 0; i < 3; i++) box(sl, 0.074, 0.006, 0.012, 0x2f5438, 0, 0.034, -0.08 + i * 0.07) // 소매 주름
-    box(sl, 0.076, 0.03, 0.03, 0x2f5438, 0, 0, -0.15) // 소맷단
+    box(sl, 0.07, 0.07, 0.32, mat(VM_STYLE.sleeve, { map: wear() }), 0, 0, 0)
+    for (let i = 0; i < 3; i++) box(sl, 0.074, 0.006, 0.012, darker(VM_STYLE.sleeve, 0.78), 0, 0.034, -0.08 + i * 0.07) // 소매 주름
+    box(sl, 0.076, 0.03, 0.03, darker(VM_STYLE.sleeve, 0.78), 0, 0, -0.15) // 소맷단
     box(sl, 0.012, 0.04, 0.06, 0x8a7a4a, mirror * 0.038, 0.01, 0.06) // 팔 패치
     if (mirror < 0) {
       // 왼손 손목시계
@@ -470,10 +472,10 @@ export function makeKnife() {
   g.add(arm)
   const hand = new THREE.Group()
   arm.add(hand)
-  box(hand, 0.08, 0.055, 0.09, GLOVE, 0, 0, 0) // 손바닥(칼자루를 쥔 주먹)
+  box(hand, 0.08, 0.055, 0.09, VM_STYLE.glove, 0, 0, 0) // 손바닥(칼자루를 쥔 주먹)
   for (let i = 0; i < 4; i++) box(hand, 0.016, 0.024, 0.07, 0x23262d, -0.028 + i * 0.019, -0.03, -0.01)
   box(hand, 0.09, 0.075, 0.04, 0x1a1c22, 0, -0.01, 0.075) // 장갑 소맷부리
-  const sleeve = box(hand, 0.075, 0.075, 0.42, SLEEVE, 0, -0.05, 0.31)
+  const sleeve = box(hand, 0.075, 0.075, 0.42, VM_STYLE.sleeve, 0, -0.05, 0.31)
   sleeve.rotation.x = -0.2
   const blade = new THREE.Group()
   hand.add(blade)
