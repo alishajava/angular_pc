@@ -58,7 +58,7 @@
       .stats { display: grid; grid-template-columns: auto auto; gap: 4px 28px; font-size: 18px; margin: 14px 0; text-align: left; }
       .stats span:nth-child(odd) { opacity: 0.75; }
     </style>
-      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🔫&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="밀려오는 적을 막아내는 1인칭 웨이브 서바이벌. 권총·소총·샷건, 헤드샷, 점프로 상자 위 올라가기." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🔫&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="밀려오는 적을 막아내는 1인칭 웨이브 서바이벌. 권총·소총·샷건·저격총과 수류탄·칼, 함께 싸우는 아군 2명, 군장을 갖춘 보병·돌격병·개틀링 중무장병. 헤드샷, 엄폐." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
   </head>
   <body>
     <div id="wrap">
@@ -411,11 +411,63 @@ SaveBackup.start()
 /* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
  * + 한글 입력 상태에서도 게임 키가 먹게 고쳐 주기
  * + 휴대폰: 게임 화면을 크게 맞추고, 키보드가 필요한 게임엔 화면 버튼(방향 패드 + 행동 버튼)
- * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
+ * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내.
+ * + 다른 탭으로 가면 소리를 멈췄다가 돌아오면 다시 켜기, 최근 플레이 기록(목록 페이지의 "이어서 하기"). (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
 (function () {
   if (window.__sitenav) return
   window.__sitenav = true
   var cfg = window.SITENAV_CFG || {}
+  // ---- 탭을 떠나면 소리 정지: 게임이 만드는 AudioContext·오디오 요소를 기억해 두었다가 숨김/복귀 때 멈추고 다시 켠다
+  try {
+    var ctxs = []
+    var medias = []
+    ;['AudioContext', 'webkitAudioContext'].forEach(function (n) {
+      var O = window[n]
+      if (!O || O.__snWrapped) return
+      var W = function (o) { var c = o === undefined ? new O() : new O(o); ctxs.push(c); return c }
+      W.prototype = O.prototype
+      W.__snWrapped = true
+      window[n] = W
+    })
+    if (window.HTMLMediaElement) {
+      var play0 = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function () {
+        if (medias.indexOf(this) < 0) {
+          if (medias.length > 40) medias = medias.filter(function (m) { return !m.paused && !m.ended })
+          medias.push(this)
+        }
+        return play0.apply(this, arguments)
+      }
+    }
+    var held = []
+    var heldM = []
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        ctxs = ctxs.filter(function (c) { return c.state !== 'closed' })
+        held = []
+        heldM = []
+        ctxs.forEach(function (c) { if (c.state === 'running') { held.push(c); c.suspend() } })
+        medias.forEach(function (m) { if (!m.paused) { heldM.push(m); m.pause() } })
+      } else {
+        held.forEach(function (c) { if (c.state === 'suspended') c.resume() })
+        heldM.forEach(function (m) { var r = m.play(); if (r && r.catch) r.catch(function () {}) })
+        held = []
+        heldM = []
+      }
+    })
+  } catch (e) { /* noop */ }
+  // ---- 최근 플레이 기록 (같은 사이트의 목록 페이지가 읽는다)
+  try {
+    var mm = location.pathname.match(/\/angular_pc\/(.*)$/)
+    if (mm) {
+      var key = mm[1].replace(/index\.html$/, '').replace(/^([^/]+\/).*/, '$1')
+      var rec = []
+      try { rec = JSON.parse(localStorage.getItem('sn-recent') || '[]') } catch (e) { rec = [] }
+      rec = rec.filter(function (r) { return r && r.p !== key })
+      rec.unshift({ p: key, t: Date.now() })
+      localStorage.setItem('sn-recent', JSON.stringify(rec.slice(0, 12)))
+    }
+  } catch (e) { /* noop */ }
   var home = /github\.io$/.test(location.hostname) ? 'https://alishajava.github.io/TestGitHub/' : '/'
   var css = '#sn-home{position:fixed;left:50%;top:6px;transform:translate(-50%,-140%);z-index:2147483000;background:rgba(12,18,32,.88);color:#eef3ff;border:1px solid rgba(140,170,230,.5);border-radius:999px;padding:6px 14px;font:600 13px/1.2 system-ui,"Malgun Gothic",sans-serif;text-decoration:none;transition:transform .25s ease,opacity .25s;opacity:0;box-shadow:0 4px 14px rgba(0,0,0,.35)}' +
     '#sn-home.on{transform:translate(-50%,0);opacity:1}#sn-home:hover{background:rgba(30,50,90,.95)}' +
