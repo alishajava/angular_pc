@@ -42,6 +42,7 @@ const TARGETS = [
   ['track', 'track-field', 'vite'],
   ['career', 'racing-career', 'vite'],
   ['shmup', 'side-shooter', 'vite'],
+  ['fight', 'fighter', 'vite'],
   ['engine', 'engine2d', 'vite'],
   ['loan', 'loan-office', 'vite'],
   ['todo', 'app-todo', 'html'],

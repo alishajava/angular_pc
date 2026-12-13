@@ -8,7 +8,7 @@ DIRS = {'': '.', 'dating/': 'dating-sim', 'sailing/': 'sailing-sim', 'brawler/':
         'daughter/': 'daughter-sim', 'job/': 'job-sim', 'strategy/': 'sengoku-strategy', 'detective/': 'detective-game', 'robot/': 'robot-sim',
         '3d/': '3d-prototype', 'learn2d/': 'learn-2d', 'learn3d/': 'learn-3d', 'relay/': 'last-relay', 'topview/': 'topview-adventure',
         'tunguska/': 'tunguska', 'robotbuilder/': 'robot-builder', 'f1/': 'f1-racing', 'f1-3d/': 'f1-racing-3d', 'fps/': 'fps-arena',
-        'moba/': 'moba-arena', 'starshard/': 'starshard', 'track/': 'track-field', 'career/': 'racing-career', 'shmup/': 'side-shooter',
+        'moba/': 'moba-arena', 'starshard/': 'starshard', 'track/': 'track-field', 'career/': 'racing-career', 'shmup/': 'side-shooter', 'fight/': 'fighter',
         'engine/': 'engine2d', 'loan/': 'loan-office', 'todo/': 'app-todo', 'budget/': 'app-budget', 'timer/': 'app-timer'}
 # 휴대폰 세로로 보면 너무 작아지는 가로 화면 게임
 PORTRAIT_OK = {'todo/', 'budget/', 'timer/', 'career/', 'loan/', 'robotbuilder/', 'daughter/'}

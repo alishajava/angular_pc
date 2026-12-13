@@ -1,0 +1,774 @@
+import { createGame, step, W, H } from './sim.js'
+import { CHARS, charById, moveList } from './chars.js'
+import { makeAI, aiInput } from './ai.js'
+import { drawStage, drawFighter, drawProjectile, drawFx, drawHud, bigText, drawSuperFlash, drawPortrait, STAGES, STAGE_OF } from './render.js'
+import { sfx, unlock, toggleMute, isMuted, playMusic, stopMusic } from './sfx.js'
+
+const cv = document.getElementById('game')
+cv.width = W
+cv.height = H
+const ctx = cv.getContext('2d')
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H)
+  cv.style.width = `${Math.floor(W * s)}px`
+  cv.style.height = `${Math.floor(H * s)}px`
+}
+addEventListener('resize', fit)
+fit()
+
+// ---------------------------------------------------------------- 저장
+const SAVE_KEY = 'fighter-v1'
+let save = { bossUnlocked: false, clears: {}, tutDone: false, diff: 'easy', wins: 0 }
+try {
+  save = { ...save, ...JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') }
+} catch {
+  /* noop */
+}
+function writeSave() {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(save))
+  } catch {
+    /* noop */
+  }
+}
+
+// ---------------------------------------------------------------- 입력 (실제 자판 위치 e.code 로 읽는다: 한글 입력 상태여도 된다)
+const held = new Set()
+const touch = { left: false, right: false, up: false, down: false, lp: false, hp: false, sp: false, su: false }
+const P1 = { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], lp: ['KeyJ', 'KeyZ'], hp: ['KeyK', 'KeyX'], sp: ['KeyL', 'KeyC'], su: ['KeyU', 'KeyV'] }
+const P1_ARROWS = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'] }
+const P2 = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], lp: ['Numpad1', 'Comma'], hp: ['Numpad2', 'Period'], sp: ['Numpad3', 'Slash'], su: ['Numpad0', 'Semicolon'] }
+const any = (codes) => codes && codes.some((c) => held.has(c))
+function readInput(map, extra) {
+  const o = {}
+  for (const k of ['left', 'right', 'up', 'down', 'lp', 'hp', 'sp', 'su']) o[k] = any(map[k]) || (extra && any(extra[k])) || false
+  return o
+}
+
+// ---------------------------------------------------------------- 앱 상태
+const app = {
+  screen: 'title', // title help select vs fight result ending
+  menuSel: 0,
+  mode: 'arcade', // arcade cpu versus training
+  diff: save.diff || 'easy',
+  pick: [0, 1],
+  picked: [false, false],
+  pickStep: 0, // 1P vs CPU·연습: 0=내 캐릭터, 1=상대
+  ladder: [],
+  ladderPos: 0,
+  continues: 0,
+  game: null,
+  ai: [null, null],
+  stage: 0,
+  names: ['', ''],
+  t: 0,
+  vsT: 0,
+  paused: false,
+  pauseSel: 0,
+  showMoves: false,
+  superName: '',
+  superCol: '#fff',
+  resultSel: 0,
+  dummy: 'dummy', // 연습 상대: dummy guard cpu
+  tipT: 0,
+}
+let btns = [] // 이번 프레임에 그린 클릭 영역
+
+const DIFF = [
+  ['easy', '쉬움'],
+  ['normal', '보통'],
+  ['hard', '어려움'],
+]
+const diffName = () => DIFF.find((d) => d[0] === app.diff)[1]
+const selectable = () => CHARS.filter((c) => !c.boss || save.bossUnlocked)
+
+function go(screen) {
+  app.screen = screen
+  app.menuSel = 0
+  app.resultSel = 0
+  if (screen === 'title' || screen === 'select' || screen === 'help') playMusic(5)
+}
+
+// ---------------------------------------------------------------- 경기 시작
+function startMatch(p1, p2) {
+  const training = app.mode === 'training'
+  app.game = createGame({ p1, p2, training, winsNeeded: 2 })
+  const lvl = app.mode === 'arcade' && charById(p2).boss ? (app.diff === 'easy' ? 'normal' : 'hard') : app.diff
+  app.ai = [null, app.mode === 'versus' ? null : makeAI(lvl)]
+  if (training) app.ai[1].mode = app.dummy
+  app.stage = STAGE_OF[p2] ?? 0
+  app.names = [charById(p1).name + (app.mode === 'versus' ? ' (1P)' : ''), charById(p2).name + (app.mode === 'versus' ? ' (2P)' : app.mode === 'training' ? ' (연습 상대)' : ' (CPU)')]
+  app.paused = false
+  app.showMoves = false
+  app.superName = ''
+  app.tipT = save.tutDone ? 0 : 60 * 14
+  app.vsT = 0
+  app.screen = training ? 'fight' : 'vs'
+  if (training) playMusic(app.stage)
+  else stopMusic()
+}
+
+function startArcade() {
+  const me = CHARS[app.pick[0]].id
+  const others = CHARS.filter((c) => !c.boss && c.id !== me).map((c) => c.id)
+  for (let i = others.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[others[i], others[j]] = [others[j], others[i]]
+  }
+  const boss = me === 'shade' ? 'kaito' : 'shade'
+  app.ladder = [...others, boss]
+  app.ladderPos = 0
+  app.continues = 0
+  startMatch(me, app.ladder[0])
+}
+
+// ---------------------------------------------------------------- 메뉴 그리기 도구
+function panel(x, y, w, h, a = 0.85) {
+  ctx.fillStyle = `rgba(14,8,30,${a})`
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 14)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(160,120,255,0.45)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+}
+function button(x, y, w, h, label, sel, fn, sub) {
+  ctx.fillStyle = sel ? 'rgba(255,210,63,0.92)' : 'rgba(40,26,80,0.85)'
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 10)
+  ctx.fill()
+  ctx.strokeStyle = sel ? '#fff4c0' : 'rgba(160,120,255,0.5)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.fillStyle = sel ? '#2a1a06' : '#eef'
+  ctx.font = `bold ${sub ? 18 : 20}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(label, x + w / 2, y + (sub ? h / 2 - 8 : h / 2))
+  if (sub) {
+    ctx.font = '12.5px sans-serif'
+    ctx.fillStyle = sel ? '#4a3a16' : '#b8b0d8'
+    ctx.fillText(sub, x + w / 2, y + h / 2 + 12)
+  }
+  ctx.textBaseline = 'alphabetic'
+  btns.push({ x, y, w, h, fn })
+}
+function text(str, x, y, { size = 16, col = '#eef', align = 'left', bold = false } = {}) {
+  ctx.font = `${bold ? 'bold ' : ''}${size}px sans-serif`
+  ctx.textAlign = align
+  ctx.fillStyle = col
+  ctx.fillText(str, x, y)
+}
+function wrap(str, x, y, maxW, lh, opts) {
+  ctx.font = `${opts?.size || 15}px sans-serif`
+  let line = ''
+  let n = 0
+  for (const ch of str) {
+    if (ctx.measureText(line + ch).width > maxW) {
+      text(line, x, y + n * lh, opts)
+      line = ch
+      n++
+    } else line += ch
+  }
+  if (line) text(line, x, y + n * lh, opts)
+  return n + 1
+}
+function backdrop() {
+  drawStage(ctx, Math.floor(app.t / 8) % STAGES.length, app.t)
+  ctx.fillStyle = 'rgba(8,4,18,0.62)'
+  ctx.fillRect(0, 0, W, H)
+}
+
+// ---------------------------------------------------------------- 타이틀
+const TITLE_ITEMS = [
+  { label: '아케이드', sub: 'CPU 3명 + 보스와 연속 대결', fn: () => pickMode('arcade') },
+  { label: '대전 · 1P vs CPU', sub: '원하는 상대와 한 판', fn: () => pickMode('cpu') },
+  { label: '대전 · 1P vs 2P', sub: '한 키보드로 둘이서', fn: () => pickMode('versus') },
+  { label: '연습 모드', sub: '체력 무한 · 기술 연습', fn: () => pickMode('training') },
+  { label: '난이도', sub: '', fn: () => cycleDiff(1), diff: true },
+  { label: '조작법 보기', sub: '키·기술 설명', fn: () => go('help') },
+]
+function cycleDiff(d) {
+  const i = DIFF.findIndex((x) => x[0] === app.diff)
+  app.diff = DIFF[(i + d + DIFF.length) % DIFF.length][0]
+  save.diff = app.diff
+  writeSave()
+  sfx.move()
+}
+function pickMode(mode) {
+  app.mode = mode
+  app.picked = [false, false]
+  app.pickStep = 0
+  app.pick = [0, mode === 'versus' ? 1 : 0]
+  sfx.select()
+  go('select')
+}
+
+function drawTitle() {
+  backdrop()
+  const kaito = charById('kaito')
+  const mira = charById('mira')
+  drawPortrait(ctx, kaito, 190, 470, 1.6, app.t, 1, Math.floor(app.t * 0.6) % 4 === 0 ? 'jab' : 'idle')
+  drawPortrait(ctx, mira, 770, 470, 1.5, app.t + 1, -1, Math.floor(app.t * 0.6 + 2) % 4 === 0 ? 'kick' : 'idle')
+  bigText(ctx, '주먹왕 토너먼트', 110, '#ffb43a', 64)
+  text('1:1 대전 격투 · 약/강/필살기 버튼 하나로 쉽게', W / 2, 146, { size: 16, col: '#d8d0f0', align: 'center' })
+  TITLE_ITEMS.forEach((it, i) => {
+    const y = 172 + i * 50
+    const label = it.diff ? `난이도: ◀ ${diffName()} ▶` : it.label
+    const sub = it.diff ? '쉬움이면 처음이어도 이길 수 있어요' : it.sub
+    button(W / 2 - 150, y, 300, 44, label, app.menuSel === i, () => {
+      app.menuSel = i
+      it.fn()
+    }, sub)
+  })
+  text(`↑↓ 고르기 · Enter 결정${save.bossUnlocked ? ' · 보스 섀도 해금됨!' : ''}`, W / 2, H - 14, { size: 13, col: '#a8a0c8', align: 'center' })
+}
+
+function drawHelp() {
+  backdrop()
+  panel(60, 30, W - 120, H - 60, 0.92)
+  text('조작법', W / 2, 70, { size: 28, bold: true, align: 'center', col: '#ffd23f' })
+  const rows = [
+    ['이동 · 점프 · 앉기', 'A / D · W · S   (1인 모드에서는 방향키도 돼요)'],
+    ['막기', '상대 반대쪽으로 누르고 있기 · 다리 후리기는 앉아서 막기'],
+    ['약 공격 / 강 공격', 'J / K   (Z / X 도 돼요)'],
+    ['필살기', 'L = 장풍류 · 앞+L = 돌진기 · 아래+L = 대공(무적)'],
+    ['초필살기', '게이지가 MAX일 때 U   (V 도 돼요)'],
+    ['잡기', '붙어서 J + K 동시에'],
+    ['콤보', '약·강 공격이 맞는 순간 L 을 누르면 필살기로 이어져요'],
+    ['2P (1P vs 2P)', '방향키 이동 · , . / ; (또는 숫자패드 1 2 3 0) 공격'],
+    ['일시정지', 'Esc 또는 Enter · M 소리 끄기/켜기'],
+  ]
+  rows.forEach(([a, b], i) => {
+    text(a, 100, 118 + i * 38, { size: 17, bold: true, col: '#ffe9a8' })
+    text(b, 300, 118 + i * 38, { size: 16 })
+  })
+  button(W / 2 - 90, H - 82, 180, 40, '돌아가기', true, () => go('title'))
+}
+
+// ---------------------------------------------------------------- 캐릭터 고르기
+function statBars(ch) {
+  return [
+    ['체력', ch.hp / 1250],
+    ['속도', ch.walk / 4.3],
+    ['힘', ch.dmgMul / 1.2],
+  ]
+}
+function drawSelect() {
+  backdrop()
+  const list = CHARS
+  const twoP = app.mode === 'versus'
+  const title = app.mode === 'arcade' ? '아케이드 — 캐릭터를 고르세요' : twoP ? '1P · 2P 캐릭터를 고르세요' : app.pickStep === 0 ? '내 캐릭터를 고르세요' : '상대를 고르세요'
+  text(title, W / 2, 42, { size: 24, bold: true, align: 'center', col: '#ffd23f' })
+  const cw = 150
+  const gx = W / 2 - (list.length * (cw + 10) - 10) / 2
+  list.forEach((ch, i) => {
+    const x = gx + i * (cw + 10)
+    const y = 62
+    const locked = ch.boss && !save.bossUnlocked
+    const s1 = app.pick[0] === i && (twoP || app.pickStep === 0)
+    const s2 = (twoP && app.pick[1] === i) || (!twoP && app.pickStep === 1 && app.pick[0] === i)
+    ctx.fillStyle = locked ? 'rgba(20,20,30,0.9)' : 'rgba(30,20,60,0.85)'
+    ctx.beginPath()
+    ctx.roundRect(x, y, cw, 150, 12)
+    ctx.fill()
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x, y, cw, 150, 12)
+    ctx.clip()
+    if (locked) {
+      ctx.globalAlpha = 0.9
+      ctx.filter = 'brightness(0)'
+    }
+    drawPortrait(ctx, ch, x + cw / 2, y + 250 - (ch.size - 1) * 60, 1.12, app.t + i, 1)
+    ctx.restore()
+    if (s1 || s2) {
+      ctx.strokeStyle = s1 && s2 ? '#7af07a' : s1 ? '#ff5a5a' : '#5ab0ff'
+      ctx.lineWidth = 4
+      ctx.beginPath()
+      ctx.roundRect(x, y, cw, 150, 12)
+      ctx.stroke()
+    }
+    text(locked ? '???' : ch.name, x + cw / 2, y + 172, { size: 18, bold: true, align: 'center' })
+    if (s1) text(twoP ? '1P' : app.pickStep === 0 ? '나' : '', x + 14, y + 22, { size: 16, bold: true, col: '#ff7a7a' })
+    if (s2) text(twoP ? '2P' : 'CPU', x + cw - 14, y + 22, { size: 16, bold: true, col: '#7ab8ff', align: 'right' })
+    if ((twoP && app.picked[0] && app.pick[0] === i) || (twoP && app.picked[1] && app.pick[1] === i)) text('결정!', x + cw / 2, y + 140, { size: 14, bold: true, col: '#7af07a', align: 'center' })
+    btns.push({ x, y, w: cw, h: 150, fn: () => clickChar(i) })
+  })
+  // 고른 캐릭터 설명 (1P 쪽 / 2P 쪽)
+  const showSides = twoP ? [0, 1] : [0]
+  showSides.forEach((side, k) => {
+    const ch = list[app.pick[side]]
+    const x = twoP ? (k === 0 ? 40 : W / 2 + 10) : 120
+    const w = twoP ? W / 2 - 50 : W - 240
+    panel(x, 250, w, 210)
+    const locked = ch.boss && !save.bossUnlocked
+    text(locked ? '??? (잠김)' : `${ch.name} — ${ch.title}`, x + 16, 280, { size: 20, bold: true, col: twoP ? (k ? '#7ab8ff' : '#ff8a8a') : '#ffe9a8' })
+    text(locked ? '아케이드를 한 번 클리어하면 고를 수 있어요.' : `${ch.style}`, x + 16, 304, { size: 14, col: '#c8c0e8' })
+    if (!locked) {
+      wrap(ch.desc, x + 16, 330, w - 32, 20, { size: 14 })
+      statBars(ch).forEach(([nm, v], i) => {
+        const by = 388 + i * 22
+        text(nm, x + 16, by + 11, { size: 13, col: '#c8c0e8' })
+        ctx.fillStyle = 'rgba(255,255,255,0.12)'
+        ctx.fillRect(x + 60, by, 160, 12)
+        ctx.fillStyle = '#ffb43a'
+        ctx.fillRect(x + 60, by, 160 * Math.min(1, v), 12)
+      })
+      if (!twoP) {
+        const ml = moveList(ch).slice(4)
+        ml.forEach(([nm, key], i) => text(`${key}  ${nm}`, x + 260, 388 + i * 20 + 10, { size: 13, col: '#e8e0ff' }))
+      }
+    }
+  })
+  const hint = twoP ? '1P: A/D 고르기 · J 결정    2P: ←/→ 고르기 · , (쉼표) 결정    Esc 돌아가기' : '←/→ 또는 A/D 고르기 · Enter/J 결정 · Esc 돌아가기'
+  text(hint, W / 2, H - 52, { size: 14, col: '#c8c0e8', align: 'center' })
+  button(W / 2 - 70, H - 42, 140, 32, '돌아가기', false, () => (twoP || app.pickStep === 0 ? go('title') : (app.pickStep = 0)))
+}
+
+function canPick(i) {
+  const ch = CHARS[i]
+  return !(ch.boss && !save.bossUnlocked)
+}
+function clickChar(i) {
+  const twoP = app.mode === 'versus'
+  if (twoP) {
+    const side = !app.picked[0] ? 0 : 1
+    app.pick[side] = i
+    confirmPick(side)
+    return
+  }
+  app.pick[0] = i
+  confirmPick(0)
+}
+function movePick(side, d) {
+  if (app.picked[side]) return
+  let i = app.pick[side]
+  i = (i + d + CHARS.length) % CHARS.length
+  app.pick[side] = i
+  sfx.move()
+}
+function confirmPick(side) {
+  const i = app.pick[side]
+  if (!canPick(i)) return sfx.lose()
+  sfx.select()
+  if (app.mode === 'versus') {
+    app.picked[side] = true
+    if (app.picked[0] && app.picked[1]) startMatch(CHARS[app.pick[0]].id, CHARS[app.pick[1]].id)
+    return
+  }
+  if (app.mode === 'arcade') return startArcade()
+  if (app.pickStep === 0) {
+    app.myPick = i
+    app.pickStep = 1
+    app.pick[0] = (i + 1) % selectable().length
+    return
+  }
+  startMatch(CHARS[app.myPick].id, CHARS[i].id)
+}
+
+// ---------------------------------------------------------------- VS 화면
+function drawVs() {
+  const g = app.game
+  drawStage(ctx, app.stage, app.t)
+  ctx.fillStyle = 'rgba(6,2,16,0.75)'
+  ctx.fillRect(0, 0, W, H)
+  const k = Math.min(1, app.vsT / 30)
+  const [a, b] = g.f
+  ctx.fillStyle = 'rgba(200,40,40,0.35)'
+  ctx.beginPath()
+  ctx.moveTo(0, 60)
+  ctx.lineTo(W / 2 + 40, 60)
+  ctx.lineTo(W / 2 - 40, 480)
+  ctx.lineTo(0, 480)
+  ctx.fill()
+  ctx.fillStyle = 'rgba(40,90,200,0.35)'
+  ctx.beginPath()
+  ctx.moveTo(W, 60)
+  ctx.lineTo(W / 2 + 40, 60)
+  ctx.lineTo(W / 2 - 40, 480)
+  ctx.lineTo(W, 480)
+  ctx.fill()
+  drawPortrait(ctx, a.ch, 240 - (1 - k) * 300, 460, 1.9, app.t, 1)
+  drawPortrait(ctx, b.ch, W - 240 + (1 - k) * 300, 460, 1.9, app.t + 1, -1)
+  bigText(ctx, 'VS', 280, '#ffd23f', 96)
+  text(a.ch.name, 240, 110, { size: 34, bold: true, align: 'center' })
+  text(a.ch.title, 240, 138, { size: 16, align: 'center', col: '#ffd0d0' })
+  text(b.ch.name, W - 240, 110, { size: 34, bold: true, align: 'center' })
+  text(b.ch.title, W - 240, 138, { size: 16, align: 'center', col: '#d0e0ff' })
+  const sub = app.mode === 'arcade' ? `${app.ladderPos + 1}번째 상대 / ${app.ladder.length}${app.ladderPos === app.ladder.length - 1 ? ' · 마지막 결전!' : ''}` : '대전'
+  text(sub, W / 2, 360, { size: 18, align: 'center', col: '#ffe9a8' })
+  text(`무대: ${STAGES[app.stage].name}`, W / 2, 388, { size: 15, align: 'center', col: '#c8c0e8' })
+}
+
+// ---------------------------------------------------------------- 싸움 화면
+function drawFight() {
+  const g = app.game
+  ctx.save()
+  if (g.shake > 0.5) ctx.translate((Math.random() - 0.5) * g.shake * 2, (Math.random() - 0.5) * g.shake * 2)
+  drawStage(ctx, app.stage, app.t)
+  // 공격 중인 사람을 위에 그린다
+  const order = [...g.f].sort((p, q) => (p.state === 'attack') - (q.state === 'attack'))
+  for (const f of order) drawFighter(ctx, f, app.t, g)
+  for (const p of g.proj) drawProjectile(ctx, p, app.t)
+  for (const e of g.fx) drawFx(ctx, e)
+  ctx.restore()
+  drawHud(ctx, g, app.names, app.t)
+  if (g.freeze > 0) {
+    drawSuperFlash(ctx, g, app.superName, app.superCol, app.t)
+    drawFighter(ctx, g.f[g.freezeBy], app.t, g)
+  }
+  // 라운드 글자
+  if (g.phase === 'intro') {
+    if (g.phaseT < 75) bigText(ctx, g.wins[0] === g.winsNeeded - 1 && g.wins[1] === g.winsNeeded - 1 ? 'FINAL ROUND' : `ROUND ${g.round}`, 250, '#ffd23f', 70)
+    else bigText(ctx, 'FIGHT!', 260, '#ff5a3a', 96)
+  } else if (g.phase === 'ko') bigText(ctx, 'K.O.', 260, '#ff3a3a', 110)
+  else if (g.phase === 'roundEnd' || g.phase === 'matchEnd') {
+    const w = g.roundWinner
+    const top = g.timeOver ? 'TIME OVER' : ''
+    if (top) bigText(ctx, top, 200, '#ff9a3a', 60)
+    bigText(ctx, w < 0 ? '무승부' : `${g.f[w].ch.name} 승리!`, 290, '#ffe46a', 56, w >= 0 && g.f[w].hp === g.f[w].maxHp ? 'PERFECT!' : '')
+  }
+  if (g.training) drawTrainingInfo(g)
+  if (app.tipT > 0 && !g.training) {
+    ctx.globalAlpha = Math.min(1, app.tipT / 60)
+    panel(150, 82, W - 300, 56, 0.82)
+    text('A/D 이동 · W 점프 · S 앉기 · 상대 반대쪽 누르기 = 막기', W / 2, 104, { size: 15, align: 'center', bold: true })
+    text('J 약 · K 강 · L 필살기 · 아래+L 대공 · 게이지 MAX면 U 초필살기 · Esc 일시정지', W / 2, 126, { size: 14, align: 'center', col: '#ffe9a8' })
+    ctx.globalAlpha = 1
+  }
+  if (app.showMoves) drawMoveList(g.f[0].ch, 0)
+  if (app.paused) drawPause()
+  if (g.phase === 'matchEnd' && g.phaseT > 60 && !app.paused) drawResult(g)
+}
+
+function drawTrainingInfo(g) {
+  const label = { dummy: '가만히 서 있기', guard: '모두 막기', cpu: 'CPU처럼 싸우기' }[app.dummy]
+  panel(W / 2 - 230, 74, 460, 46, 0.75)
+  text(`연습 모드 · 상대: ${label} (T로 바꾸기) · H 기술표 · Esc 메뉴`, W / 2, 102, { size: 14, align: 'center' })
+}
+
+function drawMoveList(ch, x0) {
+  const x = x0 + 30
+  panel(x, 130, 400, 300, 0.92)
+  text(`${ch.name}의 기술표`, x + 20, 162, { size: 20, bold: true, col: '#ffd23f' })
+  moveList(ch).forEach(([nm, key], i) => {
+    text(key, x + 20, 196 + i * 28, { size: 15, bold: true, col: '#ffe9a8' })
+    text(nm, x + 170, 196 + i * 28, { size: 15 })
+  })
+  text('H 또는 Esc로 닫기', x + 20, 418, { size: 12, col: '#a8a0c8' })
+}
+
+const PAUSE_ITEMS = () => [
+  ['계속하기', () => (app.paused = false)],
+  ['기술표 보기', () => {
+    app.paused = false
+    app.showMoves = true
+  }],
+  ...(app.mode === 'training' ? [['연습 상대 동작 바꾸기', cycleDummy]] : []),
+  ['캐릭터 다시 고르기', () => pickMode(app.mode)],
+  ['타이틀로', () => go('title')],
+]
+function cycleDummy() {
+  const order = ['dummy', 'guard', 'cpu']
+  app.dummy = order[(order.indexOf(app.dummy) + 1) % 3]
+  if (app.game && app.ai[1]) app.ai[1].mode = app.dummy
+  sfx.move()
+}
+function drawPause() {
+  ctx.fillStyle = 'rgba(4,2,12,0.6)'
+  ctx.fillRect(0, 0, W, H)
+  panel(W / 2 - 170, 120, 340, 300, 0.95)
+  text('일시정지', W / 2, 160, { size: 26, bold: true, align: 'center', col: '#ffd23f' })
+  PAUSE_ITEMS().forEach(([label, fn], i) => button(W / 2 - 130, 182 + i * 46, 260, 38, label, app.pauseSel === i, () => {
+    app.pauseSel = i
+    fn()
+  }))
+}
+
+// 경기 결과
+function resultItems(g) {
+  const won = g.winner === 0
+  if (app.mode === 'arcade') {
+    if (won) return [[app.ladderPos >= app.ladder.length - 1 ? '엔딩 보기' : '다음 상대로!', nextArcade], ['타이틀로', () => go('title')]]
+    return [['이어하기 (같은 상대와 다시)', () => {
+      app.continues++
+      startMatch(g.f[0].ch.id, g.f[1].ch.id)
+    }], ['캐릭터 다시 고르기', () => pickMode('arcade')], ['타이틀로', () => go('title')]]
+  }
+  return [['다시 한 판', () => startMatch(g.f[0].ch.id, g.f[1].ch.id)], ['캐릭터 다시 고르기', () => pickMode(app.mode)], ['타이틀로', () => go('title')]]
+}
+function drawResult(g) {
+  ctx.fillStyle = 'rgba(4,2,12,0.55)'
+  ctx.fillRect(0, 0, W, H)
+  const won = g.winner === 0
+  const title = app.mode === 'versus' ? `${g.winner === 0 ? '1P' : '2P'} ${g.f[g.winner].ch.name} 승리!` : won ? '승리!' : '패배…'
+  bigText(ctx, title, 170, won || app.mode === 'versus' ? '#ffd23f' : '#8aa0ff', 64)
+  const items = resultItems(g)
+  items.forEach(([label, fn], i) => button(W / 2 - 160, 230 + i * 52, 320, 44, label, app.resultSel === i, () => {
+    app.resultSel = i
+    fn()
+  }))
+  if (app.mode === 'arcade') text(`아케이드 ${app.ladderPos + 1} / ${app.ladder.length} 번째 상대 · 이어하기 ${app.continues}회`, W / 2, 400, { size: 14, align: 'center', col: '#c8c0e8' })
+}
+
+function nextArcade() {
+  const g = app.game
+  if (app.ladderPos >= app.ladder.length - 1) {
+    const me = g.f[0].ch
+    save.clears[me.id] = true
+    const newly = !save.bossUnlocked
+    save.bossUnlocked = true
+    writeSave()
+    app.endingNew = newly
+    app.endingChar = me
+    app.screen = 'ending'
+    app.endT = 0
+    sfx.win()
+    playMusic(5)
+    return
+  }
+  app.ladderPos++
+  startMatch(g.f[0].ch.id, app.ladder[app.ladderPos])
+}
+
+function drawEnding() {
+  backdrop()
+  const ch = app.endingChar
+  drawPortrait(ctx, ch, W / 2, 470, 2.1, app.t, 1, 'win')
+  bigText(ctx, '아케이드 클리어!', 110, '#ffd23f', 60)
+  text(`${ch.name}, 주먹왕 토너먼트 우승!`, W / 2, 156, { size: 22, bold: true, align: 'center' })
+  text(`이어하기 ${app.continues}회 · 난이도 ${diffName()}`, W / 2, 184, { size: 15, align: 'center', col: '#c8c0e8' })
+  if (app.endingNew) text('🔓 보스 "섀도"를 이제 고를 수 있어요!', W / 2, 214, { size: 18, bold: true, align: 'center', col: '#d8a0ff' })
+  button(W / 2 - 100, H - 70, 200, 44, '타이틀로', true, () => go('title'))
+}
+
+// ---------------------------------------------------------------- 키보드
+function confirmKey(code) {
+  return code === 'Enter' || code === 'Space' || code === 'KeyJ' || code === 'NumpadEnter'
+}
+function backKey(code) {
+  return code === 'Escape' || code === 'Backspace' || code === 'KeyK'
+}
+function upKey(c) {
+  return c === 'ArrowUp' || c === 'KeyW'
+}
+function downKey(c) {
+  return c === 'ArrowDown' || c === 'KeyS'
+}
+
+addEventListener('keydown', (e) => {
+  unlock()
+  const c = e.code
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote', 'Tab'].includes(c)) e.preventDefault()
+  held.add(c)
+  if (e.repeat) return
+  if (c === 'KeyM') {
+    document.getElementById('mute').textContent = toggleMute() ? '소리 끔' : '소리 켬'
+    return
+  }
+  const sc = app.screen
+  if (sc === 'title') {
+    const n = TITLE_ITEMS.length
+    if (upKey(c)) (app.menuSel = (app.menuSel + n - 1) % n), sfx.move()
+    else if (downKey(c)) (app.menuSel = (app.menuSel + 1) % n), sfx.move()
+    else if (TITLE_ITEMS[app.menuSel].diff && (c === 'ArrowLeft' || c === 'KeyA')) cycleDiff(-1)
+    else if (TITLE_ITEMS[app.menuSel].diff && (c === 'ArrowRight' || c === 'KeyD')) cycleDiff(1)
+    else if (confirmKey(c)) TITLE_ITEMS[app.menuSel].fn()
+  } else if (sc === 'help' || sc === 'ending') {
+    if (confirmKey(c) || backKey(c)) go('title')
+  } else if (sc === 'select') {
+    const twoP = app.mode === 'versus'
+    if (twoP) {
+      if (c === 'KeyA') movePick(0, -1)
+      else if (c === 'KeyD') movePick(0, 1)
+      else if (c === 'KeyJ' || c === 'Space') confirmPick(0)
+      else if (c === 'ArrowLeft') movePick(1, -1)
+      else if (c === 'ArrowRight') movePick(1, 1)
+      else if (c === 'Comma' || c === 'Numpad1' || c === 'Enter' || c === 'NumpadEnter') confirmPick(app.picked[0] ? 1 : 0)
+      else if (c === 'Escape' || c === 'Backspace') {
+        if (app.picked[1]) app.picked[1] = false
+        else if (app.picked[0]) app.picked[0] = false
+        else go('title')
+      }
+    } else {
+      if (c === 'ArrowLeft' || c === 'KeyA') movePick(0, -1)
+      else if (c === 'ArrowRight' || c === 'KeyD') movePick(0, 1)
+      else if (confirmKey(c)) confirmPick(0)
+      else if (backKey(c)) {
+        if (app.pickStep === 1) app.pickStep = 0
+        else go('title')
+      }
+    }
+  } else if (sc === 'vs') {
+    if (confirmKey(c)) app.vsT = 999
+  } else if (sc === 'fight') {
+    const g = app.game
+    if (g.phase === 'matchEnd' && g.phaseT > 60 && !app.paused) {
+      const items = resultItems(g)
+      if (upKey(c)) app.resultSel = (app.resultSel + items.length - 1) % items.length
+      else if (downKey(c)) app.resultSel = (app.resultSel + 1) % items.length
+      else if (c === 'Enter' || c === 'Space' || c === 'NumpadEnter') items[app.resultSel][1]()
+      return
+    }
+    if (app.showMoves && (c === 'Escape' || c === 'KeyH')) {
+      app.showMoves = false
+      return
+    }
+    if (app.paused) {
+      const items = PAUSE_ITEMS()
+      if (upKey(c)) (app.pauseSel = (app.pauseSel + items.length - 1) % items.length), sfx.move()
+      else if (downKey(c)) (app.pauseSel = (app.pauseSel + 1) % items.length), sfx.move()
+      else if (c === 'Enter' || c === 'Space') items[app.pauseSel][1]()
+      else if (c === 'Escape') app.paused = false
+      return
+    }
+    if (c === 'Escape' || c === 'Enter' || c === 'KeyP') {
+      app.paused = true
+      app.pauseSel = 0
+    } else if (c === 'KeyH') app.showMoves = !app.showMoves
+    else if (c === 'KeyT' && app.mode === 'training') cycleDummy()
+  }
+})
+addEventListener('keyup', (e) => held.delete(e.code))
+addEventListener('blur', () => held.clear())
+
+// 마우스·터치로 메뉴 누르기
+cv.addEventListener('pointerdown', (e) => {
+  unlock()
+  const r = cv.getBoundingClientRect()
+  const x = ((e.clientX - r.left) * W) / r.width
+  const y = ((e.clientY - r.top) * H) / r.height
+  if (app.screen === 'vs') {
+    app.vsT = 999
+    return
+  }
+  if (app.screen === 'fight' && !app.paused && !(app.game.phase === 'matchEnd' && app.game.phaseT > 60)) {
+    // 싸움 중 화면 위쪽을 누르면 일시정지
+    if (y < 80) {
+      app.paused = true
+      app.pauseSel = 0
+    }
+    return
+  }
+  for (let i = btns.length - 1; i >= 0; i--) {
+    const b = btns[i]
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      b.fn()
+      return
+    }
+  }
+})
+document.getElementById('mute').textContent = isMuted() ? '소리 끔' : '소리 켬'
+document.getElementById('mute').addEventListener('click', (e) => {
+  unlock()
+  e.currentTarget.textContent = toggleMute() ? '소리 끔' : '소리 켬'
+})
+
+// 터치 버튼
+const touchEl = document.getElementById('touch')
+const isTouch = matchMedia('(pointer: coarse)').matches
+for (const b of touchEl.querySelectorAll('button')) {
+  const k = b.dataset.k
+  const on = (e) => {
+    e.preventDefault()
+    unlock()
+    touch[k] = true
+    b.classList.add('on')
+  }
+  const off = (e) => {
+    e.preventDefault()
+    touch[k] = false
+    b.classList.remove('on')
+  }
+  b.addEventListener('pointerdown', on)
+  b.addEventListener('pointerup', off)
+  b.addEventListener('pointercancel', off)
+  b.addEventListener('pointerleave', off)
+}
+
+// ---------------------------------------------------------------- 진행
+function handleEvents(g) {
+  for (const e of g.events) {
+    if (e.type === 'hit') sfx.hit(e.heavy)
+    else if (e.type === 'block') sfx.block()
+    else if (e.type === 'swing') sfx.swing(e.heavy)
+    else if (e.type === 'special') sfx.special()
+    else if (e.type === 'proj') sfx.proj()
+    else if (e.type === 'super') {
+      sfx.super()
+      app.superName = e.name
+      app.superCol = g.f[e.side].ch.look.accent
+    } else if (e.type === 'jump') sfx.jump()
+    else if (e.type === 'land') sfx.land(e.heavy)
+    else if (e.type === 'throw') sfx.throwHit()
+    else if (e.type === 'clash') sfx.clash()
+    else if (e.type === 'teleport') sfx.teleport()
+    else if (e.type === 'quake') sfx.quake()
+    else if (e.type === 'armor') sfx.armor()
+    else if (e.type === 'ko') sfx.ko()
+    else if (e.type === 'round') sfx.round()
+    else if (e.type === 'fight') sfx.fight()
+    else if (e.type === 'matchEnd') {
+      const iWon = e.winner === 0 || app.mode === 'versus'
+      if (iWon) sfx.win()
+      else sfx.lose()
+      stopMusic()
+      if (!save.tutDone && app.mode !== 'versus') {
+        save.tutDone = true
+        writeSave()
+      }
+    }
+  }
+}
+
+function tick() {
+  if (app.screen === 'vs') {
+    app.vsT++
+    if (app.vsT === 2) sfx.select()
+    if (app.vsT > 110) {
+      app.screen = 'fight'
+      playMusic(app.stage)
+    }
+    return
+  }
+  if (app.screen !== 'fight' || app.paused || app.showMoves) return
+  const g = app.game
+  if (app.tipT > 0) app.tipT--
+  const one = app.mode !== 'versus'
+  let in1 = readInput(P1, one ? P1_ARROWS : null)
+  if (isTouch) for (const k of Object.keys(in1)) in1[k] = in1[k] || touch[k]
+  const in2 = app.ai[1] ? aiInput(app.ai[1], g.f[1], g.f[0], g) : readInput(P2)
+  step(g, [in1, in2])
+  handleEvents(g)
+}
+
+let last = performance.now()
+let acc = 0
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000)
+  last = now
+  app.t += dt
+  acc += dt
+  let n = 0
+  while (acc >= 1 / 60 && n < 5) {
+    tick()
+    acc -= 1 / 60
+    n++
+  }
+  btns = []
+  ctx.clearRect(0, 0, W, H)
+  if (app.screen === 'title') drawTitle()
+  else if (app.screen === 'help') drawHelp()
+  else if (app.screen === 'select') drawSelect()
+  else if (app.screen === 'vs') drawVs()
+  else if (app.screen === 'fight') drawFight()
+  else if (app.screen === 'ending') drawEnding()
+  touchEl.classList.toggle('on', isTouch && app.screen === 'fight' && !app.paused)
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+go('title')
+
+// 점검용
+window.__fight = { app, get game() { return app.game } }

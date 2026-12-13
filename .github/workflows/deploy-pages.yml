@@ -162,6 +162,13 @@ jobs:
         working-directory: side-shooter
       - run: mkdir -p dist/shmup && cp -r side-shooter/dist/. dist/shmup/
       - run: npm ci
+        working-directory: fighter
+      - run: npm test
+        working-directory: fighter
+      - run: npm run build -- --base=/angular_pc/fight/
+        working-directory: fighter
+      - run: mkdir -p dist/fight && cp -r fighter/dist/. dist/fight/
+      - run: npm ci
         working-directory: engine2d
       - run: npm test
         working-directory: engine2d
