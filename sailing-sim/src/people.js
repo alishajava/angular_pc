@@ -1,9 +1,9 @@
 // 항구 사람들: 항구마다 주인·상점 점원·선원·의뢰인 4명.
-// 초상화 그림은 public/portraits/<id>.png 에 넣고 PORTRAIT_FILES 에 id를 적으면 대화 화면에 뜬다.
+// 초상화 그림은 public/portraits/<id>.webp 에 넣고 PORTRAIT_FILES 에 id를 적으면 대화 화면에 뜬다.
 // (그림이 없으면 간단한 그림으로 대신 그린다)
 
 // 지금 들어 있는 그림 파일 (없는 파일을 불러 404가 나지 않도록 목록으로 관리)
-export const PORTRAIT_FILES = []
+export const PORTRAIT_FILES = ['marco', 'dora', 'toby', 'nora', 'isabella', 'felix', 'bjorn', 'adrian', 'haru', 'mina', 'kai', 'rosa']
 
 // look: 그림이 없을 때 쓰는 대체 그림 색 (hat이 null이면 모자 없음, long이면 긴 머리)
 export const PEOPLE = {

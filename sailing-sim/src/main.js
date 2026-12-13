@@ -179,6 +179,7 @@ function makeInitialState() {
     ...initCombatState(), // 바다 괴물·대포·작살·부스터
     bounty: null, // 괴물 퇴치 의뢰 { kind, need, got, reward, giverId, portId }
     bountyDone: {}, // 의뢰인별 완료 횟수
+    met: {}, // 만나서 대화한 사람 (인물 도감)
   }
 }
 let state = makeInitialState()
@@ -219,6 +220,7 @@ function snapshot() {
     harpoons: s.harpoons,
     bounty: s.bounty ? { ...s.bounty } : null,
     bountyDone: { ...s.bountyDone },
+    met: { ...s.met },
   }
 }
 function readSave() {
@@ -277,6 +279,7 @@ function loadGame() {
     harpoons: Number.isFinite(d.harpoons) ? d.harpoons : fresh.harpoons,
     bounty: d.bounty || null,
     bountyDone: d.bountyDone || {},
+    met: d.met || {},
     monsterSpawnAt: (d.elapsed || 0) + 6,
     dockedPortId: null,
     ui: null,
@@ -662,6 +665,7 @@ function setTab(tab) {
   if (ui.tab === tab) return
   ui.tab = tab
   ui.sel = 0
+  if (tab === 'talk') meet(PEOPLE[ui.portId][ui.person || 0])
   sfx.click()
 }
 function say(text) {
@@ -904,6 +908,12 @@ function ownerAction(i) {
 
 
 // ---------- 항구 사람들 ----------
+function meet(p) {
+  if (state.met[p.id]) return
+  state.met[p.id] = true
+  const n = Object.keys(state.met).length
+  showToast(`📖 인물 도감에 ${p.name} 등록! (${n}/12)`)
+}
 function personById(id) {
   for (const list of Object.values(PEOPLE)) for (const p of list) if (p.id === id) return p
   return null
@@ -918,6 +928,7 @@ function selectPerson(i) {
   ui.person = (i + list.length) % list.length
   ui.sel = 0
   const p = list[ui.person]
+  meet(p)
   say(p.role === 'owner' ? GREETINGS[ui.portId][Math.min(2, repLevel(ui.portId))] : p.greet)
   sfx.click()
 }
@@ -1246,14 +1257,16 @@ const TABS = [
   { id: 'talk', label: '대화', icon: '💬', rows: 3 },
   { id: 'yard', label: '정비', icon: '🔧', rows: 1 + 1 + UPGRADES.length },
   { id: 'arms', label: '무기고', icon: '⚔️', rows: WEAPON_UPGRADES.length + 1 },
+  { id: 'book', label: '도감', icon: '📖', rows: 1 },
 ]
 function rowCount(tab) {
-  return tab === 'market' ? GOODS.length : tab === 'talk' ? 3 : tab === 'arms' ? WEAPON_UPGRADES.length + 1 : 2 + UPGRADES.length
+  return tab === 'market' ? GOODS.length : tab === 'talk' ? 3 : tab === 'arms' ? WEAPON_UPGRADES.length + 1 : tab === 'book' ? 1 : 2 + UPGRADES.length
 }
 function activate(ui) {
   if (ui.tab === 'market') buyGood(GOODS[ui.sel].id)
   else if (ui.tab === 'talk') talkAction(ui.sel)
   else if (ui.tab === 'arms') armsAction(ui.sel)
+  else if (ui.tab === 'book') return
   else yardAction(ui.sel)
 }
 function armsAction(i) {
@@ -1285,6 +1298,7 @@ function handleMenuKey(e, key) {
   if (key === '2') return setTab('talk')
   if (key === '3') return setTab('yard')
   if (key === '4') return setTab('arms')
+  if (key === '5') return setTab('book')
   if (key === 'tab' || key === 'arrowright' || key === 'arrowleft') {
     const i = TABS.findIndex((t) => t.id === ui.tab)
     const d = key === 'arrowleft' ? -1 : 1
@@ -1325,11 +1339,11 @@ function wrapText(text, maxW, font) {
   if (line) lines.push(line)
   return lines
 }
-// 초상화 그림 (public/portraits/<id>.png). 목록에 있는 것만 불러온다.
+// 초상화 그림 (public/portraits/<id>.webp). 목록에 있는 것만 불러온다.
 const portraitImgs = {}
 for (const id of PORTRAIT_FILES) {
   const img = new Image()
-  img.src = `portraits/${id}.png`
+  img.src = `portraits/${id}.webp`
   portraitImgs[id] = img
 }
 function portraitReady(id) {
@@ -1466,16 +1480,16 @@ function drawPortMenu() {
   const ty = PY + 62
   TABS.forEach((tab, i) => {
     const active = ui.tab === tab.id
-    const x = PX + 20 + i * 136
-    ctx.fillStyle = active ? (tab.id === 'arms' ? '#9a3f3f' : '#2f6f9f') : 'rgba(255,255,255,0.07)'
+    const x = PX + 20 + i * 106
+    ctx.fillStyle = active ? (tab.id === 'arms' ? '#9a3f3f' : tab.id === 'book' ? '#7a5a2a' : '#2f6f9f') : 'rgba(255,255,255,0.07)'
     ctx.beginPath()
-    ctx.roundRect(x, ty, 128, 38, [10, 10, 0, 0])
+    ctx.roundRect(x, ty, 100, 38, [10, 10, 0, 0])
     ctx.fill()
     ctx.fillStyle = active ? '#fff' : 'rgba(255,255,255,0.65)'
-    ctx.font = 'bold 14px sans-serif'
+    ctx.font = 'bold 13px sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(`${tab.icon} ${tab.label} (${i + 1})`, x + 64, ty + 20)
-    hits.push({ x, y: ty, w: 128, h: 38, fn: () => setTab(tab.id) })
+    ctx.fillText(`${tab.icon} ${tab.label} ${i + 1}`, x + 50, ty + 20)
+    hits.push({ x, y: ty, w: 100, h: 38, fn: () => setTab(tab.id) })
   })
   ctx.fillStyle = '#2f6f9f'
   ctx.fillRect(PX + 20, ty + 38, PW - 40, 3)
@@ -1487,15 +1501,17 @@ function drawPortMenu() {
   if (ui.tab === 'market') drawMarketTab(port, ui, PX, cy, PW)
   else if (ui.tab === 'talk') drawTalkTab(port, ui, PX, cy, PW, t)
   else if (ui.tab === 'arms') drawArmsTab(port, ui, PX, cy, PW)
+  else if (ui.tab === 'book') drawBookTab(PX, cy, PW, t)
   else drawYardTab(port, ui, PX, cy, PW)
 
   ctx.textAlign = 'center'
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   ctx.font = '12px sans-serif'
-  const hint = ui.tab === 'market' ? '↑↓ 선택 · B/Enter 사기 · S 팔기 · X 모두 팔기 · 1/2/3 탭 · E/Esc 출항'
-    : ui.tab === 'talk' ? 'A/D 또는 클릭으로 대화 상대 바꾸기 · ↑↓ 선택 · Enter 고르기 · 1~4 탭 · E/Esc 출항'
-    : ui.tab === 'arms' ? '↑↓ 선택 · Enter 강화/구매 · 1~4 탭 · E/Esc 출항'
-    : '↑↓ 선택 · Enter 수리/강화 · 1~4 탭 · E/Esc 출항'
+  const hint = ui.tab === 'market' ? '↑↓ 선택 · B/Enter 사기 · S 팔기 · X 모두 팔기 · 1~5 탭 · E/Esc 출항'
+    : ui.tab === 'talk' ? 'A/D 또는 클릭으로 대화 상대 바꾸기 · ↑↓ 선택 · Enter 고르기 · 1~5 탭 · E/Esc 출항'
+    : ui.tab === 'arms' ? '↑↓ 선택 · Enter 강화/구매 · 1~5 탭 · E/Esc 출항'
+    : ui.tab === 'book' ? `만난 사람 ${Object.keys(state.met).length}/12 · 각 항구 대화 탭에서 이야기하면 등록돼요 · 1~5 탭 · E/Esc 출항`
+    : '↑↓ 선택 · Enter 수리/강화 · 1~5 탭 · E/Esc 출항'
   ctx.fillText(hint, PX + PW / 2, PY + PH - 14)
 }
 
@@ -1722,6 +1738,51 @@ function drawYardTab(port, ui, PX, y0, PW) {
   ctx.fillStyle = 'rgba(255,255,255,0.65)'
   const lv = repLevel(port.id)
   ctx.fillText(`수리비 개당 ${Math.round(REPAIR_COST_PER_HP * (1 - 0.03 * lv) * 10) / 10}G (친밀도 할인 ${lv * 3}%) · 선체 30% 미만이면 배가 새서 느려지고, 0이 되면 침몰합니다.`, PX + 24, y0 - 6 + rows.length * rowH + 12)
+}
+
+// 인물 도감: 만난 사람은 그림과 소개, 아직 못 만난 사람은 실루엣과 어느 항구에 있는지
+function drawBookTab(PX, y0, PW, t) {
+  const all = PORTS.flatMap((p) => PEOPLE[p.id].map((person) => ({ person, port: p })))
+  const cw = (PW - 40 - 3 * 10) / 4
+  const ch = 116
+  all.forEach(({ person, port }, i) => {
+    const x = PX + 20 + (i % 4) * (cw + 10)
+    const y = y0 - 8 + Math.floor(i / 4) * (ch + 6)
+    const known = state.met[person.id]
+    ctx.fillStyle = known ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.25)'
+    ctx.beginPath()
+    ctx.roundRect(x, y, cw, ch, 10)
+    ctx.fill()
+    if (known) drawPortrait(person, x + 6, y + 6, 84, ch - 12, t, 8)
+    else {
+      ctx.save()
+      ctx.beginPath()
+      ctx.roundRect(x + 6, y + 6, 84, ch - 12, 8)
+      ctx.clip()
+      ctx.fillStyle = '#1a2a3e'
+      ctx.fillRect(x + 6, y + 6, 84, ch - 12)
+      ctx.filter = 'blur(7px) brightness(0.3) grayscale(1)'
+      drawPortrait(person, x + 6, y + 6, 84, ch - 12, t, 8)
+      ctx.restore()
+      ctx.font = 'bold 26px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillStyle = 'rgba(255,255,255,0.6)'
+      ctx.fillText('?', x + 48, y + ch / 2)
+    }
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillStyle = known ? '#fff' : 'rgba(255,255,255,0.5)'
+    ctx.fillText(known ? person.name : '???', x + 98, y + 10)
+    ctx.font = '12px sans-serif'
+    ctx.fillStyle = known ? '#ffe9a8' : 'rgba(255,255,255,0.4)'
+    ctx.fillText(ROLE_LABEL[person.role], x + 98, y + 32)
+    ctx.fillStyle = known ? '#a8c4e0' : 'rgba(255,255,255,0.4)'
+    for (const [k, ln] of wrapText(known ? person.title : `${port.name}에 있다`, cw - 104, '12px sans-serif').slice(0, 2).entries()) ctx.fillText(ln, x + 98, y + 50 + k * 16)
+    ctx.fillStyle = 'rgba(255,255,255,0.45)'
+    ctx.font = '11px sans-serif'
+    if (known) ctx.fillText(`⚓ ${port.name}`, x + 98, y + ch - 22)
+  })
 }
 
 function drawArmsTab(port, ui, PX, y0, PW) {
