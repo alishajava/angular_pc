@@ -29,8 +29,6 @@ function onKeyDown(e) {
   if (key === 'i') showStats.value = !showStats.value
   if (key === 'm') toggleMusic()
   if (key === 'enter' && store.pendingPurchase) store.confirmPurchase()
-  if (key === 'p' && store.phase === 'town') store.saveProgress()
-  if (key === 'l') store.loadProgress()
   if (store.phase === 'intro') store.beginAdventure()
 }
 
@@ -76,7 +74,7 @@ function loop(time) {
   if (store.dialogueTimer > prevDialogueTimer) playPickup()
   prevDialogueTimer = store.dialogueTimer
 
-  const result = store.update(dt, buildInput())
+  const result = flow.paused ? null : store.update(dt, buildInput())
   if (result === 'enterDungeon') flow.goToDungeon()
   else if (result === 'enterTavern') flow.goToTavern()
   else if (result === 'enterForest') flow.goToForest('west')

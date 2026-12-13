@@ -63,7 +63,7 @@ function loop(time) {
   lastTime = time
   animTime += dt
 
-  const result = store.update(dt, buildInput())
+  const result = flow.paused ? null : store.update(dt, buildInput())
   if (store.conversation && !wasTalking) playPickup()
   wasTalking = !!store.conversation
   if (result === 'exit') flow.goToTown()

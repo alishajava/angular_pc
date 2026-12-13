@@ -247,9 +247,11 @@ export const useTownStore = defineStore('town', () => {
   // (새로 시작한 상태가 예전 저장을 덮어쓰지 않도록)
   const autosaveLinked = ref(!hasSave())
 
-  function saveProgress({ silent = false } = {}) {
+  // slot: 'auto' | 1 | 2 | 3, place: 저장한 장소(목록 요약용)
+  function saveProgress({ silent = false, slot = 'auto', place = 'town' } = {}) {
     const visitedTypes = interactables.filter((it) => it.visited).map((it) => it.type)
     const ok = writeSave({
+      place,
       coins: coins.value,
       bonusAttack: bonusAttack.value,
       bonusMaxHp: bonusMaxHp.value,
@@ -263,8 +265,8 @@ export const useTownStore = defineStore('town', () => {
       village2Quest: village2Quest.value,
       village2QuestBase: village2QuestBase.value,
       visitedTypes,
-    })
-    if (ok && !silent) autosaveLinked.value = true
+    }, slot)
+    if (ok && (!silent || slot !== 'auto')) autosaveLinked.value = true
     if (!silent) {
       dialogueSpeaker.value = '시스템'
       dialogueText.value = ok ? '진행 상태를 저장했습니다.' : '저장에 실패했습니다.'
@@ -273,13 +275,13 @@ export const useTownStore = defineStore('town', () => {
     return ok
   }
 
-  function autosave() {
+  function autosave(place = 'town') {
     if (!autosaveLinked.value) return false
-    return saveProgress({ silent: true })
+    return saveProgress({ silent: true, place })
   }
 
-  function loadProgress() {
-    const data = readSave()
+  function loadProgress(slot = 'auto') {
+    const data = readSave(slot)
     if (!data) {
       dialogueSpeaker.value = '시스템'
       dialogueText.value = '저장된 데이터가 없습니다.'

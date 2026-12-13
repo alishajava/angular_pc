@@ -29,8 +29,6 @@ function onKeyDown(e) {
   if (key === 'i') showStats.value = !showStats.value
   if (key === 'm') toggleMusic()
   if (key === 'enter' && store.pendingPurchase) store.confirmPurchase()
-  if (key === 'p') town.saveProgress()
-  if (key === 'l') town.loadProgress()
 }
 function onKeyUp(e) {
   heldKeys.delete(e.key.toLowerCase())
@@ -63,7 +61,7 @@ function loop(time) {
   animTime += dt
   if (store.dialogueTimer > prevDialogueTimer) playPickup()
   prevDialogueTimer = store.dialogueTimer
-  const result = store.update(dt, buildInput())
+  const result = flow.paused ? null : store.update(dt, buildInput())
   if (result === 'enterForest') {
     flow.goToForest('east')
     return

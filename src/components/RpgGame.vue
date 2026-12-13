@@ -205,7 +205,7 @@ function loop(time) {
   lastTime = time
   animTime += dt
 
-  store.update(dt, buildInput())
+  if (!flow.paused) store.update(dt, buildInput())
   if (store.exitTo) {
     // 숲길 끝에 닿았다: 서쪽 = 처음 마을, 동쪽 = 단풍마을
     const to = store.exitTo

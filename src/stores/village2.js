@@ -205,8 +205,8 @@ export const useVillage2Store = defineStore('village2', () => {
     }
 
     if (t === 'inn') {
-      town.saveProgress()
-      say('여관 주인', '먼 길 오셨군요. 푹 쉬고 가세요. (진행 상태가 저장되었습니다)')
+      town.saveProgress({ silent: true, place: 'village2' })
+      say('여관 주인', '먼 길 오셨군요. 푹 쉬고 가세요. (자동 저장 칸에 저장되었습니다 · P로 슬롯 저장)')
       return null
     }
 
