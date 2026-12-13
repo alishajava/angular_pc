@@ -76,6 +76,22 @@ const app = {
 }
 let btns = [] // 이번 프레임에 그린 클릭 영역
 
+// 이긴 캐릭터가 하는 한마디 / 아케이드 엔딩
+const QUOTES = {
+  kaito: ['바람은 멈추지 않는다. 나도 마찬가지다!', '좋은 승부였다. 다음엔 더 강해져서 와라.', '기본기가 곧 필살기다!'],
+  mira: ['그림자보다 느리면 나를 잡을 수 없어.', '어머, 벌써 끝났어?', '닌자는 소리 없이 이기는 법이지.'],
+  gordo: ['으하하! 곰의 포옹은 어땠나!', '힘이 곧 정의다! 다음 상대 나와라!', '배가 고프군. 고기 먹으러 가자!'],
+  lin: ['봉 끝이 닿는 곳까지가 내 영역이다.', '용은 서두르지 않는다.', '수련이 부족하군. 다시 오너라.'],
+  shade: ['빛이 있는 곳에 그림자가 있다… 영원히.', '어둠 앞에 무릎 꿇어라.', '흥미롭군. 하지만 아직 멀었다.'],
+}
+const ENDINGS = {
+  kaito: '토너먼트를 제패한 카이토는 상금을 마을 도장 수리에 쓰고, 다시 바람을 따라 수행 여행을 떠났다.',
+  mira: '우승 트로피를 손에 넣은 미라. 하지만 그녀의 진짜 목표는 섀도가 숨겨 둔 비밀 두루마리였다…!',
+  gordo: '고르도는 우승 상금으로 마을에 거대한 고깃집을 열었다. 오늘도 손님들에게 레슬링 기술을 자랑 중!',
+  lin: '린은 섀도를 쓰러뜨려 사원의 평화를 되찾았다. 이제 그녀는 청룡 봉술을 제자들에게 가르친다.',
+  shade: '모든 도전자를 쓰러뜨린 섀도. 그림자는 더욱 짙어지고… 새로운 도전자를 기다린다.',
+}
+
 const DIFF = [
   ['easy', '쉬움'],
   ['normal', '보통'],
@@ -94,8 +110,10 @@ function go(screen) {
 // ---------------------------------------------------------------- 경기 시작
 function startMatch(p1, p2) {
   const training = app.mode === 'training'
-  app.game = createGame({ p1, p2, training, winsNeeded: 2 })
-  const lvl = app.mode === 'arcade' && charById(p2).boss ? (app.diff === 'easy' ? 'normal' : 'hard') : app.diff
+  // 쉬움 난이도에서는 아케이드 보스를 조금 약하게 (체력·공격력 85%)
+  const bossEasy = app.mode === 'arcade' && charById(p2).boss && app.diff === 'easy'
+  app.game = createGame({ p1, p2, training, winsNeeded: 2, mods: [{}, bossEasy ? { hp: 0.85, dmg: 0.85 } : {}] })
+  const lvl = app.diff // 보스도 고른 난이도를 따른다 (보스는 원래 체력·힘이 더 세다)
   app.ai = [null, app.mode === 'versus' ? null : makeAI(lvl)]
   if (training) app.ai[1].mode = app.dummy
   app.stage = STAGE_OF[p2] ?? 0
@@ -237,13 +255,14 @@ function drawHelp() {
     ['필살기', 'L = 장풍류 · 앞+L = 돌진기 · 아래+L = 대공(무적)'],
     ['초필살기', '게이지가 MAX일 때 U   (V 도 돼요)'],
     ['잡기', '붙어서 J + K 동시에'],
+    ['대시 / 백스텝', '앞 방향을 빠르게 두 번 / 뒤 방향을 빠르게 두 번 (백스텝은 잠깐 무적)'],
     ['콤보', '약·강 공격이 맞는 순간 L 을 누르면 필살기로 이어져요'],
     ['2P (1P vs 2P)', '방향키 이동 · , . / ; (또는 숫자패드 1 2 3 0) 공격'],
     ['일시정지', 'Esc 또는 Enter · M 소리 끄기/켜기'],
   ]
   rows.forEach(([a, b], i) => {
-    text(a, 100, 118 + i * 38, { size: 17, bold: true, col: '#ffe9a8' })
-    text(b, 300, 118 + i * 38, { size: 16 })
+    text(a, 100, 112 + i * 34, { size: 16, bold: true, col: '#ffe9a8' })
+    text(b, 290, 112 + i * 34, { size: 15 })
   })
   button(W / 2 - 90, H - 82, 180, 40, '돌아가기', true, () => go('title'))
 }
@@ -295,6 +314,7 @@ function drawSelect() {
     if (s1) text(twoP ? '1P' : app.pickStep === 0 ? '나' : '', x + 14, y + 22, { size: 16, bold: true, col: '#ff7a7a' })
     if (s2) text(twoP ? '2P' : 'CPU', x + cw - 14, y + 22, { size: 16, bold: true, col: '#7ab8ff', align: 'right' })
     if ((twoP && app.picked[0] && app.pick[0] === i) || (twoP && app.picked[1] && app.pick[1] === i)) text('결정!', x + cw / 2, y + 140, { size: 14, bold: true, col: '#7af07a', align: 'center' })
+    if (save.clears[ch.id] && !locked) text('★ 클리어', x + cw - 10, y + 44, { size: 12, bold: true, col: '#ffd23f', align: 'right' })
     btns.push({ x, y, w: cw, h: 150, fn: () => clickChar(i) })
   })
   // 고른 캐릭터 설명 (1P 쪽 / 2P 쪽)
@@ -318,7 +338,7 @@ function drawSelect() {
         ctx.fillRect(x + 60, by, 160 * Math.min(1, v), 12)
       })
       if (!twoP) {
-        const ml = moveList(ch).slice(4)
+        const ml = moveList(ch).slice(5)
         ml.forEach(([nm, key], i) => text(`${key}  ${nm}`, x + 260, 388 + i * 20 + 10, { size: 13, col: '#e8e0ff' }))
       }
     }
@@ -415,7 +435,7 @@ function drawFight() {
   for (const p of g.proj) drawProjectile(ctx, p, app.t)
   for (const e of g.fx) drawFx(ctx, e)
   ctx.restore()
-  drawHud(ctx, g, app.names, app.t)
+  drawHud(ctx, g, app.names, app.t, app.mode === 'versus' ? ['U', ';'] : ['U', ''])
   if (g.freeze > 0) {
     drawSuperFlash(ctx, g, app.superName, app.superCol, app.t)
     drawFighter(ctx, g.f[g.freezeBy], app.t, g)
@@ -425,7 +445,7 @@ function drawFight() {
     if (g.phaseT < 75) bigText(ctx, g.wins[0] === g.winsNeeded - 1 && g.wins[1] === g.winsNeeded - 1 ? 'FINAL ROUND' : `ROUND ${g.round}`, 250, '#ffd23f', 70)
     else bigText(ctx, 'FIGHT!', 260, '#ff5a3a', 96)
   } else if (g.phase === 'ko') bigText(ctx, 'K.O.', 260, '#ff3a3a', 110)
-  else if (g.phase === 'roundEnd' || g.phase === 'matchEnd') {
+  else if (g.phase === 'roundEnd' || (g.phase === 'matchEnd' && g.phaseT <= 60)) {
     const w = g.roundWinner
     const top = g.timeOver ? 'TIME OVER' : ''
     if (top) bigText(ctx, top, 200, '#ff9a3a', 60)
@@ -444,7 +464,30 @@ function drawFight() {
   if (g.phase === 'matchEnd' && g.phaseT > 60 && !app.paused) drawResult(g)
 }
 
+// 연습 모드 입력 기록: 방향(상대 쪽이 →) + 버튼
+const inputLog = []
+function recordInput(inp, facing) {
+  const fwd = facing > 0 ? inp.right : inp.left
+  const back = facing > 0 ? inp.left : inp.right
+  const v = inp.up ? 1 : inp.down ? -1 : 0
+  const h = fwd ? 1 : back ? -1 : 0
+  const arrow = { '1,0': '↑', '1,1': '↗', '0,1': '→', '-1,1': '↘', '-1,0': '↓', '-1,-1': '↙', '0,-1': '←', '1,-1': '↖' }[`${v},${h}`] || '·'
+  const b = [inp.lp && '약', inp.hp && '강', inp.sp && '필살', inp.su && '초필'].filter(Boolean).join('+')
+  const key = arrow + (b ? ' ' + b : '')
+  const top = inputLog[0]
+  if (top && top.key === key) top.n++
+  else {
+    inputLog.unshift({ key, n: 1 })
+    if (inputLog.length > 14) inputLog.pop()
+  }
+}
+function drawInputLog() {
+  panel(10, 140, 112, 18 + inputLog.length * 20, 0.6)
+  inputLog.forEach((e, i) => text(`${e.key}`, 22, 160 + i * 20, { size: 14, col: i === 0 ? '#fff' : '#b8b0d8', bold: e.key.includes(' ') }))
+}
+
 function drawTrainingInfo(g) {
+  drawInputLog()
   const label = { dummy: '가만히 서 있기', guard: '모두 막기', cpu: 'CPU처럼 싸우기' }[app.dummy]
   panel(W / 2 - 230, 74, 460, 46, 0.75)
   text(`연습 모드 · 상대: ${label} (T로 바꾸기) · H 기술표 · Esc 메뉴`, W / 2, 102, { size: 14, align: 'center' })
@@ -452,13 +495,13 @@ function drawTrainingInfo(g) {
 
 function drawMoveList(ch, x0) {
   const x = x0 + 30
-  panel(x, 130, 400, 300, 0.92)
-  text(`${ch.name}의 기술표`, x + 20, 162, { size: 20, bold: true, col: '#ffd23f' })
+  panel(x, 120, 400, 330, 0.92)
+  text(`${ch.name}의 기술표`, x + 20, 152, { size: 20, bold: true, col: '#ffd23f' })
   moveList(ch).forEach(([nm, key], i) => {
-    text(key, x + 20, 196 + i * 28, { size: 15, bold: true, col: '#ffe9a8' })
-    text(nm, x + 170, 196 + i * 28, { size: 15 })
+    text(key, x + 20, 184 + i * 28, { size: 15, bold: true, col: '#ffe9a8' })
+    text(nm, x + 170, 184 + i * 28, { size: 15 })
   })
-  text('H 또는 Esc로 닫기', x + 20, 418, { size: 12, col: '#a8a0c8' })
+  text('H 또는 Esc로 닫기', x + 20, 440, { size: 12, col: '#a8a0c8' })
 }
 
 const PAUSE_ITEMS = () => [
@@ -512,6 +555,15 @@ function drawResult(g) {
     fn()
   }))
   if (app.mode === 'arcade') text(`아케이드 ${app.ladderPos + 1} / ${app.ladder.length} 번째 상대 · 이어하기 ${app.continues}회`, W / 2, 400, { size: 14, align: 'center', col: '#c8c0e8' })
+  // 이긴 사람의 한마디
+  const wch = g.f[g.winner].ch
+  if (!app.quote || app.quoteFor !== g) {
+    const list = QUOTES[wch.id] || ['']
+    app.quote = list[Math.floor(Math.random() * list.length)]
+    app.quoteFor = g
+  }
+  panel(W / 2 - 300, 420, 600, 50, 0.85)
+  text(`${wch.name}: "${app.quote}"`, W / 2, 451, { size: 16, align: 'center', col: '#fff4d0' })
 }
 
 function nextArcade() {
@@ -541,7 +593,9 @@ function drawEnding() {
   bigText(ctx, '아케이드 클리어!', 110, '#ffd23f', 60)
   text(`${ch.name}, 주먹왕 토너먼트 우승!`, W / 2, 156, { size: 22, bold: true, align: 'center' })
   text(`이어하기 ${app.continues}회 · 난이도 ${diffName()}`, W / 2, 184, { size: 15, align: 'center', col: '#c8c0e8' })
-  if (app.endingNew) text('🔓 보스 "섀도"를 이제 고를 수 있어요!', W / 2, 214, { size: 18, bold: true, align: 'center', col: '#d8a0ff' })
+  panel(W / 2 - 330, 200, 660, 64, 0.82)
+  wrap(ENDINGS[ch.id] || '', W / 2 - 310, 226, 620, 22, { size: 15 })
+  if (app.endingNew) text('🔓 보스 "섀도"를 이제 고를 수 있어요!', W / 2, 292, { size: 18, bold: true, align: 'center', col: '#d8a0ff' })
   button(W / 2 - 100, H - 70, 200, 44, '타이틀로', true, () => go('title'))
 }
 
@@ -633,7 +687,14 @@ addEventListener('keydown', (e) => {
   }
 })
 addEventListener('keyup', (e) => held.delete(e.code))
-addEventListener('blur', () => held.clear())
+addEventListener('blur', () => {
+  held.clear()
+  // 다른 창으로 가면 싸움을 잠깐 멈춘다
+  if (app.screen === 'fight' && app.game && app.game.phase !== 'matchEnd' && !app.paused) {
+    app.paused = true
+    app.pauseSel = 0
+  }
+})
 
 // 마우스·터치로 메뉴 누르기
 cv.addEventListener('pointerdown', (e) => {
@@ -708,6 +769,8 @@ function handleEvents(g) {
     else if (e.type === 'teleport') sfx.teleport()
     else if (e.type === 'quake') sfx.quake()
     else if (e.type === 'armor') sfx.armor()
+    else if (e.type === 'counter') sfx.counter()
+    else if (e.type === 'dash') sfx.swing(false)
     else if (e.type === 'ko') sfx.ko()
     else if (e.type === 'round') sfx.round()
     else if (e.type === 'fight') sfx.fight()
@@ -742,6 +805,7 @@ function tick() {
   if (isTouch) for (const k of Object.keys(in1)) in1[k] = in1[k] || touch[k]
   const in2 = app.ai[1] ? aiInput(app.ai[1], g.f[1], g.f[0], g) : readInput(P2)
   step(g, [in1, in2])
+  if (g.training) recordInput(in1, g.f[0].facing)
   handleEvents(g)
 }
 

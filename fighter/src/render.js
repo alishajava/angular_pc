@@ -36,6 +36,8 @@ const P = {
   cblock: { lean: 0.15, fa: [1.1, 2.7], ba: [0.9, 2.6], fl: [1.15, -0.35], bl: [0.55, -0.95] },
   win: { lean: 0, fa: [3.05, 3.1], ba: [0.3, 0.5], fl: [0.15, 0], bl: [-0.15, 0] },
   fall: { lean: -0.6, fa: [2.0, 2.4], ba: [1.6, 2.0], fl: [1.0, 0.6], bl: [0.6, 0.2], hy: 80 },
+  run: { lean: 0.55, fa: [0.4, 1.6], ba: [-0.6, 0.9], fl: [1.0, 0.2], bl: [-0.7, -0.9], hy: 78 },
+  backstep: { lean: -0.35, fa: [1.0, 2.6], ba: [0.7, 2.4], fl: [0.6, 0.1], bl: [-0.2, -0.6], dy: -10 },
   lie: { lean: 0, fa: [0.5, 0.8], ba: [0.25, 0.5], fl: [0.08, 0.06], bl: [-0.04, 0], hy: 88 },
 }
 
@@ -88,6 +90,10 @@ function poseOf(f, time) {
     }
     case 'crouch':
       return { pose: P.crouch, rot: 0 }
+    case 'dash':
+      return { pose: lerpPose(P.run, P.idle, Math.max(0, (f.t - 10) / 6)), rot: 0 }
+    case 'backstep':
+      return { pose: lerpPose(P.backstep, P.idle, Math.max(0, (f.t - 12) / 6)), rot: 0 }
     case 'land':
       return { pose: lerpPose(P.idle, P.crouch, 0.6), rot: 0 }
     case 'jump':
@@ -829,6 +835,16 @@ export function drawFx(ctx, e) {
       ctx.arc(e.x + Math.cos(a) * k * 40, e.y + Math.sin(a) * k * 50, 14 - k * 8, 0, TAU)
       ctx.fill()
     }
+  } else if (e.type === 'text') {
+    ctx.globalAlpha = Math.max(0, 1 - Math.max(0, k - 0.6) / 0.4)
+    ctx.font = 'italic 900 26px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.lineWidth = 6
+    ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+    const y = e.y - k * 20
+    ctx.strokeText(e.text, e.x, y)
+    ctx.fillStyle = e.col
+    ctx.fillText(e.text, e.x, y)
   } else if (e.type === 'quake') {
     ctx.strokeStyle = '#ffcf5a'
     ctx.lineWidth = 6
@@ -855,7 +871,7 @@ function bar(ctx, x, y, w, h, ratio, col, right) {
   ctx.fillRect(right ? x + w - fw : x, y, fw, h)
 }
 
-export function drawHud(ctx, s, names, time) {
+export function drawHud(ctx, s, names, time, superKeys = ['U', 'U']) {
   const [a, b] = s.f
   // 받은 피해가 천천히 줄어드는 빨간 막대용
   for (const f of s.f) {
@@ -894,8 +910,9 @@ export function drawHud(ctx, s, names, time) {
     ctx.font = 'bold 13px sans-serif'
     ctx.textAlign = right ? 'right' : 'left'
     ctx.fillStyle = full ? (Math.floor(time * 6) % 2 ? '#fff' : '#7af0ff') : '#cfe8ff'
-    ctx.strokeText(full ? '초필살기 MAX! (U)' : '초필살기', right ? mx + 200 : mx, H - 40)
-    ctx.fillText(full ? '초필살기 MAX! (U)' : '초필살기', right ? mx + 200 : mx, H - 40)
+    const lbl = full ? `초필살기 MAX!${superKeys[f.side] ? ` (${superKeys[f.side]})` : ''}` : '초필살기'
+    ctx.strokeText(lbl, right ? mx + 200 : mx, H - 40)
+    ctx.fillText(lbl, right ? mx + 200 : mx, H - 40)
     // 콤보
     if (f.combo >= 2 && f.comboShow > 0) {
       ctx.font = 'bold 34px sans-serif'

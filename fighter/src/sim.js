@@ -15,9 +15,12 @@ export function setRng(fn) {
   rng = fn || Math.random
 }
 
-export function makeFighter(chId, side) {
+// mod: { hp: 체력 배율, dmg: 공격력 배율 } — 쉬움 난이도의 보스처럼 조금 약하게 만들 때
+export function makeFighter(chId, side, mod = {}) {
   const ch = charById(chId)
+  const hp = Math.round(ch.hp * (mod.hp || 1))
   return {
+    dmgScale: mod.dmg || 1,
     ch,
     side,
     x: side === 0 ? 330 : 630,
@@ -25,8 +28,8 @@ export function makeFighter(chId, side) {
     vx: 0,
     vy: 0,
     facing: side === 0 ? 1 : -1,
-    hp: ch.hp,
-    maxHp: ch.hp,
+    hp,
+    maxHp: hp,
     meter: 0,
     state: 'idle', // idle walk crouch jump land attack hit block kd getup ko win
     t: 0,
@@ -50,7 +53,8 @@ export function makeFighter(chId, side) {
     flash: 0,
     inp: {},
     prev: {},
-    buf: { lp: 0, hp: 0, sp: 0, su: 0 },
+    buf: { lp: 0, hp: 0, sp: 0, su: 0, dashF: 0, dashB: 0 },
+    taps: { left: -99, right: -99 }, // 방향키를 마지막으로 누른 프레임 (두 번 빠르게 = 대시)
     backHeld: false,
   }
 }
@@ -58,7 +62,8 @@ export function makeFighter(chId, side) {
 // opts: { p1, p2 (캐릭터 id), winsNeeded, training }
 export function createGame(opts) {
   return {
-    f: [makeFighter(opts.p1, 0), makeFighter(opts.p2, 1)],
+    f: [makeFighter(opts.p1, 0, (opts.mods || [])[0]), makeFighter(opts.p2, 1, (opts.mods || [])[1])],
+    mods: opts.mods || [{}, {}],
     proj: [],
     fx: [],
     events: [],
@@ -183,7 +188,7 @@ function applyHit(s, att, def, mv, isProj, at) {
       def.crouching = low
       def.blockstun = mv.blockstun || 10
       def.move = null
-      const chip = special ? Math.round(mv.dmg * att.ch.dmgMul * 0.12) : 0
+      const chip = special ? Math.round(mv.dmg * att.ch.dmgMul * att.dmgScale * 0.12) : 0
       if (chip) def.hp = Math.max(1, def.hp - chip)
       def.vx = att.facing * (mv.push || 4) * 0.9
       if (def.x < WALL_L + 24 || def.x > WALL_R - 24) att.vx = -att.facing * (mv.push || 4) * 0.8
@@ -198,7 +203,7 @@ function applyHit(s, att, def, mv, isProj, at) {
   // 버티기(아머): 돌진 중 한 번은 맞아도 밀고 들어간다
   if (def.state === 'attack' && def.armor > 0 && def.move && def.mt <= def.move.startup + def.move.active && mv.height !== 'grab') {
     def.armor--
-    const d = Math.round(mv.dmg * att.ch.dmgMul * 0.6)
+    const d = Math.round(mv.dmg * att.ch.dmgMul * att.dmgScale * 0.6)
     def.hp = Math.max(0, def.hp - d)
     def.flash = 10
     s.hitstop = Math.max(s.hitstop, 6)
@@ -207,7 +212,8 @@ function applyHit(s, att, def, mv, isProj, at) {
     checkKO(s, att, def)
     return true
   }
-  // 맞음
+  // 맞음. 상대가 기술을 내려는 순간(시작 프레임)에 맞히면 카운터: 피해·경직 증가
+  const counter = def.state === 'attack' && def.move && def.mt <= def.move.startup && !mv.hits
   const juggle = def.state === 'hit'
   if (juggle) att.combo++
   else {
@@ -215,7 +221,11 @@ function applyHit(s, att, def, mv, isProj, at) {
     att.comboDmg = 0
   }
   const scale = Math.max(0.35, 1 - 0.1 * (att.combo - 1))
-  const dmg = Math.max(1, Math.round(mv.dmg * att.ch.dmgMul * scale))
+  const dmg = Math.max(1, Math.round(mv.dmg * att.ch.dmgMul * att.dmgScale * scale * (counter ? 1.25 : 1)))
+  if (counter) {
+    s.fx.push({ type: 'text', text: 'COUNTER!', x: def.x, y: def.y - 200 * sz(def), t: 0, dur: 45, col: '#ff6a3a' })
+    ev(s, 'counter', { side: att.side })
+  }
   def.hp = Math.max(0, def.hp - dmg)
   att.comboDmg += dmg
   att.comboShow = 90
@@ -227,7 +237,7 @@ function applyHit(s, att, def, mv, isProj, at) {
   if (kd) knockDown(def, att.facing)
   else {
     def.state = 'hit'
-    def.hitstun = mv.hitstun || 14
+    def.hitstun = (mv.hitstun || 14) + (counter ? 6 : 0)
     def.vx = att.facing * (mv.push || 5)
     def.move = null
   }
@@ -246,7 +256,7 @@ function doGrab(s, f, o, mv) {
     ev(s, 'whiff', { side: f.side })
     return
   }
-  const dmg = Math.round(mv.dmg * f.ch.dmgMul)
+  const dmg = Math.round(mv.dmg * f.ch.dmgMul * f.dmgScale)
   o.hp = Math.max(0, o.hp - dmg)
   f.connected = true
   f.meter = Math.min(100, f.meter + 10)
@@ -326,6 +336,24 @@ function updateFighter(s, f, o) {
     case 'getup':
       if (f.t >= 16) f.state = 'idle'
       return
+    case 'dash': {
+      // 앞으로 빠르게 달려든다. 중간부터는 공격으로 끊을 수 있다
+      const k = Math.max(0, 1 - f.t / 16)
+      f.x += f.facing * (f.ch.walk * 2.7 + 2) * k
+      if (f.t >= 6 && (pressed(f, 'lp') || pressed(f, 'hp') || pressed(f, 'sp'))) {
+        f.state = 'idle'
+        break
+      }
+      if (f.t >= 16) f.state = 'idle'
+      return
+    }
+    case 'backstep': {
+      // 뒤로 훌쩍 물러난다. 처음 몇 프레임은 무적
+      const k = Math.max(0, 1 - f.t / 18)
+      f.x -= f.facing * (f.ch.back * 2.8 + 2) * k
+      if (f.t >= 18) f.state = 'idle'
+      return
+    }
     case 'win':
       return
     case 'attack':
@@ -380,6 +408,24 @@ function updateFighter(s, f, o) {
     f.vy = -f.ch.jumpV
     f.vx = (fwd ? f.ch.jumpX : back ? -f.ch.jumpX : 0) * f.facing
     ev(s, 'jump', { side: f.side })
+    return
+  }
+  if (f.buf.dashF > 0 && fwd) {
+    consume(f, 'dashF')
+    f.state = 'dash'
+    f.t = 0
+    f.crouching = false
+    s.fx.push({ type: 'dust', x: f.x - f.facing * 20, y: GROUND, t: 0, dur: 14 })
+    ev(s, 'dash', { side: f.side })
+    return
+  }
+  if (f.buf.dashB > 0 && back) {
+    consume(f, 'dashB')
+    f.state = 'backstep'
+    f.t = 0
+    f.invul = Math.max(f.invul, 8)
+    f.crouching = false
+    ev(s, 'dash', { side: f.side })
     return
   }
   if (inp.down) {
@@ -584,7 +630,7 @@ function resetRound(s) {
   const [a, b] = s.f
   for (const f of s.f) {
     const meter = f.meter
-    Object.assign(f, makeFighter(f.ch.id, f.side), { meter })
+    Object.assign(f, makeFighter(f.ch.id, f.side, s.mods[f.side]), { meter })
   }
   a.x = 330
   b.x = 630
@@ -671,6 +717,15 @@ export function step(s, inputs) {
   s.f.forEach((f, i) => {
     const inp = inputs[i] || {}
     for (const k of ['lp', 'hp', 'sp', 'su']) if (inp[k] && !f.prev[k]) f.buf[k] = BUF
+    for (const d of ['left', 'right']) {
+      if (inp[d] && !f.prev[d]) {
+        if (s.frame - f.taps[d] <= 14) {
+          const fwdKey = f.facing > 0 ? 'right' : 'left'
+          f.buf[d === fwdKey ? 'dashF' : 'dashB'] = 6
+        }
+        f.taps[d] = s.frame
+      }
+    }
     f.prev = { ...inp }
     f.inp = inp
   })
@@ -688,7 +743,7 @@ export function step(s, inputs) {
     s.phaseT++
     return
   }
-  for (const f of s.f) for (const k of ['lp', 'hp', 'sp', 'su']) if (f.buf[k] > 0) f.buf[k]--
+  for (const f of s.f) for (const k of ['lp', 'hp', 'sp', 'su', 'dashF', 'dashB']) if (f.buf[k] > 0) f.buf[k]--
   const [a, b] = s.f
   updateFighter(s, a, b)
   updateFighter(s, b, a)

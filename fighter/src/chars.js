@@ -97,6 +97,7 @@ export function moveList(ch) {
     ['강 공격', 'K'],
     ['앉아서 강 공격 (다리 후리기)', 'S + K'],
     ['잡기 (가까이서)', 'J + K 동시'],
+    ['대시 / 백스텝', '앞앞 / 뒤뒤 (빠르게 두 번)'],
     [m.spN.name, 'L'],
     [m.spF.name, '앞 + L'],
     [m.spD.name, '아래 + L (대공)'],

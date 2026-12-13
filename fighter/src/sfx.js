@@ -100,6 +100,10 @@ export const sfx = {
     noise(0.9, { vol: 0.5, freq: 200 })
     tone(60, 0.8, { type: 'sawtooth', vol: 0.12, to: 30 })
   },
+  counter: () => {
+    tone(1200, 0.09, { type: 'square', vol: 0.08 })
+    tone(1600, 0.12, { type: 'square', vol: 0.07, delay: 0.07 })
+  },
   armor: () => tone(600, 0.08, { type: 'square', vol: 0.08, to: 400 }),
   ko: () => {
     noise(0.8, { vol: 0.5, freq: 600 })

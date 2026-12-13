@@ -116,4 +116,34 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   }
   assert.ok(thrown, 'command grab works')
 }
+// 5) 대시(앞앞)·백스텝(뒤뒤)·카운터
+{
+  setRng(rng(3))
+  const s6 = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  const x0 = s6.f[0].x
+  const seq = [1, 0, 0, 1] // 앞(오른쪽)을 두 번 빠르게
+  let dashed = false
+  for (let i = 0; i < 30; i++) {
+    step(s6, [{ ...idle, right: !!seq[i] }, idle])
+    if (s6.f[0].state === 'dash') dashed = true
+  }
+  assert.ok(dashed && s6.f[0].x - x0 > 40, `double tap forward dashes (moved ${Math.round(s6.f[0].x - x0)})`)
+  const s7 = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  let stepped = false
+  for (let i = 0; i < 10; i++) {
+    step(s7, [{ ...idle, left: !!seq[i] }, idle])
+    if (s7.f[0].state === 'backstep' && s7.f[0].invul > 0) stepped = true
+  }
+  assert.ok(stepped, 'double tap back = invincible backstep')
+  // 상대가 강 공격을 시작하는 순간 약 공격을 맞히면 카운터
+  const s8 = createGame({ p1: 'mira', p2: 'gordo', training: true })
+  s8.f[0].x = 440
+  s8.f[1].x = 500
+  let counter = false
+  for (let i = 0; i < 30; i++) {
+    step(s8, [{ ...idle, lp: i === 1 }, { ...idle, hp: i === 0 }])
+    if (s8.events.some((e) => e.type === 'counter')) counter = true
+  }
+  assert.ok(counter, 'hitting during startup is a counter hit')
+}
 console.log('fighter ok')
