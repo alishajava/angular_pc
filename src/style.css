@@ -24,3 +24,19 @@ h1 {
   color: #ffe066;
   text-shadow: 0 2px 12px rgba(255, 200, 80, 0.35);
 }
+
+/* 낮은 화면(노트북 등)에서도 스크롤 없이 게임이 한 화면에 들어오게: 캔버스 높이를 창 높이에 맞춘다 */
+main canvas {
+  max-height: calc(100dvh - 190px);
+  width: auto;
+}
+@media (max-height: 820px) {
+  main {
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+  h1 {
+    margin-bottom: 0.4rem;
+    font-size: 1.3rem;
+  }
+}

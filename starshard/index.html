@@ -435,6 +435,7 @@ SaveBackup.start()
 <!--SITENAV:BEGIN--><script>window.SITENAV_CFG = {"landscape": true, "name": "별조각 서바이버"};
 /* SITENAV — 모든 앱 공통: 게임 목록으로 돌아가는 버튼(잠깐 보였다가 숨고, 마우스를 화면 맨 위에 대면 다시 나온다)
  * + 한글 입력 상태에서도 게임 키가 먹게 고쳐 주기
+ * + 휴대폰: 게임 화면을 크게 맞추고, 키보드가 필요한 게임엔 화면 버튼(방향 패드 + 행동 버튼)
  * + 가로 화면 게임을 휴대폰 세로로 볼 때 "가로로 돌려 주세요" 안내. (원본: shared/sitenav.js, shared/inline-sitenav.py 가 각 앱에 넣는다) */
 (function () {
   if (window.__sitenav) return
@@ -476,7 +477,111 @@ SaveBackup.start()
   addEventListener('keydown', fixKey, true)
   addEventListener('keyup', fixKey, true)
   function ready(fn) { if (document.body) fn(); else document.addEventListener('DOMContentLoaded', fn) }
+  // ---- 휴대폰: 게임 화면을 크게(cfg.fitCss) + 키보드가 필요한 게임에 화면 버튼(cfg.pad) ----
+  var touchDev = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches)
+  if (touchDev) document.documentElement.classList.add('sn-touch')
+  if (touchDev && cfg.fitCss) {
+    var fs = document.createElement('style')
+    fs.textContent = cfg.fitCss
+    document.head.appendChild(fs)
+  }
+  var KEYMAP = { Enter: ['Enter', 'Enter', 13], Escape: ['Escape', 'Escape', 27], Space: [' ', 'Space', 32], Shift: ['Shift', 'ShiftLeft', 16],
+    ArrowUp: ['ArrowUp', 'ArrowUp', 38], ArrowDown: ['ArrowDown', 'ArrowDown', 40], ArrowLeft: ['ArrowLeft', 'ArrowLeft', 37], ArrowRight: ['ArrowRight', 'ArrowRight', 39] }
+  function keyOf(name) {
+    if (KEYMAP[name]) return KEYMAP[name]
+    var c = name.toUpperCase()
+    return [name.toLowerCase(), 'Key' + c, c.charCodeAt(0)]
+  }
+  function sendKey(type, k) {
+    var ev = new KeyboardEvent(type, { key: k[0], code: k[1], bubbles: true, cancelable: true })
+    try {
+      Object.defineProperty(ev, 'keyCode', { value: k[2] })
+      Object.defineProperty(ev, 'which', { value: k[2] })
+    } catch (e) { /* noop */ }
+    ;(document.body || document).dispatchEvent(ev)
+  }
+  function buildPad(p) {
+    var pcss = '#sn-pad{position:fixed;inset:0;pointer-events:none;z-index:2147482000;font-family:system-ui,"Malgun Gothic",sans-serif}' +
+      '#sn-pad .dp{position:absolute;left:14px;bottom:14px;width:132px;height:132px;border-radius:50%;background:rgba(20,20,40,.32);border:2px solid rgba(255,255,255,.35);pointer-events:auto;touch-action:none}' +
+      '#sn-pad .dp i{position:absolute;color:rgba(255,255,255,.7);font:700 16px sans-serif;font-style:normal;transform:translate(-50%,-50%)}' +
+      '#sn-pad .kn{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,255,255,.38);transition:transform .05s}' +
+      '#sn-pad .bs{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:row-reverse;flex-wrap:wrap-reverse;gap:8px;max-width:214px;pointer-events:none}' +
+      '#sn-pad .b{pointer-events:auto;touch-action:none;width:64px;height:64px;border-radius:50%;border:2px solid rgba(255,255,255,.42);background:rgba(30,20,60,.42);color:#fff;font:700 13px/1.1 system-ui,"Malgun Gothic",sans-serif;display:flex;align-items:center;justify-content:center;text-align:center;user-select:none;-webkit-user-select:none;white-space:pre-line}' +
+      '#sn-pad .b.on{background:rgba(255,210,63,.7);color:#222}' +
+      '#sn-pad .tg{position:absolute;left:14px;bottom:152px;pointer-events:auto;font:600 11px system-ui,sans-serif;padding:4px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(10,10,30,.55);color:#ddd}' +
+      '#sn-pad.off .dp,#sn-pad.off .bs{display:none}#sn-pad.off .tg{bottom:14px}'
+    var st2 = document.createElement('style')
+    st2.textContent = pcss
+    document.head.appendChild(st2)
+    var root = document.createElement('div')
+    root.id = 'sn-pad'
+    var dirs = p.dpad === 'wasd' ? { up: 'w', down: 's', left: 'a', right: 'd' } : { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' }
+    var lr = p.lr
+    var dp = document.createElement('div')
+    dp.className = 'dp'
+    dp.innerHTML = (lr ? '' : '<i style="left:50%;top:14%">▲</i><i style="left:50%;top:86%">▼</i>') + '<i style="left:14%;top:50%">◀</i><i style="left:86%;top:50%">▶</i><div class="kn"></div>'
+    var kn = dp.querySelector('.kn')
+    var held = {}
+    function setDirs(want) {
+      ;['up', 'down', 'left', 'right'].forEach(function (d) {
+        var w = !!want[d]
+        if (w && !held[d]) sendKey('keydown', keyOf(dirs[d]))
+        if (!w && held[d]) sendKey('keyup', keyOf(dirs[d]))
+        held[d] = w
+      })
+    }
+    function moveDp(e) {
+      var r = dp.getBoundingClientRect()
+      var dx = e.clientX - (r.left + r.width / 2)
+      var dy = e.clientY - (r.top + r.height / 2)
+      if (lr) dy = 0
+      var d = Math.hypot(dx, dy)
+      var k = d > 42 ? 42 / d : 1
+      kn.style.transform = 'translate(' + dx * k + 'px,' + dy * k + 'px)'
+      if (d < 12) return setDirs({})
+      var t = d * 0.38
+      setDirs({ right: dx > t, left: dx < -t, down: dy > t, up: dy < -t })
+    }
+    function endDp() {
+      kn.style.transform = ''
+      setDirs({})
+    }
+    dp.addEventListener('pointerdown', function (e) { e.preventDefault(); dp.setPointerCapture(e.pointerId); moveDp(e) })
+    dp.addEventListener('pointermove', function (e) { if (dp.hasPointerCapture(e.pointerId)) moveDp(e) })
+    dp.addEventListener('pointerup', endDp)
+    dp.addEventListener('pointercancel', endDp)
+    root.appendChild(dp)
+    var bs = document.createElement('div')
+    bs.className = 'bs'
+    ;(p.btns || []).forEach(function (bd) {
+      var b = document.createElement('div')
+      b.className = 'b'
+      b.textContent = bd[0]
+      var k = keyOf(bd[1])
+      var down = false
+      function on(e) { e.preventDefault(); if (down) return; down = true; b.classList.add('on'); sendKey('keydown', k) }
+      function off() { if (!down) return; down = false; b.classList.remove('on'); sendKey('keyup', k) }
+      b.addEventListener('pointerdown', on)
+      b.addEventListener('pointerup', off)
+      b.addEventListener('pointercancel', off)
+      b.addEventListener('pointerleave', off)
+      bs.appendChild(b)
+    })
+    root.appendChild(bs)
+    var tg = document.createElement('button')
+    tg.type = 'button'
+    tg.className = 'tg'
+    var hidden = false
+    try { hidden = localStorage.getItem('sn-pad-off') === '1' } catch (e) { /* noop */ }
+    function apply() { root.classList.toggle('off', hidden); tg.textContent = hidden ? '🎮 화면 버튼 보이기' : '화면 버튼 숨기기' }
+    tg.onclick = function () { hidden = !hidden; try { localStorage.setItem('sn-pad-off', hidden ? '1' : '0') } catch (e) { /* noop */ } if (hidden) endDp(); apply() }
+    apply()
+    root.appendChild(tg)
+    document.body.appendChild(root)
+  }
+
   ready(function () {
+    if (touchDev && cfg.pad) buildPad(cfg.pad)
     var a = document.createElement('a')
     a.id = 'sn-home'; a.href = home; a.textContent = '← 게임 목록'; a.title = '모든 게임·앱 목록으로'
     document.body.appendChild(a)
