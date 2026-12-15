@@ -14,7 +14,7 @@
       #touch.on { display: block; }
       #touch .pad, #touch .btns { position: fixed; bottom: 14px; display: grid; gap: 8px; }
       #touch .pad { left: 14px; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(2, 58px); }
-      #touch .btns { right: 14px; grid-template-columns: repeat(2, 66px); grid-template-rows: repeat(2, 66px); }
+      #touch .btns { right: 14px; grid-template-columns: repeat(3, 62px); grid-template-rows: repeat(2, 62px); }
       #touch button { border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35); background: rgba(30, 20, 60, 0.55); color: #fff; font: 700 0.95rem sans-serif; touch-action: none; }
       #touch button.on { background: rgba(255, 210, 63, 0.6); }
       #touch .pad .up { grid-column: 2; grid-row: 1; }
@@ -22,7 +22,7 @@
       #touch .pad .down { grid-column: 2; grid-row: 2; }
       #touch .pad .right { grid-column: 3; grid-row: 2; }
     </style>
-      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🥊&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="1:1 대전 격투. 개성 다른 4명 + 숨은 보스, 약·강·필살기 버튼과 방향 하나로 장풍·돌진기·무적 대공·초필살기. 아케이드·1P vs CPU·한 키보드 2인 대전·연습 모드, 쉬움 난이도와 터치 버튼." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;🥊&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="1:1 대전 격투. 개성 다른 4명 + 숨은 보스, ↓↘→·→↓↘·반원 같은 커맨드 필살기와 ↓↘→↓↘→ 초필살기, 잡기 버튼, 반격 자세·중단 내려찍기·하단 미끄럼 등 캐릭터마다 필살기 5개. 어려우면 간편 입력(방향+L)으로. 아케이드·CPU 대전·2인 대전·연습 모드." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
   </head>
   <body>
     <div id="wrap"><canvas id="game"></canvas></div>
@@ -39,6 +39,7 @@
         <button data-k="hp">강</button>
         <button data-k="sp">필살</button>
         <button data-k="su">초필</button>
+        <button data-k="gr">잡기</button>
       </div>
     </div>
     <script type="module" src="./src/main.js"></script>

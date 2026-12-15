@@ -36,14 +36,14 @@ function writeSave() {
 
 // ---------------------------------------------------------------- 입력 (실제 자판 위치 e.code 로 읽는다: 한글 입력 상태여도 된다)
 const held = new Set()
-const touch = { left: false, right: false, up: false, down: false, lp: false, hp: false, sp: false, su: false }
-const P1 = { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], lp: ['KeyJ', 'KeyZ'], hp: ['KeyK', 'KeyX'], sp: ['KeyL', 'KeyC'], su: ['KeyU', 'KeyV'] }
+const touch = { left: false, right: false, up: false, down: false, lp: false, hp: false, sp: false, su: false, gr: false }
+const P1 = { left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], lp: ['KeyJ', 'KeyZ'], hp: ['KeyK', 'KeyX'], sp: ['KeyL', 'KeyC'], su: ['KeyU', 'KeyV'], gr: ['KeyI', 'KeyB'] }
 const P1_ARROWS = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'] }
-const P2 = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], lp: ['Numpad1', 'Comma'], hp: ['Numpad2', 'Period'], sp: ['Numpad3', 'Slash'], su: ['Numpad0', 'Semicolon'] }
+const P2 = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], lp: ['Numpad1', 'Comma'], hp: ['Numpad2', 'Period'], sp: ['Numpad3', 'Slash'], su: ['Numpad0', 'Semicolon'], gr: ['Numpad5', 'Quote'] }
 const any = (codes) => codes && codes.some((c) => held.has(c))
 function readInput(map, extra) {
   const o = {}
-  for (const k of ['left', 'right', 'up', 'down', 'lp', 'hp', 'sp', 'su']) o[k] = any(map[k]) || (extra && any(extra[k])) || false
+  for (const k of ['left', 'right', 'up', 'down', 'lp', 'hp', 'sp', 'su', 'gr']) o[k] = any(map[k]) || (extra && any(extra[k])) || false
   return o
 }
 
@@ -98,6 +98,12 @@ const DIFF = [
   ['hard', '어려움'],
 ]
 const diffName = () => DIFF.find((d) => d[0] === app.diff)[1]
+const simpleOn = () => save.simple ?? isTouch
+function toggleSimple() {
+  save.simple = !simpleOn()
+  writeSave()
+  sfx.move()
+}
 const selectable = () => CHARS.filter((c) => !c.boss || save.bossUnlocked)
 
 function go(screen) {
@@ -112,7 +118,9 @@ function startMatch(p1, p2) {
   const training = app.mode === 'training'
   // 쉬움 난이도에서는 아케이드 보스를 조금 약하게 (체력·공격력 85%)
   const bossEasy = app.mode === 'arcade' && charById(p2).boss && app.diff === 'easy'
-  app.game = createGame({ p1, p2, training, winsNeeded: 2, mods: [{}, bossEasy ? { hp: 0.85, dmg: 0.85 } : {}] })
+  // 입력 방식: 커맨드(↓↘→+L) / 간편(방향+L). 컴퓨터는 늘 간편 방식으로 기술을 고른다
+  const cpu2 = app.mode !== 'versus'
+  app.game = createGame({ p1, p2, training, winsNeeded: 2, mods: [{ simple: simpleOn() }, { ...(bossEasy ? { hp: 0.85, dmg: 0.85 } : {}), simple: cpu2 || simpleOn() }] })
   const lvl = app.diff // 보스도 고른 난이도를 따른다 (보스는 원래 체력·힘이 더 세다)
   app.ai = [null, app.mode === 'versus' ? null : makeAI(lvl)]
   if (training) app.ai[1].mode = app.dummy
@@ -206,6 +214,7 @@ const TITLE_ITEMS = [
   { label: '대전 · 1P vs 2P', sub: '한 키보드로 둘이서', fn: () => pickMode('versus') },
   { label: '연습 모드', sub: '체력 무한 · 기술 연습', fn: () => pickMode('training') },
   { label: '난이도', sub: '', fn: () => cycleDiff(1), diff: true },
+  { label: '입력 방식', sub: '', fn: toggleSimple, inputMode: true },
   { label: '조작법 보기', sub: '키·기술 설명', fn: () => go('help') },
 ]
 function cycleDiff(d) {
@@ -231,12 +240,12 @@ function drawTitle() {
   drawPortrait(ctx, kaito, 190, 470, 1.6, app.t, 1, Math.floor(app.t * 0.6) % 4 === 0 ? 'jab' : 'idle')
   drawPortrait(ctx, mira, 770, 470, 1.5, app.t + 1, -1, Math.floor(app.t * 0.6 + 2) % 4 === 0 ? 'kick' : 'idle')
   bigText(ctx, '주먹왕 토너먼트', 110, '#ffb43a', 64)
-  text('1:1 대전 격투 · 약/강/필살기 버튼 하나로 쉽게', W / 2, 146, { size: 16, col: '#d8d0f0', align: 'center' })
+  text(simpleOn() ? '1:1 대전 격투 · 간편 입력: 방향 + L 로 필살기 · I 잡기' : '1:1 대전 격투 · ↓↘→ 커맨드 필살기 · I 잡기 · 어려우면 입력을 간편으로', W / 2, 146, { size: 16, col: '#d8d0f0', align: 'center' })
   TITLE_ITEMS.forEach((it, i) => {
-    const y = 172 + i * 50
-    const label = it.diff ? `난이도: ◀ ${diffName()} ▶` : it.label
-    const sub = it.diff ? '쉬움이면 처음이어도 이길 수 있어요' : it.sub
-    button(W / 2 - 150, y, 300, 44, label, app.menuSel === i, () => {
+    const y = 166 + i * 46
+    const label = it.diff ? `난이도: ◀ ${diffName()} ▶` : it.inputMode ? `입력: ◀ ${simpleOn() ? '간편 (방향+L)' : '커맨드 (↓↘→+L)'} ▶` : it.label
+    const sub = it.diff ? '쉬움이면 처음이어도 이길 수 있어요' : it.inputMode ? (simpleOn() ? '방향 하나 + L 로 필살기' : '격투게임처럼 커맨드로 필살기') : it.sub
+    button(W / 2 - 150, y, 300, 42, label, app.menuSel === i, () => {
       app.menuSel = i
       it.fn()
     }, sub)
@@ -252,12 +261,13 @@ function drawHelp() {
     ['이동 · 점프 · 앉기', 'A / D · W · S   (1인 모드에서는 방향키도 돼요)'],
     ['막기', '상대 반대쪽으로 누르고 있기 · 다리 후리기는 앉아서 막기'],
     ['약 공격 / 강 공격', 'J / K   (Z / X 도 돼요)'],
-    ['필살기', 'L = 장풍류 · 앞+L = 돌진기 · 아래+L = 대공(무적)'],
-    ['초필살기', '게이지가 MAX일 때 U   (V 도 돼요)'],
-    ['잡기', '붙어서 J + K 동시에'],
+    ['필살기 (커맨드)', '↓↘→+L · ↓↙←+L · →↓↘+L · →↘↓↙←+L · ↓↓+L  (기술표: H)'],
+    ['필살기 (간편)', 'L · 앞+L · 아래+L · 뒤+L · 뒤아래+L   (타이틀에서 입력 방식 변경)'],
+    ['초필살기', '게이지 MAX에서 ↓↘→↓↘→ + L (또는 U) · 간편 방식은 U 만'],
+    ['잡기', '붙어서 I (또는 B) · J + K 동시에도 돼요'],
     ['대시 / 백스텝', '앞 방향을 빠르게 두 번 / 뒤 방향을 빠르게 두 번 (백스텝은 잠깐 무적)'],
     ['콤보', '약·강 공격이 맞는 순간 L 을 누르면 필살기로 이어져요'],
-    ['2P (1P vs 2P)', '방향키 이동 · , . / ; (또는 숫자패드 1 2 3 0) 공격'],
+    ['2P (1P vs 2P)', '방향키 이동 · , . / ; \' (숫자패드 1 2 3 0 5) 공격·잡기'],
     ['일시정지', 'Esc 또는 Enter · M 소리 끄기/켜기'],
   ]
   rows.forEach(([a, b], i) => {
@@ -338,8 +348,9 @@ function drawSelect() {
         ctx.fillRect(x + 60, by, 160 * Math.min(1, v), 12)
       })
       if (!twoP) {
-        const ml = moveList(ch).slice(5)
-        ml.forEach(([nm, key], i) => text(`${key}  ${nm}`, x + 260, 388 + i * 20 + 10, { size: 13, col: '#e8e0ff' }))
+        const ml = moveList(ch, simpleOn()).slice(5)
+        // 필살기 목록을 두 칸으로 (괄호 설명은 줄여서)
+        ml.forEach(([nm, key], i) => text(`${key}  ${nm.replace(/ \(.*\)$/, '')}`, x + 250 + Math.floor(i / 3) * 235, 394 + (i % 3) * 20, { size: 12, col: '#e8e0ff' }))
       }
     }
   })
@@ -435,7 +446,8 @@ function drawFight() {
   for (const p of g.proj) drawProjectile(ctx, p, app.t)
   for (const e of g.fx) drawFx(ctx, e)
   ctx.restore()
-  drawHud(ctx, g, app.names, app.t, app.mode === 'versus' ? ['U', ';'] : ['U', ''])
+  const sk = simpleOn() ? 'U' : '↓↘→↓↘→+L'
+  drawHud(ctx, g, app.names, app.t, app.mode === 'versus' ? [sk, simpleOn() ? ';' : '↓↘→↓↘→+/'] : [sk, ''])
   if (g.freeze > 0) {
     drawSuperFlash(ctx, g, app.superName, app.superCol, app.t)
     drawFighter(ctx, g.f[g.freezeBy], app.t, g)
@@ -456,7 +468,7 @@ function drawFight() {
     ctx.globalAlpha = Math.min(1, app.tipT / 60)
     panel(150, 82, W - 300, 56, 0.82)
     text('A/D 이동 · W 점프 · S 앉기 · 상대 반대쪽 누르기 = 막기', W / 2, 104, { size: 15, align: 'center', bold: true })
-    text('J 약 · K 강 · L 필살기 · 아래+L 대공 · 게이지 MAX면 U 초필살기 · Esc 일시정지', W / 2, 126, { size: 14, align: 'center', col: '#ffe9a8' })
+    text(simpleOn() ? 'J 약 · K 강 · I 잡기 · L 필살기 · 아래+L 대공 · 게이지 MAX면 U 초필살기 · H 기술표' : 'J 약 · K 강 · I 잡기 · ↓↘→+L 장풍 · →↓↘+L 대공 · H 기술표 · Esc 일시정지', W / 2, 126, { size: 14, align: 'center', col: '#ffe9a8' })
     ctx.globalAlpha = 1
   }
   if (app.showMoves) drawMoveList(g.f[0].ch, 0)
@@ -472,7 +484,7 @@ function recordInput(inp, facing) {
   const v = inp.up ? 1 : inp.down ? -1 : 0
   const h = fwd ? 1 : back ? -1 : 0
   const arrow = { '1,0': '↑', '1,1': '↗', '0,1': '→', '-1,1': '↘', '-1,0': '↓', '-1,-1': '↙', '0,-1': '←', '1,-1': '↖' }[`${v},${h}`] || '·'
-  const b = [inp.lp && '약', inp.hp && '강', inp.sp && '필살', inp.su && '초필'].filter(Boolean).join('+')
+  const b = [inp.lp && '약', inp.hp && '강', inp.sp && '필살', inp.su && '초필', inp.gr && '잡기'].filter(Boolean).join('+')
   const key = arrow + (b ? ' ' + b : '')
   const top = inputLog[0]
   if (top && top.key === key) top.n++
@@ -494,14 +506,15 @@ function drawTrainingInfo(g) {
 }
 
 function drawMoveList(ch, x0) {
-  const x = x0 + 30
-  panel(x, 120, 400, 330, 0.92)
-  text(`${ch.name}의 기술표`, x + 20, 152, { size: 20, bold: true, col: '#ffd23f' })
-  moveList(ch).forEach(([nm, key], i) => {
-    text(key, x + 20, 184 + i * 28, { size: 15, bold: true, col: '#ffe9a8' })
-    text(nm, x + 170, 184 + i * 28, { size: 15 })
+  const x = x0 + 20
+  const rows = moveList(ch, simpleOn())
+  panel(x, 64, 530, 52 + rows.length * 30 + 30, 0.92)
+  text(`${ch.name}의 기술표 ${simpleOn() ? '(간편 입력)' : '(커맨드 · 오른쪽을 볼 때)'}`, x + 20, 94, { size: 19, bold: true, col: '#ffd23f' })
+  rows.forEach(([nm, key], i) => {
+    text(key, x + 20, 128 + i * 30, { size: 15, bold: true, col: '#ffe9a8' })
+    text(nm, x + 210, 128 + i * 30, { size: 15 })
   })
-  text('H 또는 Esc로 닫기', x + 20, 440, { size: 12, col: '#a8a0c8' })
+  text('H 또는 Esc로 닫기 · 왼쪽을 보고 있으면 ←→ 를 반대로', x + 20, 128 + rows.length * 30 + 10, { size: 12, col: '#a8a0c8' })
 }
 
 const PAUSE_ITEMS = () => [
@@ -630,6 +643,7 @@ addEventListener('keydown', (e) => {
     else if (downKey(c)) (app.menuSel = (app.menuSel + 1) % n), sfx.move()
     else if (TITLE_ITEMS[app.menuSel].diff && (c === 'ArrowLeft' || c === 'KeyA')) cycleDiff(-1)
     else if (TITLE_ITEMS[app.menuSel].diff && (c === 'ArrowRight' || c === 'KeyD')) cycleDiff(1)
+    else if (TITLE_ITEMS[app.menuSel].inputMode && ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(c)) toggleSimple()
     else if (confirmKey(c)) TITLE_ITEMS[app.menuSel].fn()
   } else if (sc === 'help' || sc === 'ending') {
     if (confirmKey(c) || backKey(c)) go('title')

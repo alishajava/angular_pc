@@ -53,7 +53,10 @@ export function makeFighter(chId, side, mod = {}) {
     flash: 0,
     inp: {},
     prev: {},
-    buf: { lp: 0, hp: 0, sp: 0, su: 0, dashF: 0, dashB: 0 },
+    buf: { lp: 0, hp: 0, sp: 0, su: 0, gr: 0, cmd: 0, dashF: 0, dashB: 0 },
+    cmdId: null, // 컴퓨터·간편 입력이 바로 고른 기술
+    hist: [], // 방향 입력 기록 [{ d: 숫자패드 방향(1~9, 앞=6), fr }] — 커맨드(↓↘→ 등) 판정용
+    simple: !!mod.simple, // 간편 입력: 방향 + L 하나로 필살기
     taps: { left: -99, right: -99 }, // 방향키를 마지막으로 누른 프레임 (두 번 빠르게 = 대시)
     backHeld: false,
   }
@@ -89,6 +92,93 @@ export function createGame(opts) {
 const sz = (f) => f.ch.size
 const ev = (s, type, data = {}) => s.events.push({ type, ...data })
 const NEUTRAL = ['idle', 'walk', 'crouch', 'land']
+
+// ---------------------------------------------------------------- 커맨드 입력
+// 방향을 숫자패드로: 7 8 9 / 4 5 6 / 1 2 3 (6 = 상대 쪽, 4 = 뒤)
+function numDir(inp, facing) {
+  const fwd = facing > 0 ? inp.right : inp.left
+  const back = facing > 0 ? inp.left : inp.right
+  const h = fwd && !back ? 1 : back && !fwd ? -1 : 0
+  const v = inp.down ? -1 : inp.up ? 1 : 0
+  return 5 + h + v * 3
+}
+// 기록 속 방향 d 가 커맨드의 한 칸 want 에 맞는지. 2 는 아래 계열(1·2·3) 모두, 5 는 '아래가 아닌 것'
+function dirOk(d, want) {
+  if (want === 2) return d <= 3
+  if (want === 5) return d >= 4
+  return d === want
+}
+// 최근 win 프레임 안에 seq 순서대로 입력했는지 (사이에 다른 방향이 끼어도 된다).
+// 맞으면 커맨드 첫 칸을 누른 프레임, 아니면 -1
+function motionAt(s, f, seq, win) {
+  let k = seq.length - 1
+  for (let i = f.hist.length - 1; i >= 0 && k >= 0; i--) {
+    const h = f.hist[i]
+    if (h.fr < s.frame - win) break
+    if (dirOk(h.d, seq[k])) {
+      k--
+      if (k < 0) return h.fr
+    }
+  }
+  return -1
+}
+const motion = (s, f, seq, win) => motionAt(s, f, seq, win) >= 0
+const MOTIONS = {
+  spH: [[6, 2, 4], 32], // →↘↓↙← 반원
+  spD: [[6, 2, 3], 20], // →↓↘ 승룡
+  spN: [[2, 6], 16], // ↓↘→
+  spF: [[2, 4], 16], // ↓↙←
+  spQ: [[2, 5, 2], 20], // ↓↓
+}
+// 지금 낼 필살기 (없으면 null). 버튼을 쓰면 그 버튼 기억을 지운다
+function specialFor(s, f) {
+  const m = f.ch.moves
+  if (f.buf.cmd > 0 && f.cmdId) {
+    const id = f.cmdId
+    consume(f, 'cmd')
+    if (id === 'super') return f.meter >= 100 ? m.super : null
+    return m[id] || null
+  }
+  const inp = f.inp
+  if (f.simple) {
+    if (pressed(f, 'su')) {
+      consume(f, 'su')
+      if (f.meter >= 100) return m.super
+    }
+    if (!pressed(f, 'sp')) return null
+    consume(f, 'sp')
+    const fwd = f.facing > 0 ? inp.right : inp.left
+    const back = f.facing > 0 ? inp.left : inp.right
+    if (inp.down && back && m.spQ) return m.spQ
+    if (inp.down) return m.spD
+    if (fwd) return m.spF
+    if (back && m.spH) return m.spH
+    return m.spN
+  }
+  // 커맨드 입력: ↓↘→↓↘→ + L(또는 U) = 초필살기, 그 밖엔 방향 커맨드 + L
+  if (pressed(f, 'sp') || pressed(f, 'su')) {
+    if (f.meter >= 100 && motion(s, f, [2, 6, 2, 6], 45)) {
+      consume(f, 'sp', 'su')
+      return m.super
+    }
+  }
+  if (!pressed(f, 'sp')) return null
+  const cur = f.hist.length ? f.hist[f.hist.length - 1].d : 5
+  // 승룡(→↓↘)과 장풍(↓↘→)이 둘 다 맞을 때: 마지막이 ↘ 이거나 → 로 막 시작한 입력이면 승룡 우선
+  const dp = motionAt(s, f, MOTIONS.spD[0], MOTIONS.spD[1])
+  // (단, ↓↘→↓↘→ 는 초필살기 커맨드라 게이지가 없으면 장풍으로)
+  const dpFirst = cur === 3 || (dp >= 0 && dp >= s.frame - 12 && !motion(s, f, [2, 6, 2, 6], 45))
+  const order = dpFirst ? ['spH', 'spD', 'spN', 'spF', 'spQ'] : ['spH', 'spN', 'spD', 'spF', 'spQ']
+  for (const id of order) {
+    if (!m[id]) continue
+    const [seq, win] = MOTIONS[id]
+    if (motion(s, f, seq, win)) {
+      consume(f, 'sp')
+      return m[id]
+    }
+  }
+  return null // 커맨드가 아직 안 끝났으면 버튼 기억(몇 프레임)이 남아 있어 조금 늦게 끝내도 나간다
+}
 
 function hurtbox(f) {
   const w = 26 * sz(f)
@@ -176,6 +266,18 @@ function checkKO(s, att, def) {
 // 맞으면 true
 function applyHit(s, att, def, mv, isProj, at) {
   if (def.invul > 0 || ['kd', 'getup', 'ko'].includes(def.state)) return false
+  // 반격 자세: 자세를 잡은 동안 몸으로 들어오는 공격(장풍·잡기 제외)을 받으면 받아친다
+  const dm = def.move
+  if (def.state === 'attack' && dm && dm.counter && def.mt > dm.startup && def.mt <= dm.startup + dm.active && !isProj && mv.height !== 'grab' && mv.height !== 'quake' && def.ch.moves.ctr) {
+    def.invul = 26
+    faceOpp(def, att)
+    s.hitstop = Math.max(s.hitstop, 12)
+    s.fx.push({ type: 'text', text: '반격!', x: def.x, y: def.y - 210 * sz(def), t: 0, dur: 45, col: '#7ad8ff' })
+    spark(s, at.x, at.y, 'block', true)
+    ev(s, 'counter', { side: def.side })
+    startMove(s, def, def.ch.moves.ctr)
+    return true
+  }
   const last = mv.hits ? att.hitCount + 1 >= mv.hits : true
   const special = !!(mv.special || isProj)
   // 막기: 서 있거나 앉아 있을 때 상대 반대쪽 방향을 누르고 있으면
@@ -378,14 +480,12 @@ function updateFighter(s, f, o) {
     return
   }
   const m = f.ch.moves
-  if (pressed(f, 'su') && f.meter >= 100) {
-    consume(f, 'su')
-    return startMove(s, f, m.super)
-  }
-  if (pressed(f, 'su')) consume(f, 'su')
-  if (pressed(f, 'sp')) {
-    consume(f, 'sp')
-    return startMove(s, f, inp.down ? m.spD : fwd ? m.spF : m.spN)
+  const sp = specialFor(s, f)
+  if (sp) return startMove(s, f, sp)
+  // 잡기 버튼: 가까우면 잡아 던지고, 멀면 헛손질(빈틈)
+  if (pressed(f, 'gr')) {
+    consume(f, 'gr', 'lp', 'hp')
+    return startMove(s, f, m.throw)
   }
   if (pressed(f, 'lp') && pressed(f, 'hp') && inThrowRange(f, o, m.throw.range)) {
     consume(f, 'lp', 'hp')
@@ -507,14 +607,8 @@ function updateAttack(s, f, o) {
   // 콤보 캔슬: 맞혔을 때 약·강 공격을 필살기(또는 초필살기)로 끊고 이어 쓴다
   if (mv.cancel && f.connected && t > mv.startup && !f.airborne) {
     const m = f.ch.moves
-    if (pressed(f, 'su') && f.meter >= 100) {
-      consume(f, 'su')
-      return startMove(s, f, m.super)
-    }
-    if (pressed(f, 'sp')) {
-      consume(f, 'sp')
-      return startMove(s, f, f.inp.down ? m.spD : (f.facing > 0 ? f.inp.right : f.inp.left) ? m.spF : m.spN)
-    }
+    const sp = specialFor(s, f)
+    if (sp) return startMove(s, f, sp)
     if (!mv.heavy && pressed(f, 'hp')) {
       consume(f, 'hp')
       return startMove(s, f, f.inp.down ? m.chp : m.shp)
@@ -705,7 +799,7 @@ function trainingRefill(s) {
   }
 }
 
-// inputs: [p1, p2] 각 { left, right, up, down, lp, hp, sp, su }
+// inputs: [p1, p2] 각 { left, right, up, down, lp, hp, sp, su, gr(잡기), cmd(기술 id를 바로: 컴퓨터용) }
 export function step(s, inputs) {
   s.frame++
   s.events = []
@@ -716,9 +810,19 @@ export function step(s, inputs) {
   // 버튼은 '누른 순간'을 기억해 둔다 (멈춤 중에 눌러도 놓치지 않게)
   s.f.forEach((f, i) => {
     const inp = inputs[i] || {}
-    for (const k of ['lp', 'hp', 'sp', 'su']) if (inp[k] && !f.prev[k]) f.buf[k] = BUF
+    for (const k of ['lp', 'hp', 'sp', 'su', 'gr']) if (inp[k] && !f.prev[k]) f.buf[k] = BUF
+    if (inp.cmd && inp.cmd !== f.prev.cmd) {
+      f.cmdId = inp.cmd
+      f.buf.cmd = BUF
+    }
+    const nd = numDir(inp, f.facing)
+    if (!f.hist.length || f.hist[f.hist.length - 1].d !== nd) {
+      f.hist.push({ d: nd, fr: s.frame })
+      if (f.hist.length > 24) f.hist.shift()
+    }
     for (const d of ['left', 'right']) {
-      if (inp[d] && !f.prev[d]) {
+      // 아래를 누른 채 들어온 방향(→↓↘ 같은 커맨드)은 대시로 치지 않는다
+      if (inp[d] && !f.prev[d] && !inp.down && !inp.up) {
         if (s.frame - f.taps[d] <= 14) {
           const fwdKey = f.facing > 0 ? 'right' : 'left'
           f.buf[d === fwdKey ? 'dashF' : 'dashB'] = 6
@@ -743,7 +847,7 @@ export function step(s, inputs) {
     s.phaseT++
     return
   }
-  for (const f of s.f) for (const k of ['lp', 'hp', 'sp', 'su', 'dashF', 'dashB']) if (f.buf[k] > 0) f.buf[k]--
+  for (const f of s.f) for (const k of ['lp', 'hp', 'sp', 'su', 'gr', 'cmd', 'dashF', 'dashB']) if (f.buf[k] > 0) f.buf[k]--
   const [a, b] = s.f
   updateFighter(s, a, b)
   updateFighter(s, b, a)

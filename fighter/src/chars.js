@@ -15,7 +15,7 @@ const BASE = {
 function moves(over) {
   const m = {}
   for (const [k, v] of Object.entries(BASE)) m[k] = { ...v, ...(over[k] || {}) }
-  for (const k of ['spN', 'spF', 'spD', 'super']) m[k] = { special: true, ...over[k] }
+  for (const k of ['spN', 'spF', 'spD', 'spH', 'spQ', 'ctr', 'super']) if (over[k]) m[k] = { special: true, ...over[k] }
   for (const [k, v] of Object.entries(m)) v.id = k
   return m
 }
@@ -30,6 +30,9 @@ export const CHARS = [
       spN: { name: '기공파', pose: 'push', startup: 12, active: 1, recovery: 28, proj: { kind: 'ki', vx: 7, y: -112, w: 42, h: 34, dmg: 72, hitstun: 18, blockstun: 14, life: 150 } },
       spF: { name: '돌풍각', pose: 'spin', startup: 8, active: 21, recovery: 16, moveVx: 5.5, hits: 3, interval: 7, dmg: 34, hitstun: 16, blockstun: 10, push: 3, box: [0, 94, -134, -80], height: 'mid', kdLast: true },
       spD: { name: '승천권', pose: 'uppercut', startup: 3, active: 12, recovery: 28, invul: 9, rise: { vy: -13, vx: 2.2 }, dmg: 104, hitstun: 20, blockstun: 14, push: 4, box: [6, 66, -196, -80], height: 'mid', kd: true },
+      spH: { name: '질풍 미끄럼차기', pose: 'slide', startup: 7, active: 16, recovery: 20, moveVx: 7.5, dmg: 82, hitstun: 18, blockstun: 12, push: 5, box: [10, 110, -40, 0], height: 'low', kd: true },
+      spQ: { name: '반격 자세', pose: 'stance', startup: 3, active: 26, recovery: 18, counter: true },
+      ctr: { name: '반격 정권', pose: 'jab', startup: 2, active: 5, recovery: 18, dmg: 120, hitstun: 22, blockstun: 12, push: 9, box: [10, 104, -160, -60], height: 'mid', kd: true },
       super: { name: '열풍난무', pose: 'rush', startup: 6, active: 30, recovery: 24, invul: 12, moveVx: 8.5, hits: 8, interval: 3, dmg: 36, hitstun: 18, blockstun: 8, push: 1, box: [8, 98, -150, -60], height: 'mid', kdLast: true },
     }),
   },
@@ -43,6 +46,8 @@ export const CHARS = [
       spN: { name: '표창', pose: 'throwstar', startup: 9, active: 1, recovery: 22, proj: { kind: 'star', vx: 11, y: -118, w: 26, h: 20, dmg: 52, hitstun: 15, blockstun: 11, life: 100 } },
       spF: { name: '그림자 베기', pose: 'dashslash', startup: 6, active: 14, recovery: 18, moveVx: 12, ghost: true, dmg: 88, hitstun: 20, blockstun: 12, push: 3, box: [-20, 80, -150, -40], height: 'mid' },
       spD: { name: '제비차기', pose: 'flipkick', startup: 4, active: 12, recovery: 24, invul: 8, rise: { vy: -12, vx: 1.5 }, dmg: 94, hitstun: 20, blockstun: 12, push: 4, box: [0, 74, -186, -60], height: 'mid', kd: true },
+      spH: { name: '낙화각', pose: 'axe', startup: 14, active: 6, recovery: 18, moveVx: 3, dmg: 86, hitstun: 20, blockstun: 12, push: 4, box: [10, 88, -170, -60], height: 'high', overhead: true },
+      spQ: { name: '연막 이동', pose: 'push', startup: 6, active: 2, recovery: 14, teleport: true, invul: 16 },
       super: { name: '천본앵', pose: 'rush', startup: 8, active: 30, recovery: 22, invul: 14, teleport: true, hits: 10, interval: 3, dmg: 31, hitstun: 18, blockstun: 8, push: 0.5, box: [-10, 90, -160, -40], height: 'mid', kdLast: true },
     }),
   },
@@ -56,6 +61,8 @@ export const CHARS = [
       spN: { name: '대지 메치기', pose: 'grab', startup: 6, active: 3, recovery: 38, type: 'grab', range: 112, dmg: 210, height: 'grab' },
       spF: { name: '어깨 돌진', pose: 'tackle', startup: 10, active: 14, recovery: 22, armor: 1, moveVx: 7, dmg: 112, hitstun: 22, blockstun: 14, push: 8, box: [10, 82, -150, -50], height: 'mid', kd: true },
       spD: { name: '곰 박치기', pose: 'headbutt', startup: 4, active: 10, recovery: 30, invul: 8, rise: { vy: -10, vx: 1 }, dmg: 118, hitstun: 20, blockstun: 14, push: 6, box: [0, 70, -200, -90], height: 'mid', kd: true },
+      spH: { name: '곰 포옹 메치기', pose: 'grab', startup: 8, active: 3, recovery: 44, type: 'grab', range: 96, dmg: 250, height: 'grab' },
+      spQ: { name: '땅 울리기', pose: 'slam', startup: 18, active: 4, recovery: 26, quake: true, dmg: 70, height: 'quake' },
       super: { name: '대지진', pose: 'slam', startup: 16, active: 6, recovery: 30, invul: 16, quake: true, dmg: 290, height: 'quake' },
     }),
   },
@@ -71,6 +78,9 @@ export const CHARS = [
       spN: { name: '회오리', pose: 'push', startup: 13, active: 1, recovery: 30, proj: { kind: 'wind', vx: 4.6, y: -100, w: 56, h: 70, dmg: 68, hitstun: 18, blockstun: 14, life: 200 } },
       spF: { name: '연환곤', pose: 'staffrush', startup: 7, active: 20, recovery: 18, moveVx: 3, hits: 4, interval: 5, dmg: 27, hitstun: 16, blockstun: 9, push: 3, box: [10, 128, -140, -70], height: 'mid', kdLast: true },
       spD: { name: '용승곤', pose: 'uppercut', startup: 4, active: 12, recovery: 28, invul: 8, rise: { vy: -12.5, vx: 1.8 }, dmg: 100, hitstun: 20, blockstun: 14, push: 4, box: [0, 84, -206, -70], height: 'mid', kd: true },
+      spH: { name: '천룡 내려치기', pose: 'axe', startup: 15, active: 6, recovery: 20, moveVx: 2, dmg: 96, hitstun: 20, blockstun: 14, push: 5, box: [10, 130, -190, -60], height: 'high', overhead: true },
+      spQ: { name: '반격 자세', pose: 'stance', startup: 3, active: 24, recovery: 20, counter: true },
+      ctr: { name: '반격 찌르기', pose: 'staffswing', startup: 2, active: 6, recovery: 18, dmg: 118, hitstun: 22, blockstun: 12, push: 9, box: [10, 134, -150, -70], height: 'mid', kd: true },
       super: { name: '백룡난무', pose: 'staffrush', startup: 6, active: 34, recovery: 24, invul: 12, moveVx: 5, hits: 11, interval: 3, dmg: 27, hitstun: 18, blockstun: 8, push: 0.6, box: [10, 136, -160, -50], height: 'mid', kdLast: true },
     }),
   },
@@ -83,24 +93,34 @@ export const CHARS = [
       spN: { name: '어둠 구슬', pose: 'push', startup: 11, active: 1, recovery: 26, proj: { kind: 'dark', vx: 6.5, y: -110, w: 46, h: 46, dmg: 78, hitstun: 18, blockstun: 14, life: 160 } },
       spF: { name: '그림자 일격', pose: 'rush', startup: 14, active: 6, recovery: 22, teleport: true, dmg: 110, hitstun: 22, blockstun: 14, push: 8, box: [0, 96, -160, -50], height: 'mid', kd: true },
       spD: { name: '흑룡승', pose: 'uppercut', startup: 3, active: 12, recovery: 26, invul: 9, rise: { vy: -13, vx: 2 }, dmg: 108, hitstun: 20, blockstun: 14, push: 4, box: [0, 74, -200, -70], height: 'mid', kd: true },
+      spH: { name: '그림자 미끄럼', pose: 'slide', startup: 8, active: 14, recovery: 20, moveVx: 8, dmg: 88, hitstun: 18, blockstun: 12, push: 5, box: [10, 112, -40, 0], height: 'low', kd: true },
+      spQ: { name: '어둠 반격', pose: 'stance', startup: 3, active: 26, recovery: 18, counter: true },
+      ctr: { name: '어둠 반격타', pose: 'rush', startup: 2, active: 6, recovery: 18, dmg: 126, hitstun: 22, blockstun: 12, push: 9, box: [0, 104, -160, -50], height: 'mid', kd: true },
       super: { name: '일식', pose: 'rush', startup: 8, active: 30, recovery: 24, invul: 14, teleport: true, hits: 9, interval: 3, dmg: 38, hitstun: 18, blockstun: 8, push: 0.5, box: [-10, 96, -160, -40], height: 'mid', kdLast: true },
     }),
   },
 ]
 export const charById = (id) => CHARS.find((c) => c.id === id)
 
-// 조작 안내 (기술표)
-export function moveList(ch) {
+// 커맨드 (오른쪽을 보고 있을 때 기준. 왼쪽을 보면 좌우가 반대)
+export const CMD = {
+  spN: '↓↘→ + L', spF: '↓↙← + L', spD: '→↓↘ + L', spH: '→↘↓↙← + L', spQ: '↓↓ + L', super: '↓↘→↓↘→ + L',
+}
+// 간편 입력(방향 + L 하나로)
+export const SIMPLE = { spN: 'L', spF: '앞 + L', spD: '아래 + L', spH: '뒤 + L', spQ: '뒤아래 + L', super: 'U' }
+
+// 조작 안내 (기술표). simple: 간편 입력 모드면 방향+L 로 보여 준다
+export function moveList(ch, simple = false) {
   const m = ch.moves
-  return [
+  const K = simple ? SIMPLE : CMD
+  const out = [
     ['약 공격', 'J'],
     ['강 공격', 'K'],
     ['앉아서 강 공격 (다리 후리기)', 'S + K'],
-    ['잡기 (가까이서)', 'J + K 동시'],
-    ['대시 / 백스텝', '앞앞 / 뒤뒤 (빠르게 두 번)'],
-    [m.spN.name, 'L'],
-    [m.spF.name, '앞 + L'],
-    [m.spD.name, '아래 + L (대공)'],
-    [`초필살기 · ${m.super.name}`, 'U (게이지 MAX)'],
+    ['잡기 (가까이서)', 'I  또는  J + K'],
+    ['대시 / 백스텝', '앞앞 / 뒤뒤'],
   ]
+  for (const k of ['spN', 'spF', 'spD', 'spH', 'spQ']) if (m[k]) out.push([m[k].name + (k === 'spD' ? ' (대공)' : m[k].overhead ? ' (서서 막기)' : m[k].height === 'low' ? ' (앉아 막기)' : m[k].counter ? ' (맞으면 받아침)' : ''), K[k]])
+  out.push([`초필살기 · ${m.super.name} (게이지 MAX${simple ? '' : ' · U도 됨'})`, K.super])
+  return out
 }

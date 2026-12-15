@@ -32,6 +32,7 @@ function decide(ai, me, op, s) {
     if (r < 0.55) return plan(ai, { k: { fwd: 1 }, f: 14 + Math.floor(ai.rng() * 16) })
     if (r < 0.7) return plan(ai, { k: { up: 1, fwd: 1 }, f: 3 }, { k: {}, f: 10 }, { k: { hp: 1 }, f: 2 }, { k: {}, f: 20 })
     if (r < 0.78 && m.spF.teleport) return plan(ai, { k: { fwd: 1, sp: 1 }, f: 4 })
+    if (r < 0.84 && m.spQ && m.spQ.teleport) return plan(ai, { k: { back: 1, down: 1, sp: 1 }, f: 4 }, { k: {}, f: 8 }, { k: { hp: 1 }, f: 6 })
     return plan(ai, { k: {}, f: 12 })
   }
   if (d > 150) {
@@ -42,7 +43,12 @@ function decide(ai, me, op, s) {
     return plan(ai, { k: { back: 1 }, f: 10 })
   }
   // 가까이
-  if (d < 80 && r < 0.1) return plan(ai, { k: { lp: 1, hp: 1 }, f: 4 })
+  if (d < 80 && r < 0.1) return plan(ai, { k: { gr: 1 }, f: 4 })
+  // 새 필살기: 하단 미끄럼·중단 내려찍기·커맨드 잡기·땅 울리기 (간편 입력: 뒤+L, 뒤아래+L)
+  if (m.spH && r > 0.9 && r < 0.9 + lv.special * 0.35) {
+    if (m.spH.type !== 'grab' || d < 100) return plan(ai, { k: { back: 1, sp: 1 }, f: 4 })
+  }
+  if (m.spQ && m.spQ.quake && d < 260 && r > 0.97) return plan(ai, { k: { back: 1, down: 1, sp: 1 }, f: 4 })
   if (m.spN.type === 'grab' && d < 105 && r < 0.18) return plan(ai, { k: { sp: 1 }, f: 4 })
   if (r < lv.combo * 0.5) {
     // 콤보: 약 → 강 → 필살기
@@ -64,6 +70,8 @@ function react(ai, me, op, s) {
   const r = ai.rng()
   const mv = op.move
   if (op.state === 'attack' && mv && mv.box && op.mt <= mv.startup + mv.active && d < 190) {
+    // 반격 자세가 있으면 가끔 받아친다
+    if (me.ch.moves.spQ && me.ch.moves.spQ.counter && op.mt < mv.startup - 2 && r > 1 - lv.anti * 0.3) return plan(ai, { k: { back: 1, down: 1, sp: 1 }, f: 4 })
     if (r < lv.block) return plan(ai, { k: { back: 1, down: mv.height === 'low' ? 1 : 0 }, f: mv.startup + mv.active - op.mt + 8 })
   }
   if (op.airborne && op.state !== 'kd' && op.state !== 'ko' && d < 190 && op.vy > -6 && (op.x - me.x) * me.facing > 0) {
@@ -80,7 +88,7 @@ function react(ai, me, op, s) {
 
 // 이번 프레임 입력 { left, right, up, down, lp, hp, sp, su }
 export function aiInput(ai, me, op, s) {
-  const out = { left: false, right: false, up: false, down: false, lp: false, hp: false, sp: false, su: false }
+  const out = { left: false, right: false, up: false, down: false, lp: false, hp: false, sp: false, su: false, gr: false }
   if (s.phase !== 'fight' || ['hit', 'kd', 'ko', 'getup', 'win'].includes(me.state)) {
     ai.steps = []
     ai.cur = null
@@ -100,7 +108,7 @@ export function aiInput(ai, me, op, s) {
   if (ai.reactCool > 0) ai.reactCool--
   const busy = me.state === 'attack' || me.airborne
   if (!busy && ai.reactCool <= 0) {
-    const walking = !ai.cur || (!ai.cur.k.lp && !ai.cur.k.hp && !ai.cur.k.sp && !ai.cur.k.su)
+    const walking = !ai.cur || (!ai.cur.k.lp && !ai.cur.k.hp && !ai.cur.k.sp && !ai.cur.k.su && !ai.cur.k.gr)
     if (walking && react(ai, me, op, s) !== false) ai.reactCool = ai.lv.react
     else ai.reactCool = 3
   }
@@ -123,7 +131,7 @@ export function aiInput(ai, me, op, s) {
   if (k.up && ai.curT === 0) out.up = true
   if (k.down) out.down = true
   // 버튼은 첫 프레임에만 누른다 (다음 단계에서 다시 누를 수 있게)
-  if (ai.curT === 0) for (const b of ['lp', 'hp', 'sp', 'su']) if (k[b]) out[b] = true
+  if (ai.curT === 0) for (const b of ['lp', 'hp', 'sp', 'su', 'gr']) if (k[b]) out[b] = true
   if (++ai.curT >= ai.cur.f) ai.cur = null
   return out
 }

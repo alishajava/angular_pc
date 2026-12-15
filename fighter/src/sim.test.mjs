@@ -12,7 +12,7 @@ const idle = { left: false, right: false, up: false, down: false, lp: false, hp:
 function match(c1, c2, l1, l2, seed, maxFrames = 60 * 60 * 6) {
   const r = rng(seed)
   setRng(r)
-  const s = createGame({ p1: c1, p2: c2 })
+  const s = createGame({ p1: c1, p2: c2, mods: [{ simple: true }, { simple: true }] })
   const a1 = l1 && makeAI(l1, r)
   const a2 = l2 && makeAI(l2, r)
   const stat = { hits: 0, blocks: 0, specials: 0, supers: 0, proj: 0, throws: 0 }
@@ -69,10 +69,10 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   assert.equal(s.winner, 1, 'easy CPU beats idle player')
 }
 
-// 4) 조작 확인: L → 장풍, 아래+L → 무적 대공, 막기 → 피해 감소
+// 4) 간편 입력 확인: L → 장풍, 아래+L → 무적 대공, 막기 → 피해 감소
 {
   setRng(rng(1))
-  const s = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  const s = createGame({ p1: 'kaito', p2: 'kaito', training: true, mods: [{ simple: true }, {}] })
   let projSeen = false
   for (let i = 0; i < 40; i++) {
     step(s, [{ ...idle, sp: i === 2 }, idle])
@@ -80,7 +80,7 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   }
   assert.ok(projSeen, 'L spawns a projectile')
   // 장풍을 막으면 깎이는 피해만 받는다
-  const s2 = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  const s2 = createGame({ p1: 'kaito', p2: 'kaito', training: true, mods: [{ simple: true }, {}] })
   s2.f[1].x = 520
   const hp0 = s2.f[1].hp
   let blocked = false
@@ -91,12 +91,12 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   assert.ok(blocked, 'holding back blocks')
   assert.ok(hp0 - s2.f[1].hp < 20, 'only chip damage when blocking')
   // 대공은 시작할 때 무적
-  const s3 = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  const s3 = createGame({ p1: 'kaito', p2: 'kaito', training: true, mods: [{ simple: true }, {}] })
   step(s3, [{ ...idle, down: true, sp: true }, idle])
   step(s3, [{ ...idle, down: true }, idle])
   assert.ok(s3.f[0].state === 'attack' && s3.f[0].move.id === 'spD' && s3.f[0].invul > 0, 'down+L = invincible anti-air')
   // 약 → 필살기 캔슬 콤보
-  const s4 = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  const s4 = createGame({ p1: 'kaito', p2: 'kaito', training: true, mods: [{ simple: true }, {}] })
   s4.f[0].x = 420
   s4.f[1].x = 490
   let maxCombo = 0
@@ -106,7 +106,7 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   }
   assert.ok(maxCombo >= 2, `jab cancels into special for a combo (got ${maxCombo})`)
   // 잡기
-  const s5 = createGame({ p1: 'gordo', p2: 'kaito', training: true })
+  const s5 = createGame({ p1: 'gordo', p2: 'kaito', training: true, mods: [{ simple: true }, {}] })
   s5.f[0].x = 440
   s5.f[1].x = 500
   let thrown = false
@@ -145,5 +145,65 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
     if (s8.events.some((e) => e.type === 'counter')) counter = true
   }
   assert.ok(counter, 'hitting during startup is a counter hit')
+}
+// 6) 커맨드 입력: ↓↘→+L 장풍, →↓↘+L 승룡(장풍 대신), ↓↙←+L, 반원+L, ↓↓+L 반격, ↓↘→↓↘→+L 초필살기, 잡기 버튼
+{
+  setRng(rng(9))
+  const D = { 2: { down: true }, 3: { down: true, right: true }, 6: { right: true }, 1: { down: true, left: true }, 4: { left: true }, 5: {} }
+  const doCmd = (s, dirs, extra = {}) => {
+    for (const d of dirs) step(s, [{ ...idle, ...D[d] }, idle])
+    step(s, [{ ...idle, ...D[dirs[dirs.length - 1]], sp: true, ...extra }, idle])
+    for (let i = 0; i < 2; i++) step(s, [idle, idle])
+    return s.f[0].move && s.f[0].move.id
+  }
+  const fresh = (ch = 'kaito') => createGame({ p1: ch, p2: 'kaito', training: true })
+  assert.equal(doCmd(fresh(), [2, 3, 6]), 'spN', '↓↘→+L = 장풍')
+  assert.equal(doCmd(fresh(), [6, 2, 3]), 'spD', '→↓↘+L = 승룡')
+  assert.equal(doCmd(fresh(), [2, 1, 4]), 'spF', '↓↙←+L = 돌진기')
+  assert.equal(doCmd(fresh(), [6, 3, 2, 1, 4]), 'spH', '반원+L')
+  assert.equal(doCmd(fresh(), [2, 5, 2]), 'spQ', '↓↓+L = 반격 자세')
+  // 커맨드 없이 L 만 누르면 아무 필살기도 안 나간다
+  const sx = fresh()
+  for (let i = 0; i < 12; i++) step(sx, [{ ...idle, sp: i === 2 }, idle])
+  assert.ok(!sx.proj.length && sx.f[0].state !== 'attack', 'L alone does nothing in command mode')
+  // 초필살기
+  const ss = fresh()
+  ss.f[0].meter = 100
+  assert.equal(doCmd(ss, [2, 3, 6, 2, 3, 6]), 'super', '↓↘→↓↘→+L = 초필살기')
+  // 게이지가 없으면 같은 커맨드로 장풍
+  assert.equal(doCmd(fresh(), [2, 3, 6, 2, 3, 6]), 'spN', 'no meter -> fireball')
+  // 반격 자세: 상대 강 공격을 받아친다
+  const sc = fresh()
+  sc.f[0].x = 440
+  sc.f[1].x = 520
+  doCmd(sc, [2, 5, 2])
+  let countered = false
+  for (let i = 0; i < 40; i++) {
+    step(sc, [idle, { ...idle, hp: i === 0 }])
+    if (sc.f[0].move && sc.f[0].move.id === 'ctr') countered = true
+  }
+  assert.ok(countered, 'counter stance answers a kick')
+  // 잡기 버튼 I
+  const sg = fresh()
+  sg.f[0].x = 450
+  sg.f[1].x = 510
+  let thrown = false
+  for (let i = 0; i < 30; i++) {
+    step(sg, [{ ...idle, gr: i === 1 }, idle])
+    if (sg.events.some((e) => e.type === 'throw')) thrown = true
+  }
+  assert.ok(thrown, 'grab button throws')
+  // 중단(내려찍기)은 앉아 막을 수 없다
+  const so = createGame({ p1: 'mira', p2: 'kaito', training: true })
+  so.f[0].x = 440
+  so.f[1].x = 520
+  doCmd(so, [6, 3, 2, 1, 4])
+  let hitOverhead = false
+  for (let i = 0; i < 40; i++) {
+    step(so, [idle, { ...idle, down: true, right: true }])
+    if (so.events.some((e) => e.type === 'hit')) hitOverhead = true
+  }
+  assert.ok(hitOverhead, 'overhead beats crouch block')
+  console.log('커맨드 입력 · 반격 · 잡기 버튼 · 중단 OK')
 }
 console.log('fighter ok')
