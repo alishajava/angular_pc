@@ -30,6 +30,8 @@ function choice(arr) {
   return arr[Math.floor(Math.random() * arr.length)]
 }
 
+import { initSound, setTrack, sfx, toggleMusic } from './sound.js'
+
 // ---------- Audio ----------
 let audioCtx = null
 let masterGain = null
@@ -40,6 +42,7 @@ function ensureAudio() {
   masterGain = audioCtx.createGain()
   masterGain.gain.value = soundMuted ? 0 : 0.4
   masterGain.connect(audioCtx.destination)
+  initSound(audioCtx, masterGain)
   return audioCtx
 }
 function noiseBuffer(ac, duration) {
@@ -338,6 +341,10 @@ function say(text) {
   state.toast = text
   toastTimer = 3.2
 }
+function fail(text) {
+  say(text)
+  sfx.error()
+}
 
 // ---------- Diplomacy helpers ----------
 function relationOf(a, b) {
@@ -375,11 +382,11 @@ function proposePact(fromId, toId, kind) {
   const f = faction(fromId)
   const rel = relationOf(fromId, toId)
   if (rel.score < info.minRel) {
-    say(`관계가 부족해 제안할 수 없습니다 (필요 관계도 ${info.minRel})`)
+    fail(`관계가 부족해 제안할 수 없습니다 (필요 관계도 ${info.minRel})`)
     return
   }
   if (f.gold < info.cost) {
-    say('금이 부족합니다.')
+    fail('금이 부족합니다.')
     return
   }
   f.gold -= info.cost
@@ -388,9 +395,11 @@ function proposePact(fromId, toId, kind) {
     setPact(fromId, toId, kind, info.turns)
     adjustRelation(fromId, toId, kind === 'marriage' ? 40 : 15)
     say(`${faction(toId).name}과(와) ${info.label}이 성사되었습니다!`)
+    sfx.good()
   } else {
     adjustRelation(fromId, toId, -5)
     say(`${faction(toId).name}이(가) ${info.label}을 거절했습니다.`)
+    sfx.bad()
   }
 }
 
@@ -503,9 +512,9 @@ function useTactic(b, side, id, target) {
 }
 function startTactic(b, id) {
   if (!b || b.side !== 'player' || b.resolved) return
-  if (b.tacticUsed.attacker) return say('전술은 한 턴에 한 번만 쓸 수 있습니다.')
-  if (b.tp.attacker < TACTICS[id].cost) return say(`전술 포인트가 부족합니다 (필요 ${TACTICS[id].cost}, 보유 ${b.tp.attacker}).`)
-  if (!tacticTargets(b, 'attacker', id).length) return say('쓸 수 있는 대상이 없습니다.')
+  if (b.tacticUsed.attacker) return fail('전술은 한 턴에 한 번만 쓸 수 있습니다.')
+  if (b.tp.attacker < TACTICS[id].cost) return fail(`전술 포인트가 부족합니다 (필요 ${TACTICS[id].cost}, 보유 ${b.tp.attacker}).`)
+  if (!tacticTargets(b, 'attacker', id).length) return fail('쓸 수 있는 대상이 없습니다.')
   deselectBattle(b)
   b.mode = 'tactic'
   b.tactic = id
@@ -552,6 +561,7 @@ function endPlayerBattleTurn(b) {
 // 적 턴: 한 부대씩 움직이고 때리는 것을 보여 준다
 function beginEnemyTurn(b) {
   b.banner = { text: '적군의 턴', t: 1.0 }
+  sfx.enemyTurn()
   showBattleEvents(b, startSideTurn(b, 'defender'))
   checkOutcome(b)
   b.steps = []
@@ -915,6 +925,8 @@ function endTurn() {
     state.selectedRegionId = null
     state.phase = 'turnStart'
     saveGame()
+    sfx.gong()
+    if (state.report.regionDelta < 0) sfx.alarm()
   }
 }
 
@@ -923,17 +935,18 @@ function investDevelopment(regionId, kind) {
   const r = region(regionId)
   if (!r || r.owner !== 'player') return
   if (r[kind] >= 5) {
-    say('이미 최대 단계입니다.')
+    fail('이미 최대 단계입니다.')
     return
   }
   const cost = devCost(r[kind], kind === 'defense' ? 55 : 45)
   const f = faction('player')
   if (f.gold < cost) {
-    say('금이 부족합니다.')
+    fail('금이 부족합니다.')
     return
   }
   f.gold -= cost
   r[kind] += 1
+  sfx.build()
   say(`${r.name}: ${kind === 'agriculture' ? '농업' : kind === 'commerce' ? '상업' : '축성'} 투자 완료`)
 }
 
@@ -941,7 +954,7 @@ function recruit(regionId, type) {
   const r = region(regionId)
   if (!r || r.owner !== 'player') return
   if (totalTroops(r) + RECRUIT_BATCH > troopCap(r)) {
-    say('이 영지의 병력 상한에 도달했습니다. (농업을 올리면 상한이 늘어납니다)')
+    fail('이 영지의 병력 상한에 도달했습니다. (농업을 올리면 상한이 늘어납니다)')
     return
   }
   const c = UNIT_COST[type]
@@ -949,24 +962,26 @@ function recruit(regionId, type) {
   const goldCost = c.gold * RECRUIT_BATCH
   const riceCost = c.rice * RECRUIT_BATCH
   if (f.gold < goldCost || f.rice < riceCost) {
-    say('금 또는 쌀이 부족합니다.')
+    fail('금 또는 쌀이 부족합니다.')
     return
   }
   f.gold -= goldCost
   f.rice -= riceCost
   r[type] += RECRUIT_BATCH
   say(`${UNIT_LABEL[type]} ${RECRUIT_BATCH}명을 모병했습니다.`)
+  sfx.recruit()
 }
 
 function beginAttackTargeting(regionId) {
   const r = region(regionId)
   if (!r || r.owner !== 'player') return
   if (totalTroops(r) < 10) {
-    say('출진할 병력이 부족합니다.')
+    fail('출진할 병력이 부족합니다.')
     return
   }
   state.attackFromId = regionId
   state.phase = 'targeting'
+  sfx.click()
 }
 
 function cancelTargeting() {
@@ -981,14 +996,14 @@ function attackFromNeighbor(targetId) {
   const target = region(targetId)
   if (!target || target.owner === 'player') return
   if (target.owner && isProtected('player', target.owner)) {
-    say('불가침/동맹 관계라 공격할 수 없습니다. (파기하려면 먼저 외교에서 확인하세요)')
+    fail('불가침/동맹 관계라 공격할 수 없습니다. (파기하려면 먼저 외교에서 확인하세요)')
     return
   }
   const ownedNeighborIds = NEIGHBORS[targetId].filter((id) => region(id).owner === 'player')
   if (ownedNeighborIds.length === 0) return
   const fromId = ownedNeighborIds.reduce((best, id) => (totalTroops(region(id)) > totalTroops(region(best)) ? id : best), ownedNeighborIds[0])
   if (totalTroops(region(fromId)) < 10) {
-    say('출진할 병력이 부족합니다.')
+    fail('출진할 병력이 부족합니다.')
     return
   }
   state.pendingAttack = { fromId, toId: targetId }
@@ -1002,7 +1017,7 @@ function chooseAttackTarget(targetId) {
   const target = region(targetId)
   if (target.owner === 'player') return
   if (target.owner && isProtected('player', target.owner)) {
-    say('불가침/동맹 관계라 공격할 수 없습니다. (파기하려면 먼저 외교에서 확인하세요)')
+    fail('불가침/동맹 관계라 공격할 수 없습니다. (파기하려면 먼저 외교에서 확인하세요)')
     return
   }
   state.pendingAttack = { fromId, toId: targetId }
@@ -1018,13 +1033,14 @@ function launchAttack(sendRatio) {
     cavalry: Math.round(from.cavalry * sendRatio),
   }
   if (totalTroops(sent) < 5) {
-    say('보낼 병력이 너무 적습니다.')
+    fail('보낼 병력이 너무 적습니다.')
     return
   }
   from.spear -= sent.spear
   from.bow -= sent.bow
   from.cavalry -= sent.cavalry
   if (region(toId).owner) breakPactIfNeeded('player', region(toId).owner)
+  sfx.horn()
   startBattle(fromId, toId, sent)
   state.attackFromId = null
   state.pendingAttack = null
@@ -1241,10 +1257,12 @@ canvas.addEventListener('click', (e) => {
     if (rid) {
       state.diplomacyFactionId = rid
       state.phase = 'diplomacy'
+      sfx.click()
       return
     }
     const r = regionAt(mx, my)
     state.selectedRegionId = r ? r.id : null
+    if (r) sfx.click()
     return
   }
   if (state.phase === 'battle' && state.battle && !state.battle.resolved && state.battle.side === 'player') {
@@ -1287,9 +1305,11 @@ window.addEventListener('keydown', (e) => {
     else { resetArmedAt = now; say('R 을 한 번 더 누르면 처음부터 다시 시작합니다.') }
   }
   if (state.phase === 'title' && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')) continueGame()
+  if (e.code === 'KeyB') say(toggleMusic() ? '배경음악 켜짐 (B)' : '배경음악 꺼짐 (B)')
   if (e.code === 'KeyM') {
     soundMuted = !soundMuted
     if (masterGain) masterGain.gain.value = soundMuted ? 0 : 0.4
+    say(soundMuted ? '소리 꺼짐 (M)' : '소리 켜짐 (M)')
   }
 })
 
@@ -3488,11 +3508,17 @@ function render() {
 }
 
 let lastLoopT = performance.now()
+let lastPhase = null
 function loop() {
   const now = performance.now()
   const dt = Math.min(0.05, (now - lastLoopT) / 1000)
   lastLoopT = now
   if (state.phase === 'battle') updateBattle(dt)
+  if (state.phase !== lastPhase) {
+    if (state.phase === 'ending' && audioCtx) sfx.ending(/승리/.test(state.gameOverText || ''))
+    lastPhase = state.phase
+  }
+  setTrack(state.phase === 'battle' ? 'battle' : state.phase === 'ending' ? null : 'map')
   render()
   requestAnimationFrame(loop)
 }
