@@ -26,6 +26,7 @@ export const CHARS = [
     desc: '장풍·돌려차기·승천권을 고루 갖춘 기본형. 처음이라면 카이토부터!',
     hp: 1000, walk: 3.3, back: 2.6, jumpV: 15.5, jumpX: 4, dmgMul: 1, size: 1,
     look: { skin: '#f1c49a', hair: '#2a1e1a', hairStyle: 'spiky', top: '#f4f4f0', pants: '#f4f4f0', belt: '#1a1a1a', band: '#d83a3a', accent: '#d83a3a' },
+    alt: { top: '#2a3a6a', pants: '#2a3a6a', band: '#f4f4f0', accent: '#4a9aff', hair: '#5a3a1a' },
     moves: moves({
       spN: { name: '기공파', pose: 'push', startup: 12, active: 1, recovery: 28, proj: { kind: 'ki', vx: 7, y: -112, w: 42, h: 34, dmg: 72, hitstun: 18, blockstun: 14, life: 150 } },
       spF: { name: '돌풍각', pose: 'spin', startup: 8, active: 21, recovery: 16, moveVx: 5.5, hits: 3, interval: 7, dmg: 34, hitstun: 16, blockstun: 10, push: 3, box: [0, 94, -134, -80], height: 'mid', kdLast: true },
@@ -41,6 +42,7 @@ export const CHARS = [
     desc: '빠르고 높이 뛴다. 표창과 순식간에 지나가는 베기로 흔든다. 체력은 조금 낮다.',
     hp: 900, walk: 4.2, back: 3.4, jumpV: 16.5, jumpX: 4.8, dmgMul: 0.95, size: 0.95,
     look: { skin: '#f6d2b4', hair: '#3a2a6a', hairStyle: 'ponytail', top: '#2a2f4a', pants: '#2a2f4a', belt: '#c8324a', band: '#c8324a', accent: '#c8324a', scarf: '#c8324a' },
+    alt: { hair: '#c84a2a', top: '#e4e2ec', pants: '#e4e2ec', belt: '#2a7ad8', band: '#2a7ad8', accent: '#2a7ad8', scarf: '#2a7ad8' },
     moves: moves({
       slp: { startup: 3, recovery: 6 },
       spN: { name: '표창', pose: 'throwstar', startup: 9, active: 1, recovery: 22, proj: { kind: 'star', vx: 11, y: -118, w: 26, h: 20, dmg: 52, hitstun: 15, blockstun: 11, life: 100 } },
@@ -56,6 +58,7 @@ export const CHARS = [
     desc: '느리지만 한 방이 크다. 가까이 붙으면 대지 메치기로 잡아서 큰 피해! 돌진은 한 번 맞아도 버틴다.',
     hp: 1200, walk: 2.4, back: 2.0, jumpV: 14, jumpX: 3.4, dmgMul: 1.18, size: 1.14,
     look: { skin: '#d8a070', hair: '#5a3418', hairStyle: 'bald', beard: true, top: null, pants: '#2a5aa8', belt: '#e8c040', band: null, accent: '#e8c040' },
+    alt: { hair: '#2a2a2a', pants: '#c83a3a', belt: '#f0f0f0', accent: '#ff7a5a' },
     moves: moves({
       shp: { startup: 10, recovery: 20, dmg: 96 },
       spN: { name: '대지 메치기', pose: 'grab', startup: 6, active: 3, recovery: 38, type: 'grab', range: 112, dmg: 210, height: 'grab' },
@@ -71,6 +74,7 @@ export const CHARS = [
     desc: '긴 봉으로 멀리서 찌른다. 느린 회오리로 길을 막고, 연환곤으로 몰아붙인다.',
     hp: 980, walk: 3.1, back: 2.6, jumpV: 15.2, jumpX: 3.9, dmgMul: 1, size: 1.02, weapon: 'staff',
     look: { skin: '#f2cfa8', hair: '#1a1a22', hairStyle: 'bun', top: '#2f8a6a', pants: '#e8e4d8', belt: '#e8c040', band: null, accent: '#e8c040' },
+    alt: { hair: '#6a3a2a', top: '#a83a5a', pants: '#2a2a3a', belt: '#f0f0f0', accent: '#ff9ad0' },
     moves: moves({
       slp: { box: [18, 104, -140, -108] },
       shp: { pose: 'staffswing', box: [20, 130, -130, -70], startup: 9 },
@@ -89,6 +93,7 @@ export const CHARS = [
     desc: '아케이드 마지막 상대. 어둠 구슬과 순간이동 일격을 쓴다. 아케이드를 한 번 클리어하면 고를 수 있다.',
     hp: 1250, walk: 3.4, back: 2.8, jumpV: 15.5, jumpX: 4.2, dmgMul: 1.12, size: 1.08,
     look: { skin: '#9a8cb0', hair: '#e8e8f4', hairStyle: 'long', top: '#1a0f2a', pants: '#1a0f2a', belt: '#a040e0', band: null, accent: '#a040e0', cape: '#2a0a3a', eye: '#ff3a5a' },
+    alt: { hair: '#2a2a3a', top: '#e8e0f4', pants: '#e8e0f4', belt: '#30c0a0', accent: '#30c0a0', cape: '#3a4a6a', eye: '#3affd0' },
     moves: moves({
       spN: { name: '어둠 구슬', pose: 'push', startup: 11, active: 1, recovery: 26, proj: { kind: 'dark', vx: 6.5, y: -110, w: 46, h: 46, dmg: 78, hitstun: 18, blockstun: 14, life: 160 } },
       spF: { name: '그림자 일격', pose: 'rush', startup: 14, active: 6, recovery: 22, teleport: true, dmg: 110, hitstun: 22, blockstun: 14, push: 8, box: [0, 96, -160, -50], height: 'mid', kd: true },
@@ -101,6 +106,13 @@ export const CHARS = [
   },
 ]
 export const charById = (id) => CHARS.find((c) => c.id === id)
+// 같은 캐릭터끼리 싸울 때 2P 쪽 색 (캐릭터마다 한 번 만들어 둔다)
+const altCache = {}
+export function altChar(ch) {
+  if (!ch.alt) return ch
+  if (!altCache[ch.id]) altCache[ch.id] = { ...ch, look: { ...ch.look, ...ch.alt } }
+  return altCache[ch.id]
+}
 
 // 커맨드 (오른쪽을 보고 있을 때 기준. 왼쪽을 보면 좌우가 반대)
 export const CMD = {

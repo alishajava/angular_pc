@@ -57,6 +57,11 @@ export function makeFighter(chId, side, mod = {}) {
     cmdId: null, // 컴퓨터·간편 입력이 바로 고른 기술
     hist: [], // 방향 입력 기록 [{ d: 숫자패드 방향(1~9, 앞=6), fr }] — 커맨드(↓↘→ 등) 판정용
     simple: !!mod.simple, // 간편 입력: 방향 + L 하나로 필살기
+    stun: 0, // 기절 게이지 (100이 되면 기절)
+    stunT: 0, // 마지막으로 맞은 뒤 지난 프레임
+    stunLock: false, // 기절에서 깨어나는 콤보 동안은 게이지가 안 쌓인다
+    dizzyPending: false,
+    dizzyT: 0,
     taps: { left: -99, right: -99 }, // 방향키를 마지막으로 누른 프레임 (두 번 빠르게 = 대시)
     backHeld: false,
   }
@@ -64,8 +69,10 @@ export function makeFighter(chId, side, mod = {}) {
 
 // opts: { p1, p2 (캐릭터 id), winsNeeded, training }
 export function createGame(opts) {
+  const f = [makeFighter(opts.p1, 0, (opts.mods || [])[0]), makeFighter(opts.p2, 1, (opts.mods || [])[1])]
+  if (opts.p1 === opts.p2) f[1].alt = true // 같은 캐릭터끼리면 2P는 다른 색
   return {
-    f: [makeFighter(opts.p1, 0, (opts.mods || [])[0]), makeFighter(opts.p2, 1, (opts.mods || [])[1])],
+    f,
     mods: opts.mods || [{}, {}],
     proj: [],
     fx: [],
@@ -338,6 +345,16 @@ function applyHit(s, att, def, mv, isProj, at) {
     ev(s, 'first', { side: att.side })
   }
   def.hp = Math.max(0, def.hp - dmg)
+  // 기절 게이지: 많이 맞으면 쌓인다 (기절 중 맞은 콤보 동안은 안 쌓임)
+  if (def.state === 'dizzy') {
+    def.stunLock = true
+    def.dizzyT = 0
+  }
+  if (!def.stunLock && !s.training) {
+    def.stun = Math.min(100, def.stun + dmg * 0.18 * (counter ? 1.5 : 1))
+    if (def.stun >= 100) def.dizzyPending = true
+  }
+  def.stunT = 0
   att.comboDmg += dmg
   att.comboShow = 90
   if (mv.id !== 'super') att.meter = Math.min(100, att.meter + dmg * 0.08)
@@ -429,6 +446,7 @@ function updateFighter(s, f, o) {
   if (f.flash > 0) f.flash--
   if (f.comboShow > 0) f.comboShow--
   f.t++
+  if (++f.stunT > 120 && f.stun > 0) f.stun = Math.max(0, f.stun - 0.25)
 
   switch (f.state) {
     case 'hit':
@@ -437,6 +455,16 @@ function updateFighter(s, f, o) {
       if (--f.hitstun <= 0) {
         f.state = f.crouching ? 'crouch' : 'idle'
         o.combo = 0
+        if (f.dizzyPending && !f.airborne) enterDizzy(s, f)
+        else f.stunLock = false
+      }
+      return
+    case 'dizzy':
+      // 기절: 막을 수도 움직일 수도 없다. 버튼을 연타하면 빨리 깬다
+      friction(f)
+      if (--f.dizzyT <= 0) {
+        f.state = 'idle'
+        f.stunLock = false
       }
       return
     case 'block':
@@ -462,7 +490,11 @@ function updateFighter(s, f, o) {
       }
       return
     case 'getup':
-      if (f.t >= 16) f.state = 'idle'
+      if (f.t >= 16) {
+        f.state = 'idle'
+        if (f.dizzyPending) enterDizzy(s, f)
+        else f.stunLock = false
+      }
       return
     case 'dash': {
       // 앞으로 빠르게 달려든다. 중간부터는 공격으로 끊을 수 있다
@@ -569,6 +601,17 @@ function updateFighter(s, f, o) {
     f.walkDir = -1
     f.x -= f.ch.back * f.facing
   } else f.state = 'idle'
+}
+
+function enterDizzy(s, f) {
+  f.dizzyPending = false
+  f.stun = 0
+  f.state = 'dizzy'
+  f.dizzyT = 120
+  f.crouching = false
+  f.move = null
+  s.fx.push({ type: 'text', text: '기절!', x: f.x, y: f.y - 220 * sz(f), t: 0, dur: 50, col: '#ffd23f' })
+  ev(s, 'dizzy', { side: f.side })
 }
 
 function land(s, f) {
@@ -750,7 +793,8 @@ function resetRound(s) {
   const [a, b] = s.f
   for (const f of s.f) {
     const meter = f.meter
-    Object.assign(f, makeFighter(f.ch.id, f.side, s.mods[f.side]), { meter })
+    const alt = f.alt
+    Object.assign(f, makeFighter(f.ch.id, f.side, s.mods[f.side]), { meter, alt })
   }
   a.x = 330
   b.x = 630
@@ -840,6 +884,8 @@ export function step(s, inputs) {
   s.f.forEach((f, i) => {
     const inp = inputs[i] || {}
     for (const k of ['lp', 'hp', 'sp', 'su', 'gr']) if (inp[k] && !f.prev[k]) f.buf[k] = BUF
+    // 기절 중 버튼·방향 연타로 빨리 깨기
+    if (f.state === 'dizzy') for (const k of ['lp', 'hp', 'sp', 'su', 'gr', 'left', 'right', 'up', 'down']) if (inp[k] && !f.prev[k]) f.dizzyT -= 5
     if (inp.cmd && inp.cmd !== f.prev.cmd) {
       f.cmdId = inp.cmd
       f.buf.cmd = BUF

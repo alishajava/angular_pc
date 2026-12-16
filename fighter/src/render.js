@@ -1,4 +1,5 @@
 // 그리기: 뼈대(관절 각도)로 포즈를 잡는 캐릭터, 무대 배경, 효과, HUD.
+import { altChar } from './chars.js'
 import { W, H, GROUND } from './sim.js'
 
 const TAU = Math.PI * 2
@@ -101,6 +102,8 @@ function poseOf(f, time) {
       return { pose: lerpPose(P.idle, P.crouch, 0.6), rot: 0 }
     case 'jump':
       return { pose: f.vy < -4 ? lerpPose(P.idle, P.jump, 0.6) : P.jump, rot: 0 }
+    case 'dizzy':
+      return { pose: lerpPose(P.idle, P.hit, 0.55 + Math.sin(time * 5) * 0.2), rot: 0 }
     case 'hit':
       return { pose: f.crouching ? P.chit : P.hit, rot: 0 }
     case 'block':
@@ -426,6 +429,7 @@ function drawHead(ctx, ch, x, y, r, dir, time, ang, opts) {
 }
 
 export function drawFighter(ctx, f, time, s) {
+  const ch = f.alt ? altChar(f.ch) : f.ch // 같은 캐릭터끼리면 2P는 다른 색
   const { pose, rot, flip, lying } = poseOf(f, time)
   const dir = flip ? -f.facing : f.facing
   // 그림자
@@ -442,7 +446,7 @@ export function drawFighter(ctx, f, time, s) {
     ctx.shadowBlur = 18
   }
   if (s.freeze > 0 && s.freezeBy === f.side) {
-    ctx.shadowColor = f.ch.look.accent
+    ctx.shadowColor = ch.look.accent
     ctx.shadowBlur = 26
   }
   let x = f.x
@@ -456,8 +460,27 @@ export function drawFighter(ctx, f, time, s) {
     ctx.translate(-x, -pivotY + (lying ? -2 : 0))
     if (lying) y = y + 74
   }
-  drawBody(ctx, f.ch, x, y, pose, dir, time, { hurt: f.state === 'hit' || f.state === 'kd' || f.state === 'ko', blade: f.move && f.move.pose === 'dashslash' })
+  if (f.state === 'dizzy') x += Math.sin(time * 5) * 6 // 비틀비틀
+  drawBody(ctx, ch, x, y, pose, dir, time, { hurt: f.state === 'hit' || f.state === 'kd' || f.state === 'ko' || f.state === 'dizzy', blade: f.move && f.move.pose === 'dashslash' })
   ctx.restore()
+  // 기절: 머리 위를 도는 별
+  if (f.state === 'dizzy') {
+    const hy = f.y - 192 * f.ch.size
+    for (let i = 0; i < 3; i++) {
+      const a = time * 6 + (i * TAU) / 3
+      const sx = x + Math.cos(a) * 30
+      const sy = hy + Math.sin(a) * 8
+      ctx.fillStyle = Math.sin(a) > 0 ? '#ffe46a' : '#c8a83a'
+      ctx.beginPath()
+      for (let k = 0; k < 10; k++) {
+        const r = k % 2 ? 4 : 9
+        const t = (k * Math.PI) / 5 - Math.PI / 2
+        ctx.lineTo(sx + Math.cos(t) * r, sy + Math.sin(t) * r)
+      }
+      ctx.closePath()
+      ctx.fill()
+    }
+  }
   // 아머 번쩍
   if (f.state === 'attack' && f.armor > 0 && f.move && f.mt <= f.move.startup + f.move.active) {
     ctx.strokeStyle = `rgba(255,210,90,${0.5 + Math.sin(time * 30) * 0.3})`
@@ -890,6 +913,14 @@ export function drawHud(ctx, s, names, time, superKeys = ['U', 'U']) {
     ctx.fillRect(right ? x + bw - lw : x, 24, lw, 22)
     const r = f.hp / f.maxHp
     bar(ctx, x, 24, bw, 22, r, r > 0.3 ? ['#fff06a', '#f0b020'] : ['#ff7a5a', '#d83020'], right)
+    // 기절 게이지 (쌓였을 때만 가늘게)
+    if (f.stun > 1 && !s.training) {
+      const sw = bw * 0.5 * (f.stun / 100)
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'
+      ctx.fillRect(right ? x + bw - bw * 0.5 : x, 49, bw * 0.5, 5)
+      ctx.fillStyle = f.stun > 70 ? (Math.floor(time * 8) % 2 ? '#ff5a3a' : '#ffd23f') : '#ffb43a'
+      ctx.fillRect(right ? x + bw - sw : x, 49, sw, 5)
+    }
     ctx.font = 'bold 16px sans-serif'
     ctx.textAlign = right ? 'right' : 'left'
     ctx.fillStyle = '#fff'

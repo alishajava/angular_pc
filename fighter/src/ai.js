@@ -26,6 +26,11 @@ function decide(ai, me, op, s) {
   const m = me.ch.moves
   const hasProj = !!m.spN.proj
   const myProj = s.proj.some((p) => p.owner === me.side)
+  // 상대가 기절했으면 다가가서 콤보
+  if (op.state === 'dizzy') {
+    if (d > 110) return plan(ai, { k: { fwd: 1 }, f: 8 })
+    return plan(ai, { k: { lp: 1 }, f: 6 }, { k: {}, f: 2 }, { k: { hp: 1 }, f: 8 }, { k: { fwd: 1 }, f: 2 }, { k: { fwd: 1, sp: 1 }, f: 4 }, { k: {}, f: 10 })
+  }
   if (me.meter >= 100 && d < 230 && r < lv.superUse) return plan(ai, { k: { su: 1 }, f: 4 })
   if (d > 330) {
     if (hasProj && !myProj && r < lv.special + 0.15) return plan(ai, { k: { sp: 1 }, f: 6 })
@@ -91,7 +96,7 @@ function react(ai, me, op, s) {
 // 이번 프레임 입력 { left, right, up, down, lp, hp, sp, su }
 export function aiInput(ai, me, op, s) {
   const out = { left: false, right: false, up: false, down: false, lp: false, hp: false, sp: false, su: false, gr: false }
-  if (s.phase !== 'fight' || ['hit', 'kd', 'ko', 'getup', 'win'].includes(me.state)) {
+  if (s.phase !== 'fight' || ['hit', 'kd', 'ko', 'getup', 'win', 'dizzy'].includes(me.state)) {
     ai.steps = []
     ai.cur = null
     if (me.state === 'block') {

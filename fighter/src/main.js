@@ -1,5 +1,5 @@
 import { createGame, step, W, H } from './sim.js'
-import { CHARS, charById, moveList } from './chars.js'
+import { CHARS, charById, moveList, altChar } from './chars.js'
 import { makeAI, aiInput } from './ai.js'
 import { drawStage, drawFighter, drawProjectile, drawFx, drawHud, bigText, drawSuperFlash, drawPortrait, STAGES, STAGE_OF } from './render.js'
 import { sfx, unlock, toggleMute, isMuted, playMusic, stopMusic } from './sfx.js'
@@ -85,6 +85,36 @@ const QUOTES = {
   lin: ['봉 끝이 닿는 곳까지가 내 영역이다.', '용은 서두르지 않는다.', '수련이 부족하군. 다시 오너라.'],
   shade: ['빛이 있는 곳에 그림자가 있다… 영원히.', '어둠 앞에 무릎 꿇어라.', '흥미롭군. 하지만 아직 멀었다.'],
 }
+// 대전 전 한마디: 라이벌 조합 전용 대사가 있으면 그걸, 없으면 캐릭터 기본 대사
+const INTRO = {
+  kaito: ['바람처럼 가볍게, 태풍처럼 세게!', '정정당당하게 겨뤄 보자.', '오늘도 수행의 연장이다.'],
+  mira: ['눈 깜빡하면 끝나 있을 거야.', '그림자를 밟을 수 있으면 밟아 봐.', '살살 해 줄까?'],
+  gordo: ['으하하! 한 판 붙어 보자!', '이 팔에 잡히면 끝이다!', '배부르게 먹고 왔다. 힘이 넘친다!'],
+  lin: ['봉이 닿는 거리 안에선 내가 이긴다.', '마음을 고요히… 시작하지.', '용의 길을 보여 주마.'],
+  shade: ['여기까지 온 것은 칭찬해 주마.', '어둠은 모든 것을 삼킨다.', '마지막 시험이다.'],
+}
+const RIVAL = {
+  'kaito-mira': '미라, 이번엔 도망가지 말고 끝까지 싸우자!',
+  'mira-kaito': '카이토? 지난번 승부는 아직 안 끝났어.',
+  'gordo-lin': '그 막대기, 내가 부러뜨려 주지!',
+  'lin-gordo': '힘만으로는 용을 잡을 수 없다.',
+  'kaito-gordo': '그 큰 덩치, 바람으로 넘겨 주마!',
+  'gordo-kaito': '꼬맹이, 내 포옹 맛 좀 볼래?',
+  'mira-lin': '긴 막대는 가까이 들어가면 그만이지.',
+  'lin-mira': '날쌘 고양이로군. 봉 끝을 피해 보거라.',
+  'kaito-shade': '네가 이 토너먼트의 그림자였구나!',
+  'mira-shade': '찾았다, 섀도. 두루마리는 내 거야!',
+  'gordo-shade': '유령 같은 놈! 잡히기만 해 봐라!',
+  'lin-shade': '사원의 평화를 돌려받으러 왔다.',
+}
+function introLine(me, op, side = 0) {
+  if (me === op) return side ? '거울 속의 나라… 어느 쪽이 진짜일까?' : '흉내쟁이? 진짜는 하나뿐이다!'
+  const r = RIVAL[`${me}-${op}`]
+  if (r) return r
+  const list = INTRO[me] || ['']
+  return list[Math.floor(Math.random() * list.length)]
+}
+
 const ENDINGS = {
   kaito: '토너먼트를 제패한 카이토는 상금을 마을 도장 수리에 쓰고, 다시 바람을 따라 수행 여행을 떠났다.',
   mira: '우승 트로피를 손에 넣은 미라. 하지만 그녀의 진짜 목표는 섀도가 숨겨 둔 비밀 두루마리였다…!',
@@ -131,6 +161,7 @@ function startMatch(p1, p2) {
   app.showMoves = false
   app.superName = ''
   app.practice = {}
+  app.vsLines = [introLine(p1, p2, 0), introLine(p2, p1, 1)]
   app.tipT = save.tutDone ? 0 : 60 * 14
   app.vsT = 0
   app.screen = training ? 'fight' : 'vs'
@@ -424,13 +455,25 @@ function drawVs() {
   ctx.lineTo(W / 2 - 40, 480)
   ctx.lineTo(W, 480)
   ctx.fill()
-  drawPortrait(ctx, a.ch, 240 - (1 - k) * 300, 460, 1.9, app.t, 1)
-  drawPortrait(ctx, b.ch, W - 240 + (1 - k) * 300, 460, 1.9, app.t + 1, -1)
+  drawPortrait(ctx, a.alt ? altChar(a.ch) : a.ch, 240 - (1 - k) * 300, 460, 1.9, app.t, 1)
+  drawPortrait(ctx, b.alt ? altChar(b.ch) : b.ch, W - 240 + (1 - k) * 300, 460, 1.9, app.t + 1, -1)
   bigText(ctx, 'VS', 280, '#ffd23f', 96)
   text(a.ch.name, 240, 110, { size: 34, bold: true, align: 'center' })
   text(a.ch.title, 240, 138, { size: 16, align: 'center', col: '#ffd0d0' })
   text(b.ch.name, W - 240, 110, { size: 34, bold: true, align: 'center' })
   text(b.ch.title, W - 240, 138, { size: 16, align: 'center', col: '#d0e0ff' })
+  // 대전 전 한마디 (말풍선)
+  if (app.vsLines && app.vsT > 20) {
+    ctx.globalAlpha = Math.min(1, (app.vsT - 20) / 15)
+    for (const [i, cx] of [[0, 240], [1, W - 240]]) {
+      const line = app.vsLines[i]
+      ctx.font = 'bold 15px sans-serif'
+      const w = Math.min(340, ctx.measureText(line).width + 28)
+      panel(cx - w / 2, 152, w, 34, 0.85)
+      text(line, cx, 174, { size: 15, align: 'center', col: '#fff8e0' })
+    }
+    ctx.globalAlpha = 1
+  }
   const sub = app.mode === 'arcade' ? `${app.ladderPos + 1}번째 상대 / ${app.ladder.length}${app.ladderPos === app.ladder.length - 1 ? ' · 마지막 결전!' : ''}` : '대전'
   text(sub, W / 2, 360, { size: 18, align: 'center', col: '#ffe9a8' })
   text(`무대: ${STAGES[app.stage].name}`, W / 2, 388, { size: 15, align: 'center', col: '#c8c0e8' })
@@ -502,7 +545,7 @@ function drawSuperCutIn(g) {
   for (let i = 0; i < 6; i++) ctx.fillRect(((app.t * 900 * side + i * 190) % (W + 200) + W + 200) % (W + 200) - 200, y0, 90, h) // 흐르는 줄무늬
   ctx.globalAlpha = 1
   const x = side > 0 ? -160 + slide * 420 : W + 160 - slide * 420
-  drawPortrait(ctx, f.ch, x, y0 + 395, 2.1, app.t, side, 'jab')
+  drawPortrait(ctx, f.alt ? altChar(f.ch) : f.ch, x, y0 + 395, 2.1, app.t, side, 'jab')
   ctx.restore()
   ctx.strokeStyle = f.ch.look.accent || '#ffd23f'
   ctx.lineWidth = 3
@@ -833,6 +876,7 @@ function handleEvents(g) {
         if (g.training) sfx.select()
       }
     } else if (e.type === 'tech') sfx.clash()
+    else if (e.type === 'dizzy') sfx.counter()
     else if (e.type === 'first') sfx.counter()
     else if (e.type === 'proj') sfx.proj()
     else if (e.type === 'super') {

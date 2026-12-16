@@ -241,4 +241,27 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   assert.equal(firsts, 1, 'first attack once per round')
   console.log('잡기 풀기 · 선제공격 OK')
 }
+// 8) 기절: 게이지가 차면 기절, 맞으면 깨고 그 콤보 동안은 다시 안 쌓임, 연타로 빨리 깸. 같은 캐릭터면 2P 색이 다르다
+{
+  const s = createGame({ p1: 'gordo', p2: 'kaito' })
+  s.phase = 'fight'
+  s.f[0].x = 440
+  s.f[1].x = 500
+  s.f[1].stun = 95
+  let dizzyAt = -1
+  for (let i = 0; i < 80 && dizzyAt < 0; i++) {
+    step(s, [{ hp: i === 1 }, {}])
+    if (s.f[1].state === 'dizzy') dizzyAt = i
+  }
+  assert.ok(dizzyAt > 0, 'stun meter full -> dizzy')
+  // 연타하면 기절이 짧아진다
+  const t0 = s.f[1].dizzyT
+  for (let i = 0; i < 10; i++) step(s, [{}, { lp: i % 2 === 0 }])
+  assert.ok(s.f[1].dizzyT < t0 - 20, 'mashing shortens dizzy')
+  // 기절 중에 맞으면 깨어나고, 그 콤보로는 다시 기절하지 않는다
+  for (let i = 0; i < 40; i++) step(s, [{ hp: i === 1 }, {}])
+  assert.ok(s.f[1].state !== 'dizzy' && s.f[1].stun === 0, 'hit wakes up, no re-stun during combo')
+  assert.ok(createGame({ p1: 'mira', p2: 'mira' }).f[1].alt && !createGame({ p1: 'mira', p2: 'lin' }).f[1].alt, 'mirror match uses alt colors')
+  console.log('기절 · 2P 색 OK')
+}
 console.log('fighter ok')
