@@ -1,4 +1,5 @@
 import { sfx, unlockSfx, toggleMute, setMood, _bgmDebug } from './sfx.js'
+import { initExtras, GIFTS, giftReaction, openGiftPicker, SPOT_GAMES, runMinigame, pickPhone, renderPhone, extraEnding, recordEnding, endingCount, rememberScene, openRecall, captureLog, openBacklog } from './extras.js'
 import { EXTRA_STAGES, COMMON_EVENTS, CLUB_EPILOGUE } from './story2.js'
 import { initCG, playCG, openGallery, cgCount } from './cg.js'
 
@@ -117,7 +118,35 @@ function nearbyOccupiedSpot() {
   return null
 }
 
+// 빈 장소 가까이에서 Space/E: 그 장소 미니게임 (하루에 장소마다 한 번)
+function nearbyGameSpot() {
+  for (const spot of LOCATION_SPOTS) {
+    if (field.placement[spot.id] || !SPOT_GAMES[spot.id]) continue
+    if (Math.hypot(field.playerX - spot.x, field.playerY - spot.y) < INTERACT_RANGE + 30) return spot
+  }
+  return null
+}
 function updateField(dt) {
+  if (field.paused) {
+    field.action = false
+    return
+  }
+  const gs = nearbyGameSpot()
+  if (field.action && gs && !state.playedToday[gs.id]) {
+    field.action = false
+    field.paused = true
+    heldKeys.clear()
+    const gm = SPOT_GAMES[gs.id]
+    runMinigame(gm.kind, `${gs.label} · ${gm.name}`, (r) => {
+      state.playedToday[gs.id] = true
+      state.money += r.money
+      field.paused = false
+      const b = document.getElementById('shop-btn')
+      if (b) b.textContent = `🎁 선물 가게 (G) · ${state.money}원`
+    })
+    return
+  }
+  field.action = false
   let dx = 0
   let dy = 0
   if (held(['a', 'arrowleft'])) dx -= 1
@@ -285,6 +314,8 @@ function drawField(ctx) {
       ctx.fillText(heartsFor(ch.affection), spot.x, spot.y + SPRITE_R + 40)
       if (near) drawChip(ctx, '말 걸기 (클릭)', spot.x, spot.y + SPRITE_R + 62, { font: 'bold 13px sans-serif', h: 24, fg: '#2a1a08', bg: '#ffd76a', border: '#fff2b0' })
     } else {
+      const gm = SPOT_GAMES[spot.id]
+      if (gm && near) drawChip(ctx, state.playedToday[spot.id] ? `${gm.name}: 오늘은 끝!` : `Space · ${gm.name} (용돈 벌기)`, spot.x, spot.y - SPRITE_R - 14, { font: 'bold 13px sans-serif', h: 24, fg: '#2a1a08', bg: state.playedToday[spot.id] ? '#ccc' : '#9fe8b0', border: '#fff' })
       ctx.strokeStyle = 'rgba(255,255,255,0.20)'
       ctx.lineWidth = 2
       ctx.setLineDash([6, 6])
@@ -387,7 +418,7 @@ function drawField(ctx) {
   ctx.textAlign = 'right'
   ctx.font = '12px sans-serif'
   ctx.fillStyle = 'rgba(255,255,255,0.7)'
-  ctx.fillText('WASD/방향키 이동 · 캐릭터에게 다가가거나 클릭해서 말 걸기', FIELD_W - 14, 27)
+  ctx.fillText(`WASD 이동 · 캐릭터에게 다가가면 대화 · 빈 장소에서 Space 미니게임 · 용돈 ${state.money}원`, FIELD_W - 14, 27)
 }
 
 function fieldLoop(time) {
@@ -848,6 +879,12 @@ function makeInitialState() {
     activeCharId: null,
     pendingResponse: null,
     lastChoiceGood: false,
+    money: 20, // 용돈: 선물 가게에서 쓴다 (매일 +10, 미니게임으로 더 번다)
+    bag: {}, // 가진 선물 { giftId: 개수 }
+    giftedToday: {},
+    playedToday: {}, // 오늘 한 장소 미니게임
+    phoneSeen: [], // 이미 받은 밤 메시지
+    phone: null,
   }
 }
 
@@ -866,7 +903,7 @@ function readSave() {
 }
 function saveGame() {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ day: state.day, club: state.club, done: state.done, chars: state.chars.map((c) => ({ id: c.id, affection: c.affection, stage: c.stage })) }))
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ day: state.day, club: state.club, done: state.done, money: state.money, bag: state.bag, phoneSeen: state.phoneSeen, chars: state.chars.map((c) => ({ id: c.id, affection: c.affection, stage: c.stage })) }))
   } catch { /* 저장 공간 없음 */ }
 }
 function clearSave() {
@@ -877,11 +914,35 @@ function loadSave(d) {
   state.day = d.day
   state.club = d.club || 0
   state.done = d.done || []
+  state.money = d.money ?? 20
+  state.bag = d.bag || {}
+  state.phoneSeen = d.phoneSeen || []
   for (const sc of d.chars) {
     const c = state.chars.find((x) => x.id === sc.id)
     if (c) { c.affection = sc.affection; c.stage = sc.stage }
   }
   state.screen = pendingCommon() ? 'common' : 'day'
+}
+
+// 하루를 넘긴다: 용돈 +10, 오늘 기록 초기화, 가끔 밤에 메시지가 온다
+function nextDay() {
+  state.pendingResponse = null
+  state.activeCharId = null
+  state.day += 1
+  if (state.day > MAX_DAYS) {
+    state.screen = 'ending'
+    return
+  }
+  state.money += 10
+  state.giftedToday = {}
+  state.playedToday = {}
+  const p = pickPhone(state)
+  if (p) {
+    state.phone = p
+    state.screen = 'phone'
+    return
+  }
+  enterDay()
 }
 
 function pendingCommon() {
@@ -925,6 +986,7 @@ function render() {
         <button class="primary-btn" id="start-btn">시작하기</button>
         ${readSave() ? `<button class="primary-btn" id="continue-btn" style="margin-top:.6rem;background:#fff;color:#c1507a;border:2px solid #e8a0bd">이어하기 · ${readSave().day}일차</button>` : ''}
         <button class="primary-btn" id="gallery-btn" style="margin-top:.6rem;background:#fff;color:#7a4ad0;border:2px solid #c9b0f0">🖼 CG 갤러리 · ${cgCount()}</button>
+        <button class="primary-btn" id="recall-btn" style="margin-top:.6rem;background:#fff;color:#c1507a;border:2px solid #f0b0c8">📖 회상 · 엔딩 ${endingCount()}</button>
         <div class="hint">여러 장소를 돌아다니다 보면 우연히 누군가와 마주치게 됩니다. 매일 누가 어디 있을지는 달라져요. 선택에 따라 호감도가 달라집니다.</div>
       </div>
     `
@@ -936,6 +998,7 @@ function render() {
       render()
     }
     document.getElementById('gallery-btn').onclick = () => openGallery()
+    document.getElementById('recall-btn').onclick = () => openRecall()
     const cont = document.getElementById('continue-btn')
     if (cont) cont.onclick = () => {
       const d = readSave()
@@ -947,13 +1010,28 @@ function render() {
 
   if (state.screen === 'day') {
     saveGame()
-    app.innerHTML = `<canvas id="field-canvas" width="${FIELD_W}" height="${FIELD_H}" style="width:100%;height:100%;display:block;"></canvas>`
+    app.innerHTML = `<canvas id="field-canvas" width="${FIELD_W}" height="${FIELD_H}" style="width:100%;height:100%;display:block;"></canvas>
+      <div class="ds-toolbar"><button id="shop-btn">🎁 선물 가게 (G) · ${state.money}원</button><button id="log-btn">📜 기록 (L)</button></div>`
+    document.getElementById('shop-btn').onclick = () => {
+      field.paused = true
+      openGiftPicker(state, { mode: 'shop', onClose: () => { field.paused = false; const b = document.getElementById('shop-btn'); if (b) b.textContent = `🎁 선물 가게 (G) · ${state.money}원` } })
+    }
+    document.getElementById('log-btn').onclick = () => openBacklog()
     field.playerX = PLAYER_START.x
     field.playerY = PLAYER_START.y
     field.lastTime = 0
     assignDailyPlacement()
     setupFieldCanvas()
     requestAnimationFrame(fieldLoop)
+    return
+  }
+
+  if (state.screen === 'phone') {
+    renderPhone(app, state, state.phone, () => {
+      state.phone = null
+      enterDay()
+      render()
+    })
     return
   }
 
@@ -971,18 +1049,32 @@ function render() {
         <div class="vn-panel">
           <div class="speaker-tag">${ch.name} <span class="hearts">${heartsFor(ch.affection)}</span></div>
           <div class="dialogue-panel">${formatDialogue(`${ch.name}: ${state.pendingResponse}`)}</div>
-          <button class="continue-btn" id="continue-btn">다음 날로 ▶</button>
+          <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+            ${!state.giftedToday[ch.id] && Object.values(state.bag).some((n) => n > 0) ? '<button class="choice-btn" id="gift-btn" style="width:auto">🎁 선물 주기 (G)</button>' : ''}
+            <button class="continue-btn" id="continue-btn">다음 날로 ▶</button>
+          </div>
         </div>
       `
       applyBackground(document.getElementById('bg'), scene.bg || 'clubroom')
       document.getElementById('continue-btn').onclick = () => {
-        state.pendingResponse = null
-        state.activeCharId = null
-        state.day += 1
-        if (state.day > MAX_DAYS) state.screen = 'ending'
-        else enterDay()
+        nextDay()
         render()
       }
+      // 선물 주기: 오늘 이 사람에게 아직 안 줬고 가방에 선물이 있으면
+      const gb = document.getElementById('gift-btn')
+      if (gb) gb.onclick = () => openGiftPicker(state, {
+        onPick: (gid) => {
+          state.bag[gid]--
+          state.giftedToday[ch.id] = true
+          const r = giftReaction(ch.id, gid)
+          const g = GIFTS.find((x) => x.id === gid)
+          ch.affection += r.delta
+          state.lastChoiceGood = r.good
+          state.pendingResponse = `${r.line}\n\n(${g.icon} ${g.name}을(를) 건넸다 · 호감 ${r.delta >= 0 ? '+' : ''}${r.delta})`
+          if (r.good) sfx.good()
+          render()
+        },
+      })
       return
     }
 
@@ -1011,6 +1103,7 @@ function render() {
       const j = Math.floor(Math.random() * (i + 1))
       ;[shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]]
     }
+    if (ch.stage < ch.stages.length) rememberScene(ch.id, ch.stage) // 회상 모드에서 다시 볼 수 있게
     const choiceButtons = shuffled
       .map((c, i) => `<button class="choice-btn" data-i="${i}"><i>${i + 1}</i>${c.label}</button>`)
       .join('')
@@ -1060,11 +1153,8 @@ function render() {
         </div>`
       applyBackground(document.getElementById('bg'), ev.bg)
       document.getElementById('continue-btn').onclick = () => {
-        state.pendingResponse = null
         state.done.push(ev.id)
-        state.day += 1
-        if (state.day > MAX_DAYS) state.screen = 'ending'
-        else enterDay()
+        nextDay()
         render()
       }
       return
@@ -1118,7 +1208,11 @@ function render() {
     // 한두 명에게만 집중했는데 아쉽게 못 닿은 경우엔 "모두에게 다정해서" 엔딩이 어울리지 않는다
     const spread = state.chars.filter((c) => c.affection > 0).length
     const clubKey = state.club >= 11 ? 'saved' : state.club >= 7 ? 'barely' : 'closed'
-    const ending = (isGood ? best.goodEnding : spread >= 3 ? FRIEND_ENDING : nearMissEnding(best)) + CLUB_EPILOGUE[clubKey]
+    // 우정 엔딩(호감 8 이상) · 솔로 엔딩(모두 5 미만)
+    const extra = isGood ? null : extraEnding(best, state.chars)
+    const endId = isGood ? `love_${best.id}` : extra ? extra.id : spread >= 3 ? 'everyone' : 'near'
+    recordEnding(endId)
+    const ending = (isGood ? best.goodEnding : extra ? extra.text : spread >= 3 ? FRIEND_ENDING : nearMissEnding(best)) + CLUB_EPILOGUE[clubKey]
     const bg = isGood ? best.endingBg : 'clubroom'
     // 엔딩 CG를 먼저 보여 준 뒤 엔딩 텍스트로 넘어간다
     if (!state.endingCgDone) {
@@ -1155,12 +1249,24 @@ const _renderBase = render
 render = function () {
   _renderBase()
   setMood(SCREEN_MOOD[state.screen] || 'day')
+  captureLog()
+  // 대화 화면에는 대사 기록 버튼
+  if (['scene', 'common', 'ending', 'phone'].includes(state.screen)) {
+    const app = document.getElementById('app')
+    const b = document.createElement('button')
+    b.className = 'bl-btn'
+    b.textContent = '📜 기록 (L)'
+    b.style.cssText = 'position:absolute;top:10px;right:10px;z-index:30;font:inherit;font-size:.8rem;padding:4px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.6);background:rgba(40,24,60,.75);color:#fff;cursor:pointer'
+    b.onclick = () => openBacklog()
+    app.appendChild(b)
+  }
 }
+initExtras({ chars: CHARACTERS, applyBackground, renderPortrait, sfx, formatDialogue })
 window.__datingAudio = _bgmDebug
 
 initCG({ portraits: PORTRAIT_IMAGES, backgrounds: BACKGROUNDS, sfx })
 window.__cg = { playCG, openGallery }
-window.__dating = { get state() { return state }, render: () => render() }
+window.__dating = { get state() { return state }, get field() { return field }, render: () => render() }
 
 render()
 
@@ -1183,6 +1289,18 @@ document.addEventListener('keydown', (e) => {
   const t = e.target
   const onOtherControl = t && t.closest && t.closest('button:not(#mute-btn), input, select, textarea, a')
   if (onOtherControl) return // 포커스된 버튼은 브라우저가 Enter/Space 로 직접 눌러 준다
+  if (document.querySelector('.ds-modal')) return // 창이 열려 있으면 그 창이 키를 받는다
+  const k = e.key.toLowerCase()
+  if (k === 'l' && state.screen !== 'title') return openBacklog()
+  if (k === 'g') {
+    const gb = document.getElementById('gift-btn') || document.getElementById('shop-btn')
+    if (gb) return gb.click()
+  }
+  if (state.screen === 'day' && (e.key === ' ' || k === 'e')) {
+    e.preventDefault()
+    field.action = true
+    return
+  }
   if (e.key === 'Enter' || e.key === ' ') {
     const btn = document.querySelector('.continue-btn')
     if (!btn) return
