@@ -921,13 +921,137 @@ function drawMushroom(ctx, t) {
   ctx.restore()
 }
 
+// 지하 2·3층 몬스터는 숲 몬스터 그림의 색을 바꿔 쓴다: [바탕 모양, 색 필터]
+const RECOLOR = {
+  frost: ['slime', 'hue-rotate(-25deg) saturate(0.45) brightness(1.45)'],
+  yeti: ['wolf', 'grayscale(0.85) brightness(1.75)'],
+  magma: ['slime', 'hue-rotate(170deg) saturate(2.2) brightness(1.1)'],
+  firebat: ['bat', 'hue-rotate(115deg) saturate(2.4) brightness(1.35)'],
+}
 export function drawForestMonster(ctx, x, y, kind, t = 0, dir = -1) {
   ctx.save()
   ctx.translate(x, y)
+  const rc = RECOLOR[kind]
+  if (rc) {
+    kind = rc[0]
+    ctx.filter = rc[1]
+  }
   if (kind === 'wolf' || kind === 'bat') ctx.scale(-dir, 1) // 늑대 그림은 왼쪽을 보는 기준
   if (kind === 'slime') drawSlime(ctx, t)
   else if (kind === 'wolf') drawWolf(ctx, t)
   else if (kind === 'bat') drawBat(ctx, t)
   else drawMushroom(ctx, t)
+  ctx.restore()
+}
+// 층 보스: 해골 기사(지하 1층)·얼음 골렘(지하 2층)은 마물의 왕 그림을 다른 색으로
+const BOSS_FILTER = { knight: 'grayscale(0.9) brightness(1.55) contrast(1.1)', golem: 'hue-rotate(-75deg) saturate(0.8) brightness(1.45)' }
+export function drawBossKind(ctx, x, y, kind = 'boss') {
+  ctx.save()
+  if (BOSS_FILTER[kind]) ctx.filter = BOSS_FILTER[kind]
+  drawBoss(ctx, x, y)
+  ctx.restore()
+  if (kind === 'knight') {
+    // 투구 장식과 검
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.fillStyle = '#c8ccd6'
+    ctx.fillRect(18, -30, 4, 40)
+    ctx.fillStyle = '#7a5a2a'
+    ctx.fillRect(14, 6, 12, 4)
+    ctx.restore()
+  } else if (kind === 'golem') {
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.fillStyle = 'rgba(220,245,255,0.85)'
+    for (const [px, py, r] of [[-20, -18, 6], [20, -14, 5], [0, -40, 7]]) {
+      ctx.beginPath()
+      ctx.moveTo(px, py - r)
+      ctx.lineTo(px + r * 0.6, py)
+      ctx.lineTo(px, py + r)
+      ctx.lineTo(px - r * 0.6, py)
+      ctx.closePath()
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+// 보물상자 (열리면 뚜껑이 올라가고 반짝임)
+export function drawChest(ctx, x, y, t, opened = false, hidden = false) {
+  ctx.save()
+  ctx.translate(x, y)
+  if (hidden) {
+    // 숨은 보물: 땅에서 살짝 반짝이기만 한다
+    const a = 0.45 + Math.sin(t * 4) * 0.35
+    ctx.fillStyle = `rgba(255,240,150,${a})`
+    for (let i = 0; i < 4; i++) {
+      const ang = t * 2 + (i * Math.PI) / 2
+      ctx.beginPath()
+      ctx.arc(Math.cos(ang) * 8, Math.sin(ang) * 4 + 4, 2.2, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+    return
+  }
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'
+  ctx.beginPath()
+  ctx.ellipse(0, 12, 16, 5, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#8a5a2a'
+  ctx.strokeStyle = '#4a2e12'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.roundRect(-14, -4, 28, 16, 3)
+  ctx.fill()
+  ctx.stroke()
+  ctx.save()
+  if (opened) {
+    ctx.translate(0, -4)
+    ctx.rotate(-0.9)
+    ctx.translate(0, 4)
+  }
+  ctx.fillStyle = '#a06a30'
+  ctx.beginPath()
+  ctx.roundRect(-14, -12, 28, 9, [6, 6, 2, 2])
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#e8c040'
+  ctx.fillRect(-2.5, -7, 5, 6)
+  ctx.restore()
+  ctx.fillStyle = '#e8c040'
+  ctx.fillRect(-14, 2, 28, 2)
+  if (!opened) {
+    const a = 0.4 + Math.sin(t * 5) * 0.3
+    ctx.fillStyle = `rgba(255,240,150,${a})`
+    ctx.beginPath()
+    ctx.arc(10, -14, 2.4, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+// 아래층 계단 (열리면 빛난다)
+export function drawStairs(ctx, x, y, t, open) {
+  ctx.save()
+  ctx.translate(x, y)
+  for (let i = 0; i < 4; i++) {
+    ctx.fillStyle = open ? ['#5a5478', '#48425f', '#363049', '#221d33'][i] : '#3a3646'
+    ctx.fillRect(-20 + i * 2, -16 + i * 8, 40 - i * 4, 8)
+  }
+  if (open) {
+    const a = 0.35 + Math.sin(t * 3) * 0.2
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 34)
+    g.addColorStop(0, `rgba(120,200,255,${a})`)
+    g.addColorStop(1, 'rgba(120,200,255,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(-36, -36, 72, 72)
+  } else {
+    ctx.strokeStyle = '#8a8a9a'
+    ctx.lineWidth = 3
+    for (const dx of [-12, 0, 12]) {
+      ctx.beginPath()
+      ctx.moveTo(dx, -18)
+      ctx.lineTo(dx, 16)
+      ctx.stroke()
+    }
+  }
   ctx.restore()
 }

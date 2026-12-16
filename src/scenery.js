@@ -583,8 +583,43 @@ export function drawDungeonDarkness(ctx, px, py, w, h) {
 
 // Backdrop for the turn-based battle screen: a torch-lit chamber with a
 // brick back wall and a flagstone floor receding toward it.
+// 얼음·용암 층: 던전 그림 위에 색을 입히고 효과를 더한다
+export function tintTheme(ctx, w, h, t, theme, ox = 0, oy = 0) {
+  if (theme !== 'ice' && theme !== 'lava') return
+  ctx.save()
+  ctx.globalCompositeOperation = 'color'
+  ctx.fillStyle = theme === 'ice' ? 'rgba(120,190,255,0.55)' : 'rgba(255,90,40,0.5)'
+  ctx.fillRect(0, 0, w, h)
+  ctx.globalCompositeOperation = 'source-over'
+  if (theme === 'ice') {
+    ctx.fillStyle = 'rgba(220,245,255,0.7)'
+    for (let i = 0; i < 26; i++) {
+      const x = (rnd(i, 3) * w + t * 8 * (0.5 + rnd(i, 9))) % w
+      const y = (rnd(i, 5) * h + t * 18 * (0.5 + rnd(i, 7))) % h
+      ctx.fillRect(x - ox * 0, y, 2, 2)
+    }
+  } else {
+    const g = ctx.createLinearGradient(0, h, 0, h * 0.4)
+    g.addColorStop(0, `rgba(255,110,30,${0.22 + Math.sin(t * 2) * 0.06})`)
+    g.addColorStop(1, 'rgba(255,110,30,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(0, 0, w, h)
+    ctx.fillStyle = 'rgba(255,190,80,0.8)'
+    for (let i = 0; i < 18; i++) {
+      const x = (rnd(i, 4) * w + Math.sin(t + i) * 10) % w
+      const y = h - ((t * 30 * (0.5 + rnd(i, 6)) + rnd(i, 8) * h) % h)
+      ctx.fillRect(x, y, 2, 2)
+    }
+  }
+  ctx.restore()
+}
+
 export function drawBattleBackdrop(ctx, w, h, t, theme = 'dungeon') {
   if (theme === 'forest') return drawForestBattleBackdrop(ctx, w, h, t)
+  if (theme === 'ice' || theme === 'lava') {
+    drawBattleBackdrop(ctx, w, h, t, 'dungeon')
+    return tintTheme(ctx, w, h, t, theme)
+  }
   const horizon = h * 0.42
   ctx.fillStyle = '#231d36'
   ctx.fillRect(0, 0, w, horizon)

@@ -83,10 +83,13 @@ export function playNote() {
   tone({ freq: 1046.5, freqEnd: 1318.51, duration: 0.12, type: 'triangle', volume: 0.08 })
 }
 
+// 승리 팡파르: 빠른 세 음 → 상승 → 화음으로 마무리 (멜로디 + 3도 아래 화음 + 베이스)
 export function playVictory() {
-  const notes = [523.25, 523.25, 523.25, 659.25, 587.33, 698.46, 783.99]
-  const times = [0, 0.1, 0.2, 0.32, 0.5, 0.62, 0.78]
-  notes.forEach((freq, i) => tone({ freq, duration: i === notes.length - 1 ? 0.45 : 0.12, type: 'square', volume: 0.07, delay: times[i] }))
+  const melody = [[523.25, 0, 0.1], [523.25, 0.11, 0.1], [523.25, 0.22, 0.1], [523.25, 0.34, 0.28], [415.3, 0.66, 0.28], [466.16, 0.98, 0.28], [523.25, 1.3, 0.14], [466.16, 1.46, 0.1], [523.25, 1.58, 0.7]]
+  melody.forEach(([freq, delay, duration]) => tone({ freq, duration, type: 'square', volume: 0.065, delay }))
+  const harm = [[329.63, 0.34, 0.28], [261.63, 0.66, 0.28], [293.66, 0.98, 0.28], [329.63, 1.58, 0.7], [392, 1.58, 0.7]]
+  harm.forEach(([freq, delay, duration]) => tone({ freq, duration, type: 'triangle', volume: 0.05, delay }))
+  for (const [freq, delay] of [[130.81, 0.34], [103.83, 0.66], [116.54, 0.98], [130.81, 1.58]]) tone({ freq, duration: 0.3, type: 'triangle', volume: 0.08, delay })
 }
 
 export function playGameOver() {

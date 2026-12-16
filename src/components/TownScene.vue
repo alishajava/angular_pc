@@ -26,7 +26,6 @@ function onKeyDown(e) {
   const key = e.key.toLowerCase()
   if ([...MOVE_UP, ...MOVE_DOWN, ...MOVE_LEFT, ...MOVE_RIGHT].includes(key)) e.preventDefault()
   heldKeys.add(key)
-  if (key === 'i') showStats.value = !showStats.value
   if (key === 'm') toggleMusic()
   if (key === 'enter' && store.pendingPurchase) store.confirmPurchase()
   if (store.phase === 'intro') store.beginAdventure()
@@ -84,7 +83,7 @@ function loop(time) {
 }
 
 const TYPE_INFO = {
-  weapon: { label: '대장장이', outfit: '#e67e22' },
+  weapon: { label: '대장간 (장비)', outfit: '#e67e22' },
   herb: { label: '약초상', outfit: '#2ecc71' },
   tavern: { label: '선술집', outfit: '#9b59b6' },
   villager1: { label: '마을 사람', outfit: '#8c9bab', hair: '#3a2f20' },
@@ -93,6 +92,7 @@ const TYPE_INFO = {
   gate: { label: '던전 입구' },
   forestGate: { label: '숲길 →' },
   heroine: { label: '루미에' },
+  board: { label: '의뢰 게시판' },
 }
 
 // The static scenery (grass, paths, forest, buildings, pond) is painted once
@@ -159,6 +159,29 @@ function drawInteractables(ctx) {
       ctx.font = 'bold 11px sans-serif'
       ctx.textAlign = 'center'
       ctx.fillText('단풍마을 →', item.x - 7, item.y - 32)
+    } else if (item.type === 'board') {
+      // 나무 게시판 + 붙은 종이들. 받을 보상이 있으면 느낌표
+      ctx.fillStyle = '#5a3e1b'
+      ctx.fillRect(item.x - 16, item.y - 4, 4, 24)
+      ctx.fillRect(item.x + 12, item.y - 4, 4, 24)
+      ctx.fillStyle = '#9a6a3a'
+      ctx.strokeStyle = '#4a2e12'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.roundRect(item.x - 22, item.y - 28, 44, 28, 3)
+      ctx.fill()
+      ctx.stroke()
+      for (const [px, py, c] of [[-16, -24, '#f4ecd2'], [-2, -22, '#ffe9a8'], [8, -25, '#f4ecd2']]) {
+        ctx.fillStyle = c
+        ctx.fillRect(item.x + px, item.y + py, 10, 12)
+      }
+      if (store.quests && Object.values(store.quests).some((q) => q.st === 'active')) {
+        // 아무 의뢰나 진행 중이면 작게 표시
+        ctx.fillStyle = '#ffd23f'
+        ctx.font = 'bold 14px sans-serif'
+        ctx.textAlign = 'center'
+        ctx.fillText('!', item.x + 24, item.y - 26)
+      }
     } else if (item.type === 'tavern') {
       // the building itself is part of the backdrop; this tile is its doorway
     } else if (item.type === 'elder') drawElder(ctx, item.x, item.y, swing, facing)
@@ -192,7 +215,7 @@ function drawHud(ctx) {
   ctx.fillText(`${store.coins} 코인`, STAGE_WIDTH - 10, 20)
   ctx.font = '11px sans-serif'
   ctx.fillStyle = '#fff'
-  ctx.fillText(`[I] 스탯 · [M] 음악 ${isMusicEnabled() ? 'ON' : 'OFF'} · [P] 저장 · [L] 불러오기`, STAGE_WIDTH - 10, 36)
+  ctx.fillText(`[I] 메뉴 · [M] 음악 ${isMusicEnabled() ? 'ON' : 'OFF'} · [P] 저장 · [L] 불러오기`, STAGE_WIDTH - 10, 36)
 
   if (store.dialogueTimer > 0) {
     ctx.textAlign = 'left'
@@ -421,7 +444,7 @@ onUnmounted(() => {
   <div class="town-scene">
     <canvas ref="canvasRef" :width="STAGE_WIDTH" :height="STAGE_HEIGHT"></canvas>
     <div class="controls">
-      WASD/방향키 이동 · 상점 주인·마을 사람·촌장에게 부딪히면 대화 · 선술집은 안으로 입장 · 던전 입구로 가면 입장 · 동쪽 길로 나가면 숲길을 지나 다른 마을로 · I 스탯 보기 · M 음악 켜기/끄기 · P 저장 · L 불러오기
+      WASD/방향키 이동 · 상점 주인·마을 사람·촌장에게 부딪히면 대화 · 선술집은 안으로 입장 · 던전 입구로 가면 입장 · 동쪽 길로 나가면 숲길을 지나 다른 마을로 · 대장간=장비 상점 · 광장 아래 게시판=의뢰 · I 메뉴(장비·기술·의뢰) · M 음악 켜기/끄기 · P 저장 · L 불러오기
     </div>
   </div>
 </template>

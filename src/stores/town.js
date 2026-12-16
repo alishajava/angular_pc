@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
 import { parseGrid, canMoveTo, tileCenter } from '../mapUtils'
 import { writeSave, readSave, hasSave } from '../save'
+import { GEAR, QUESTS, gearStats as calcGear, levelOf, LEARN } from '../rpgData'
 
 // Fixed town layout. '#' = wall, everything else is walkable floor.
 // Letters mark where an interactable stands (the tile itself is still floor).
@@ -85,7 +86,7 @@ const BASE_MAP = [
   floorRow(),
   floorRow({ 3: 'R', 12: 'n', 15: 'F' }), // F: 동쪽 숲길로 나가는 길
   floorRow(),
-  floorRow(),
+  floorRow({ 11: 'B' }),
   floorRow({ 1: 'n', 12: 'e' }),
   floorRow({ 7: 'D' }),
   '#'.repeat(TOWN_COLS),
@@ -141,12 +142,13 @@ const SPAWN_TYPES = {
   D: 'gate',
   R: 'heroine',
   F: 'forestGate',
+  B: 'board', // 의뢰 게시판
 }
 
 // Landmarks the player navigates to (the dungeon gate, the tavern's
 // building/entrance) stay put; everyone else wanders a little around
 // their home spot so the town doesn't feel frozen.
-const STATIC_TYPES = new Set(['gate', 'tavern', 'forestGate'])
+const STATIC_TYPES = new Set(['gate', 'tavern', 'forestGate', 'board'])
 const WANDER_RADIUS = 22
 const WANDER_SPEED = 0.5
 
@@ -200,6 +202,84 @@ export const useTownStore = defineStore('town', () => {
   const bought2 = ref({ sword: false, elixir: false })
   const village2Quest = ref('none') // none | active | rewarded
   const village2QuestBase = ref(0) // 임무를 받을 때까지의 숲 처치 수
+
+  // ---- 장비 · 파티 레벨 · 의뢰 게시판 · 던전 진행
+  const gearOwned = ref(['wood_sword', 'cloth'])
+  const equip = reactive({ weapon: 'wood_sword', armor: 'cloth', acc: null })
+  const exp = ref(0) // 지금까지 이긴 적 수 = 파티 경험치
+  const killsByKind = reactive({})
+  const quests = reactive({}) // id -> { st: 'active'|'done'|'rewarded', base }
+  const chestsOpened = ref([]) // '층:col:row'
+  const floorReached = ref(1) // 내려가 본 가장 깊은 층 (던전 입구에서 고를 수 있다)
+  const menu = ref(null) // 화면 위 창: { kind: 'shop' | 'board' | 'party' }
+  const partyLevel = () => levelOf(exp.value)
+  const gearStats = () => calcGear(equip)
+
+  function giveGear(id) {
+    if (!GEAR[id] || gearOwned.value.includes(id)) return false
+    gearOwned.value = [...gearOwned.value, id]
+    return true
+  }
+  function equipItem(id) {
+    const g = GEAR[id]
+    if (!g || !gearOwned.value.includes(id)) return false
+    equip[g.slot] = equip[g.slot] === id && g.slot === 'acc' ? null : id
+    return true
+  }
+  function buyGear(id) {
+    const g = GEAR[id]
+    if (!g || !g.price) return '살 수 없는 물건이다.'
+    if (gearOwned.value.includes(id)) return '이미 가지고 있다.'
+    if (coins.value < g.price) return `코인이 부족하다 (${g.price}코인 필요)`
+    coins.value -= g.price
+    giveGear(id)
+    equip[g.slot] = id // 사면 바로 낀다
+    return ''
+  }
+  // 이긴 적 기록: 경험치 + 종류별 처치 수. 새로 배운 기술 목록을 돌려준다
+  function addKills(kinds) {
+    const before = partyLevel()
+    exp.value += kinds.length
+    for (const k of kinds) killsByKind[k] = (killsByKind[k] || 0) + 1
+    const after = partyLevel()
+    return { levelUp: after > before ? after : 0, learned: LEARN.filter((l) => l.lv > before && l.lv <= after) }
+  }
+  function questProgress(q) {
+    const st = quests[q.id]
+    if (!st) return 0
+    if (st.st !== 'active') return q.need
+    if (q.kind === 'kill') return Math.min(q.need, (killsByKind[q.target] || 0) - (st.base || 0))
+    if (q.kind === 'floor') return floorReached.value >= q.need ? q.need : 0
+    return st.got ? q.need : 0
+  }
+  function acceptQuest(id) {
+    const q = QUESTS.find((x) => x.id === id)
+    if (!q || quests[id]) return
+    quests[id] = { st: 'active', base: q.kind === 'kill' ? killsByKind[q.target] || 0 : 0 }
+  }
+  function markQuest(id) {
+    if (quests[id]?.st === 'active') quests[id].got = true
+  }
+  // 보상 받기: 결과 문장을 돌려준다
+  function claimQuest(id) {
+    const q = QUESTS.find((x) => x.id === id)
+    const st = quests[id]
+    if (!q || !st || st.st !== 'active' || questProgress(q) < q.need) return ''
+    st.st = 'rewarded'
+    const r = q.reward
+    const got = []
+    if (r.coins) {
+      coins.value += r.coins
+      got.push(`${r.coins}코인`)
+    }
+    if (r.gear && giveGear(r.gear)) got.push(GEAR[r.gear].name)
+    if (r.item === 'herb3') {
+      bonusHerbs.value += 3
+      got.push('약초 3개(다음 모험에 지급)')
+    }
+    return got.join(' · ')
+  }
+  const bonusHerbs = ref(0) // 의뢰 보상 약초: 다음에 던전·숲에 들어갈 때 가방에 넣어 준다
 
   const dialogueSpeaker = ref('')
   const dialogueText = ref('')
@@ -265,6 +345,14 @@ export const useTownStore = defineStore('town', () => {
       village2Quest: village2Quest.value,
       village2QuestBase: village2QuestBase.value,
       visitedTypes,
+      gearOwned: gearOwned.value,
+      equip: { ...equip },
+      exp: exp.value,
+      killsByKind: { ...killsByKind },
+      quests: JSON.parse(JSON.stringify(quests)),
+      chestsOpened: chestsOpened.value,
+      floorReached: floorReached.value,
+      bonusHerbs: bonusHerbs.value,
     }, slot)
     if (ok && (!silent || slot !== 'auto')) autosaveLinked.value = true
     if (!silent) {
@@ -303,6 +391,16 @@ export const useTownStore = defineStore('town', () => {
     for (const it of interactables) {
       it.visited = (data.visitedTypes || []).includes(it.type)
     }
+    gearOwned.value = data.gearOwned || ['wood_sword', 'cloth']
+    Object.assign(equip, { weapon: 'wood_sword', armor: 'cloth', acc: null }, data.equip || {})
+    exp.value = data.exp ?? 0
+    for (const k of Object.keys(killsByKind)) delete killsByKind[k]
+    Object.assign(killsByKind, data.killsByKind || {})
+    for (const k of Object.keys(quests)) delete quests[k]
+    Object.assign(quests, data.quests || {})
+    chestsOpened.value = data.chestsOpened || []
+    floorReached.value = data.floorReached ?? 1
+    bonusHerbs.value = data.bonusHerbs ?? 0
     if (phase.value === 'intro') beginAdventure()
     autosaveLinked.value = true
     dialogueSpeaker.value = '시스템'
@@ -374,7 +472,15 @@ export const useTownStore = defineStore('town', () => {
       return null
     }
 
-    if (item.type === 'weapon' || item.type === 'herb') {
+    if (item.type === 'board') {
+      menu.value = { kind: 'board' }
+      return null
+    }
+    if (item.type === 'weapon') {
+      menu.value = { kind: 'shop' }
+      return null
+    }
+    if (item.type === 'herb') {
       if (item.visited) {
         dialogueSpeaker.value = DIALOGUE[item.type].speaker
         dialogueText.value = '이미 구매했다네. 또 올 텐가?'
@@ -467,6 +573,25 @@ export const useTownStore = defineStore('town', () => {
     village2Quest,
     village2QuestBase,
     addForestKill,
+    gearOwned,
+    equip,
+    exp,
+    killsByKind,
+    quests,
+    chestsOpened,
+    floorReached,
+    menu,
+    bonusHerbs,
+    partyLevel,
+    gearStats,
+    giveGear,
+    equipItem,
+    buyGear,
+    addKills,
+    questProgress,
+    acceptQuest,
+    markQuest,
+    claimQuest,
     enterTownFromForest,
     beginAdventure,
     enterTown,

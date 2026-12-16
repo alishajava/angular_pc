@@ -3,6 +3,7 @@ import { reactive, ref, shallowRef } from 'vue'
 import { parseGrid, canMoveTo as canMoveToTile, tileCenter as tileCenterOf } from '../mapUtils'
 import { useTownStore } from './town'
 import * as B from '../battle'
+import { FLOORS, CHESTS, GEAR, TREASURE_SPOT, LEVEL_BONUS } from '../rpgData'
 
 // One continuous dungeon made of 3 connected maze sections, stacked
 // vertically and joined by a single-tile gap in the shared border row.
@@ -18,17 +19,44 @@ const SECTION = [
   '#.####.##..#',
 ]
 
-const MAP = [
-  '############', // section 1 top (outer wall)
-  ...SECTION,
-  '#.##########', // section 1 bottom, gap at col 1 leads down
-  '#.##########', // section 2 top, gap at col 1
-  ...SECTION,
-  '#.##########', // section 2 bottom, gap at col 1 leads down
-  '#.##########', // section 3 top, gap at col 1
-  ...SECTION,
-  '############', // section 3 bottom (dungeon end)
+// 지하 2층(얼음 동굴)·3층(용암 굴)은 미로 모양이 다르다
+const SECTION_B = [
+  '#..........#',
+  '#.#.####.#.#',
+  '#.#.#..#.#.#',
+  '#...#..#...#',
+  '#.###..###.#',
+  '#.#......#.#',
+  '#.#.####.#.#',
+  '#..........#',
 ]
+const SECTION_C = [
+  '#....#.....#',
+  '#.##.#.###.#',
+  '#.#..#...#.#',
+  '#.#.###.#..#',
+  '#.......#.##',
+  '#.#####.#..#',
+  '#.#.....##.#',
+  '#...##.....#',
+]
+function stackMap(sec) {
+  return [
+    '############', // section 1 top (outer wall)
+    ...sec,
+    '#.##########', // section 1 bottom, gap at col 1 leads down
+    '#.##########', // section 2 top, gap at col 1
+    ...sec,
+    '#.##########',
+    '#.##########',
+    ...sec,
+    '############', // section 3 bottom (dungeon end)
+  ]
+}
+const MAP = stackMap(SECTION)
+const MAP2 = stackMap(SECTION_B)
+const MAP3 = stackMap(SECTION_C)
+export const STAIRS = [10, 28] // 층 보스를 쓰러뜨리면 열리는 아래층 계단
 
 export const TILE = 52
 const VIEWPORT_ROWS = 10
@@ -113,7 +141,9 @@ const FOREST_KINDS = {
 export const KIND_NAMES = { slime: '슬라임', wolf: '늑대', bat: '박쥐', mushroom: '독버섯' }
 
 export const LEVELS = {
-  dungeon: { key: 'dungeon', title: 'DUNGEON', map: MAP, theme: 'dungeon' },
+  dungeon: { key: 'dungeon', title: FLOORS[1].title, map: MAP, theme: 'dungeon', floor: 1 },
+  dungeon2: { key: 'dungeon2', title: FLOORS[2].title, map: MAP2, theme: 'ice', floor: 2 },
+  dungeon3: { key: 'dungeon3', title: FLOORS[3].title, map: MAP3, theme: 'lava', floor: 3 },
   forest: { key: 'forest', title: '숲길', map: FOREST_MAP, theme: 'forest' },
 }
 for (const lv of Object.values(LEVELS)) {
@@ -176,6 +206,21 @@ const POTION_SPAWNS = [
 ]
 const PLAYER_START = [1, 1]
 
+// 지정한 칸이 벽이면 가장 가까운 바닥 칸을 찾는다 (층마다 미로 모양이 달라도 자리가 맞게)
+function floorNear(grid, cols, rows, c, r) {
+  for (let d = 0; d < 8; d++) {
+    for (let dr = -d; dr <= d; dr++) {
+      for (let dc = -d; dc <= d; dc++) {
+        if (Math.max(Math.abs(dc), Math.abs(dr)) !== d) continue
+        const cc = c + dc
+        const rr = r + dr
+        if (cc > 0 && rr > 0 && cc < cols - 1 && rr < rows - 1 && grid[rr][cc] !== 1) return [cc, rr]
+      }
+    }
+  }
+  return [c, r]
+}
+
 export const useRpgStore = defineStore('rpg', () => {
   const player = reactive({
     x: 0,
@@ -190,7 +235,15 @@ export const useRpgStore = defineStore('rpg', () => {
     weak: 0, // 공격력 감소 남은 턴
     guard: false,
     moving: false,
+    def: 0, // 장비로 줄이는 피해
+    crit: 8, // 치명타 확률 %
+    elem: null, // 무기 속성
   })
+  let runAtk = 0 // 이번 모험에서 몬스터를 잡으며 오른 공격력
+  const floor = ref(1)
+  const chests = reactive([]) // { x, y, key, content, opened }
+  const stairs = reactive({ x: 0, y: 0, open: false, show: false })
+  const lastResult = ref(null) // 전투 승리 결과 (화면에 잠깐 보여 준다)
   const bag = reactive({ herb: 1, mana: 0 }) // 약초·마나 약 (전투 중 사용)
   let mpRegenT = 0
   const levelKey = ref('dungeon')
@@ -213,66 +266,118 @@ export const useRpgStore = defineStore('rpg', () => {
   // 횡전투(사이드뷰) 라운드제 전투. 상태와 규칙은 ../battle.js 에 있고, 여기선 시작·보상만 다룬다.
   const battle = reactive({ active: false })
 
-  function startGame(key = 'dungeon', entry = 'west') {
+  // 장비·파티 레벨을 반영해 능력치를 다시 계산한다 (HP는 비율 유지)
+  function recalcStats() {
     const town = useTownStore()
+    const g = town.gearStats()
+    const lv = town.partyLevel() - 1
+    const oldMax = player.maxHp
+    player.maxHp = PLAYER_MAX_HP + town.bonusMaxHp + g.hp + lv * LEVEL_BONUS.hp
+    player.hp = oldMax > 0 ? Math.min(player.maxHp, Math.round(player.hp + (player.maxHp - oldMax))) : player.maxHp
+    player.attack = PLAYER_BASE_ATTACK + town.bonusAttack + g.atk + lv * LEVEL_BONUS.atk + runAtk
+    const oldMp = player.maxMp
+    player.maxMp = PLAYER_MAX_MP + g.mp
+    player.mp = Math.min(player.maxMp, player.mp + Math.max(0, player.maxMp - oldMp))
+    player.def = g.def
+    player.crit = 8 + g.crit
+    player.elem = g.elem
+    companion.maxHp = HEROINE_MAX_HP + lv * LEVEL_BONUS.allyHp
+    fighter.maxHp = FIGHTER_MAX_HP + lv * LEVEL_BONUS.allyHp
+    companion.hp = Math.min(companion.hp, companion.maxHp)
+    fighter.hp = Math.min(fighter.hp, fighter.maxHp)
+  }
+
+  // key: 'dungeon'(들어갈 때 → 가 본 가장 깊은 층) | 'dungeon2' | 'dungeon3' | 'forest'
+  // carry: 아래층으로 내려갈 때처럼 HP·MP·가방을 그대로 이어 간다
+  function startGame(key = 'dungeon', entry = 'west', carry = false) {
+    const town = useTownStore()
+    if (key === 'dungeon' && !carry) key = ['dungeon', 'dungeon', 'dungeon2', 'dungeon3'][Math.max(1, Math.min(3, town.floorReached))]
     levelKey.value = key
     level.value = LEVELS[key]
     grid.value = LEVELS[key].grid
+    floor.value = LEVELS[key].floor || 0
     exitTo.value = ''
     entrySide.value = entry
     const start = key === 'forest' ? tileCenter(entry === 'east' ? level.value.cols - 2 : 1, 5) : tileCenter(...PLAYER_START)
     player.x = start.x
     player.y = start.y
     player.facing = 'down'
-    player.maxHp = PLAYER_MAX_HP + town.bonusMaxHp
-    player.hp = player.maxHp
-    player.attack = PLAYER_BASE_ATTACK + town.bonusAttack
-    player.mp = PLAYER_MAX_MP
-    player.maxMp = PLAYER_MAX_MP
-    player.poison = 0
-    player.weak = 0
+    if (!carry) {
+      runAtk = 0
+      player.maxHp = 0
+      player.mp = PLAYER_MAX_MP
+      player.maxMp = PLAYER_MAX_MP
+      player.poison = 0
+      player.weak = 0
+      bag.herb = 1 + town.bonusHerbs
+      bag.mana = 0
+      town.bonusHerbs = 0
+      companion.hp = 999
+      companion.mp = companion.maxMp
+      fighter.hp = 999
+      fighter.mp = fighter.maxMp
+    }
     player.guard = false
-    bag.herb = 1
-    bag.mana = 0
+    recalcStats()
+    if (!carry) {
+      player.hp = player.maxHp
+      companion.hp = companion.maxHp
+      fighter.hp = fighter.maxHp
+    }
     mpRegenT = 0
     companion.active = town.companionJoined
-    companion.hp = companion.maxHp
-    companion.mp = companion.maxMp
     fighter.active = town.fighterJoined
-    fighter.hp = fighter.maxHp
-    fighter.mp = fighter.maxMp
+    const lv = level.value
+    const near = (c, r) => floorNear(lv.grid, lv.cols, lv.rows, c, r)
 
     monsters.length = 0
-    const spawns = key === 'forest' ? FOREST_SPAWNS : MONSTER_SPAWNS
-    for (const [col, row, kind] of spawns) {
-      const pos = tileCenter(col, row)
-      if (key === 'forest') {
+    if (key === 'forest') {
+      for (const [col, row, kind] of FOREST_SPAWNS) {
+        const pos = tileCenter(col, row)
         const k = FOREST_KINDS[kind]
         monsters.push({ ...pos, hp: k.hp, maxHp: k.hp, damage: k.damage, coinReward: k.coin, isBoss: false, contactCooldown: 0, bodyColor: k.bodyColor, bellyColor: k.bellyColor, kind })
-        continue
       }
-      const isBoss = kind === 'boss'
-      const hp = isBoss ? BOSS_MAX_HP : MONSTER_MAX_HP
-      monsters.push({
-        ...pos,
-        hp,
-        maxHp: hp,
-        damage: isBoss ? BOSS_DAMAGE : MONSTER_DAMAGE,
-        coinReward: isBoss ? BOSS_COIN_REWARD : MONSTER_COIN_REWARD,
-        isBoss,
-        contactCooldown: 0,
+    } else {
+      const F = FLOORS[floor.value]
+      MONSTER_SPAWNS.forEach(([col, row, kind], i) => {
+        const pos = tileCenter(...near(col, row))
+        if (kind === 'boss') {
+          monsters.push({ ...pos, hp: F.bossHp, maxHp: F.bossHp, damage: F.bossDmg, coinReward: F.bossCoin, isBoss: true, bossKind: F.boss, contactCooldown: 0 })
+          return
+        }
+        const mob = F.mobs[i % F.mobs.length]
+        if (mob === 'normal') {
+          monsters.push({ ...pos, hp: MONSTER_MAX_HP, maxHp: MONSTER_MAX_HP, damage: MONSTER_DAMAGE, coinReward: MONSTER_COIN_REWARD, isBoss: false, contactCooldown: 0 })
+        } else {
+          const k = B.ENEMY_KINDS[mob]
+          monsters.push({ ...pos, hp: k.hp, maxHp: k.hp, damage: k.dmg, coinReward: k.coin, isBoss: false, contactCooldown: 0, kind: mob })
+        }
       })
     }
     potions.length = 0
     for (const [col, row] of key === 'forest' ? FOREST_POTIONS : POTION_SPAWNS) {
-      potions.push(tileCenter(col, row))
+      potions.push(tileCenter(...near(col, row)))
     }
+    // 보물상자: 한 번 연 상자는 다시 나오지 않는다. 숲에는 의뢰를 받았을 때만 숨은 보물이 생긴다
+    chests.length = 0
+    const list = key === 'forest' ? (town.quests.treasure?.st === 'active' && !town.quests.treasure.got ? [[...TREASURE_SPOT, 'treasure']] : []) : CHESTS[floor.value] || []
+    for (const [c0, r0, content] of list) {
+      const [c, r] = near(c0, r0)
+      const ck = `${key === 'forest' ? 'forest' : floor.value}:${c0}:${r0}`
+      if (town.chestsOpened.includes(ck)) continue
+      chests.push({ ...tileCenter(c, r), key: ck, content, opened: false, hidden: content === 'treasure' })
+    }
+    stairs.show = key !== 'forest' && floor.value < 3
+    stairs.open = false
+    Object.assign(stairs, tileCenter(...near(...STAIRS)))
+    if (floor.value > town.floorReached) town.floorReached = floor.value
 
     kills.value = 0
     message.value = LEVELS[key].title
     ending.value = ''
     phase.value = 'ready'
-    phaseTimer.value = 1.0
+    phaseTimer.value = 1.2
+    lastResult.value = null
     resetBattle({ active: false })
   }
 
@@ -293,16 +398,17 @@ export const useRpgStore = defineStore('rpg', () => {
   // 부딪힌 몬스터를 앞세운 적 무리를 만든다. 동료가 없으면 무리를 작게.
   function enemyGroup(m) {
     const extraMax = companion.active || fighter.active ? 2 : 1
+    const mobs = levelKey.value === 'forest' ? null : FLOORS[floor.value].mobs
     if (m.isBoss) {
       const n = (companion.active ? 1 : 0) + (fighter.active ? 1 : 0)
-      return [{ kind: 'boss', hp: m.hp, maxHp: m.maxHp, dmg: m.damage, coin: m.coinReward }, ...Array.from({ length: n }, () => ({ kind: 'normal', scale: 0.7 }))]
+      return [{ kind: m.bossKind || 'boss', hp: m.hp, maxHp: m.maxHp, dmg: m.damage, coin: m.coinReward }, ...Array.from({ length: n }, (_, i) => ({ kind: mobs[i % mobs.length], scale: 0.7 }))]
     }
     const kind = m.kind || 'normal'
     const group = [{ kind, hp: m.hp, maxHp: m.maxHp, dmg: m.damage, coin: m.coinReward }]
     const r = Math.random()
     const extras = Math.min(extraMax, r < 0.42 ? 0 : r < 0.86 ? 1 : 2)
     for (let i = 0; i < extras; i++) {
-      const k = levelKey.value === 'forest' ? (Math.random() < 0.55 ? kind : FOREST_KIND_LIST[Math.floor(Math.random() * FOREST_KIND_LIST.length)]) : 'normal'
+      const k = levelKey.value === 'forest' ? (Math.random() < 0.55 ? kind : FOREST_KIND_LIST[Math.floor(Math.random() * FOREST_KIND_LIST.length)]) : mobs[Math.floor(Math.random() * mobs.length)]
       group.push({ kind: k, scale: 0.7 })
     }
     return group
@@ -311,7 +417,9 @@ export const useRpgStore = defineStore('rpg', () => {
   function startBattle(index) {
     const m = monsters[index]
     const st = B.createBattle({
-      hero: { hp: player.hp, maxHp: player.maxHp, mp: player.mp, maxMp: player.maxMp, atk: player.attack, poison: player.poison, weak: player.weak },
+      hero: { hp: player.hp, maxHp: player.maxHp, mp: player.mp, maxMp: player.maxMp, atk: player.attack, poison: player.poison, weak: player.weak, def: player.def, crit: player.crit, elem: player.elem },
+      level: useTownStore().partyLevel(),
+      theme: level.value.theme,
       heroine: companion.active ? { hp: Math.max(1, companion.hp), maxHp: companion.maxHp, mp: companion.mp, maxMp: companion.maxMp, atk: HEROINE_ATTACK + Math.floor(player.attack / 6) } : null,
       fighter: fighter.active ? { hp: Math.max(1, fighter.hp), maxHp: fighter.maxHp, mp: fighter.mp, maxMp: fighter.maxMp, atk: FIGHTER_ATTACK + Math.floor(player.attack / 4) } : null,
       enemies: enemyGroup(m),
@@ -365,6 +473,8 @@ export const useRpgStore = defineStore('rpg', () => {
     const town = useTownStore()
     town.addCoins(rw.coins)
     if (levelKey.value === 'forest') for (let i = 0; i < rw.count; i++) town.addForestKill()
+    const lvRes = town.addKills(rw.kinds)
+    if (lvRes.levelUp) recalcStats()
     // 승리 보상: MP 약간 회복, 약초·마나 약을 떨어뜨릴 수 있다
     player.mp = Math.min(player.maxMp, player.mp + 4)
     companion.mp = Math.min(companion.maxMp, companion.mp + 4)
@@ -386,20 +496,25 @@ export const useRpgStore = defineStore('rpg', () => {
     player.guard = false
     const ups = Math.floor(kills.value / 3) - Math.floor(before / 3)
     if (ups > 0) {
-      player.attack += ups
-      toast.value = ups > 1 ? `ATTACK +${ups}!` : 'ATTACK UP!'
-      toastTimer.value = 1.4
-    } else if (drops.length) {
-      toast.value = `${drops.join('·')} 획득!`
-      toastTimer.value = 1.4
+      runAtk += ups
+      recalcStats()
     }
+    // 승리 결과 창 (코인·경험치·전리품·레벨 업·새 기술)
+    lastResult.value = { coins: rw.coins, exp: rw.count, drops, atkUp: ups, levelUp: lvRes.levelUp, learned: lvRes.learned.map((l) => `${{ hero: '용사', lumie: '루미에', sera: '세라' }[l.who]}: ${l.name}`), t: 2.8 }
+    const wasBoss = m && m.isBoss
     monsters.splice(battle.monsterIndex, 1)
     resetBattle({ active: false })
-    if (levelKey.value === 'dungeon' && monsters.length === 0) {
-      phase.value = 'cleared'
-      message.value = 'DUNGEON CLEARED!'
-      ending.value = '던전의 몬스터를 모두 물리쳤다. 마을에 다시 평화가 찾아왔다.'
-      town.completeQuest()
+    if (wasBoss && levelKey.value !== 'forest') {
+      if (floor.value >= 3) {
+        phase.value = 'cleared'
+        message.value = 'DUNGEON CLEARED!'
+        ending.value = '지하 3층의 마물의 왕을 쓰러뜨렸다! 던전에 다시 평화가 찾아왔다.'
+        town.completeQuest()
+      } else {
+        stairs.open = true
+        toast.value = '쿠궁… 아래층으로 가는 계단이 열렸다!'
+        toastTimer.value = 2.4
+      }
     }
   }
 
@@ -430,6 +545,39 @@ export const useRpgStore = defineStore('rpg', () => {
     if (battle.done === 'victory') finishVictory()
     else if (battle.done === 'defeat') finishDefeat()
     else if (battle.done === 'fled') finishFlee()
+  }
+
+  function openChest(ch) {
+    const town = useTownStore()
+    town.chestsOpened = [...town.chestsOpened, ch.key]
+    let msg
+    if (ch.content === 'treasure') {
+      town.markQuest('treasure')
+      town.addCoins(30)
+      msg = '옛 용사의 보물을 찾았다! (30코인 · 게시판에서 보상을 받자)'
+    } else if (ch.content === 'herb2') {
+      bag.herb = Math.min(9, bag.herb + 2)
+      msg = '보물상자: 약초 2개!'
+    } else if (ch.content === 'mana2') {
+      bag.mana = Math.min(9, bag.mana + 2)
+      msg = '보물상자: 마나 약 2개!'
+    } else if (GEAR[ch.content]) {
+      const g = GEAR[ch.content]
+      if (town.giveGear(ch.content)) msg = `보물상자: ${g.icon} ${g.name}을(를) 얻었다! (I 메뉴에서 장착)`
+      else {
+        town.addCoins(25)
+        msg = '보물상자: 25코인!'
+      }
+    }
+    toast.value = msg
+    toastTimer.value = 2.6
+    playChest = true
+  }
+  let playChest = false
+  const takeChestSound = () => {
+    const v = playChest
+    playChest = false
+    return v
   }
 
   // 전투 밖에서 약초 먹기 (Q 키)
@@ -506,6 +654,23 @@ export const useRpgStore = defineStore('rpg', () => {
       }
     }
 
+    if (lastResult.value) {
+      lastResult.value.t -= dt
+      if (lastResult.value.t <= 0) lastResult.value = null
+    }
+    // 보물상자 열기
+    for (const ch of chests) {
+      if (ch.opened || Math.abs(player.x - ch.x) > PLAYER_HALF + 14 || Math.abs(player.y - ch.y) > PLAYER_HALF + 14) continue
+      ch.opened = true
+      openChest(ch)
+    }
+    // 열린 계단을 밟으면 아래층으로 (HP·MP·가방은 그대로)
+    if (stairs.show && stairs.open && Math.hypot(player.x - stairs.x, player.y - stairs.y) < 20) {
+      const next = floor.value + 1
+      startGame(next === 2 ? 'dungeon2' : 'dungeon3', 'west', true)
+      return
+    }
+
     // 숲길 양끝 출구: 길 끝에 닿으면 그쪽 마을로 나간다
     if (levelKey.value === 'forest') {
       const c = Math.floor(player.x / TILE)
@@ -555,5 +720,11 @@ export const useRpgStore = defineStore('rpg', () => {
     battleBack,
     battleMove,
     useHerbOutside,
+    floor,
+    chests,
+    stairs,
+    lastResult,
+    recalcStats,
+    takeChestSound,
   }
 })

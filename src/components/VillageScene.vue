@@ -253,7 +253,7 @@ onUnmounted(() => {
   <div class="village-scene">
     <canvas ref="canvasRef" :width="V2_WIDTH" :height="V2_HEIGHT"></canvas>
     <div class="controls">
-      WASD/방향키 이동 · 대장장이·연금술사·이장에게 부딪히면 대화/거래 · 여관에서 저장 · 서쪽 길로 가면 숲길 · I 스탯 · M 음악 · P 저장 · L 불러오기
+      WASD/방향키 이동 · 대장장이·연금술사·이장에게 부딪히면 대화/거래 · 여관에서 저장 · 서쪽 길로 가면 숲길 · I 메뉴(장비·기술) · M 음악 · P 저장 · L 불러오기
     </div>
   </div>
 </template>

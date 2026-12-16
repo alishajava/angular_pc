@@ -1,12 +1,12 @@
 <script setup>
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRpgStore, TILE, STAGE_WIDTH, STAGE_HEIGHT } from '../stores/rpg'
-import { SONGS, MOVES, currentActor, skillsFor } from '../battle'
+import { SONGS, MOVES, currentActor, skillsFor, isBossKind } from '../battle'
 import { useTownStore } from '../stores/town'
 import { useFlowStore } from '../stores/flow'
 import { unlockAudio, playAttackSwing, playFireball, playMonsterDown, playPlayerHit, playPickup, playLevelUp, playGameOver, playSong, playNote, playVictory, toggleMusic, isMusicEnabled, setMusicTrack } from '../audio'
-import { drawHero, drawHeroine, drawSera, drawMonster, drawBoss, drawSlash, drawFireball, drawForestMonster, FACE_ANGLE } from '../sprites'
-import { makeDungeonBackdrop, drawDungeonLife, drawDungeonDarkness, drawPotion, drawBattleBackdrop, makeForestBackdrop, drawForestLife } from '../scenery'
+import { drawHero, drawHeroine, drawSera, drawMonster, drawBoss, drawBossKind, drawChest, drawStairs, drawSlash, drawFireball, drawForestMonster, FACE_ANGLE } from '../sprites'
+import { makeDungeonBackdrop, drawDungeonLife, drawDungeonDarkness, drawPotion, drawBattleBackdrop, makeForestBackdrop, drawForestLife, tintTheme } from '../scenery'
 import { canMoveTo } from '../mapUtils'
 
 // level: 'dungeon' | 'forest' / entry: 숲길에 들어온 쪽 ('west' | 'east')
@@ -39,7 +39,6 @@ function onKeyDown(e) {
     return
   }
   heldKeys.add(key)
-  if (key === 'i') showStats.value = !showStats.value
   if (key === 'm') toggleMusic()
   if (store.phase === 'gameOver' || store.phase === 'cleared') {
     leaveToTown()
@@ -206,6 +205,7 @@ function loop(time) {
   animTime += dt
 
   if (!flow.paused) store.update(dt, buildInput())
+  if (store.takeChestSound()) playLevelUp()
   if (store.exitTo) {
     // 숲길 끝에 닿았다: 서쪽 = 처음 마을, 동쪽 = 단풍마을
     const to = store.exitTo
@@ -238,6 +238,20 @@ function drawMap(ctx) {
   if (!backdrop) backdrop = makeDungeonBackdrop({ grid: store.grid, cols: lv.cols, rows: lv.rows, tile: TILE })
   ctx.drawImage(backdrop.canvas, 0, 0)
   drawDungeonLife(ctx, animTime, backdrop.torches)
+  tintTheme(ctx, lv.worldW, lv.worldH, animTime, lv.theme) // 지하 2층 얼음 · 3층 용암
+}
+// 층이 바뀌면(계단) 배경을 다시 그린다
+watch(() => store.levelKey, () => (backdrop = null))
+
+function drawChests(ctx) {
+  for (const ch of store.chests) drawChest(ctx, ch.x, ch.y, animTime, ch.opened, ch.hidden && !ch.opened)
+  if (store.stairs.show) {
+    drawStairs(ctx, store.stairs.x, store.stairs.y, animTime, store.stairs.open)
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 11px sans-serif'
+    ctx.fillStyle = store.stairs.open ? '#9fe0ff' : '#aaa'
+    ctx.fillText(store.stairs.open ? '▼ 아래층' : '🔒 보스를 쓰러뜨리면 열림', store.stairs.x, store.stairs.y - 24)
+  }
 }
 
 function drawPotions(ctx) {
@@ -246,7 +260,7 @@ function drawPotions(ctx) {
 
 function drawMonsters(ctx) {
   for (const m of store.monsters) {
-    if (m.isBoss) drawBoss(ctx, m.x, m.y)
+    if (m.isBoss) drawBossKind(ctx, m.x, m.y, m.bossKind)
     else if (m.kind) drawForestMonster(ctx, m.x, m.y, m.kind, animTime + m.x * 0.01, store.player.x < m.x ? -1 : 1)
     else drawMonster(ctx, m.x, m.y)
 
@@ -260,7 +274,7 @@ function drawMonsters(ctx) {
       ctx.textAlign = 'center'
       ctx.fillStyle = '#ffd700'
       ctx.font = 'bold 11px sans-serif'
-      ctx.fillText('BOSS', m.x, m.y + barY - 4)
+      ctx.fillText({ knight: '층 보스 · 해골 기사', golem: '층 보스 · 얼음 골렘' }[m.bossKind] || 'BOSS · 마물의 왕', m.x, m.y + barY - 4)
     }
   }
 }
@@ -397,7 +411,7 @@ function drawHud(ctx) {
   ctx.fillStyle = '#aaa'
   ctx.font = '11px sans-serif'
   ctx.fillText(
-    `[Q] 약초 먹기 · [I] 스탯 · [M] 음악 ${isMusicEnabled() ? 'ON' : 'OFF'} · [Esc] 마을로`,
+    `[Q] 약초 먹기 · [I] 메뉴(장비·기술·의뢰) · [M] 음악 ${isMusicEnabled() ? 'ON' : 'OFF'} · [Esc] 마을로`,
     STAGE_WIDTH - 10,
     STAGE_HEIGHT - 10,
   )
@@ -452,13 +466,13 @@ const SONG_COLORS = ['#9fd6ff', '#ffd6f0', '#fff3a0', '#b8ffcf']
 
 function unitScale(u) {
   if (u.side === 'party') return 2
-  if (u.kind === 'boss') return 1.3
+  if (isBossKind(u.kind)) return 1.3
   if (u.kind === 'normal') return u.small ? 1.45 : 1.8
   return u.small ? 1.5 : 1.85
 }
 // 유닛 머리 위 높이 (커서·HP바 위치)
 function unitTop(u) {
-  if (u.kind === 'boss') return 96
+  if (isBossKind(u.kind)) return 96
   if (u.side === 'party') return 58
   return u.small ? 40 : 50
 }
@@ -520,7 +534,7 @@ function drawUnit(ctx, u) {
   }
   if (u.charged) {
     const pulse = 0.35 + Math.sin(animTime * 10) * 0.2
-    const g = ctx.createRadialGradient(0, -14, 6, 0, -14, 60 * (u.kind === 'boss' ? 1.6 : 1))
+    const g = ctx.createRadialGradient(0, -14, 6, 0, -14, 60 * (isBossKind(u.kind) ? 1.6 : 1))
     g.addColorStop(0, `rgba(255,60,60,${pulse})`)
     g.addColorStop(1, 'rgba(255,60,60,0)')
     ctx.fillStyle = g
@@ -533,7 +547,7 @@ function drawUnit(ctx, u) {
   if (u.kind === 'hero') drawHero(ctx, 0, 0, dir, swing)
   else if (u.kind === 'sera') drawSera(ctx, 0, 0, dir, swing)
   else if (u.kind === 'lumie') drawHeroine(ctx, 0, 0, dir, u.castT > 0 ? Math.sin(animTime * 6) * 1.5 : swing)
-  else if (u.kind === 'boss') drawBoss(ctx, 0, 0)
+  else if (isBossKind(u.kind)) drawBossKind(ctx, 0, 0, u.kind)
   else if (u.kind === 'normal') drawMonster(ctx, 0, 0)
   else drawForestMonster(ctx, 0, 0, u.kind, u.sleep > 0 ? 0 : animTime + u.x * 0.01, u.facing)
   ctx.restore()
@@ -545,10 +559,10 @@ function drawUnitOverlay(ctx, u) {
   const top = u.y - unitTop(u)
   ctx.textAlign = 'center'
   if (u.side === 'enemy') {
-    const w = u.kind === 'boss' ? 96 : 48
-    barRect(ctx, u.x - w / 2, top - 8, w, 6, u.hp / u.maxHp, u.kind === 'boss' ? '#d4af37' : u.hp / u.maxHp > 0.3 ? '#5bd16a' : '#ff6b6b')
+    const w = isBossKind(u.kind) ? 96 : 48
+    barRect(ctx, u.x - w / 2, top - 8, w, 6, u.hp / u.maxHp, isBossKind(u.kind) ? '#d4af37' : u.hp / u.maxHp > 0.3 ? '#5bd16a' : '#ff6b6b')
     ctx.font = 'bold 10px sans-serif'
-    textOutlined(ctx, u.name, u.x, top - 12, u.kind === 'boss' ? '#ffd700' : '#fff', 'rgba(0,0,0,0.8)', 3)
+    textOutlined(ctx, u.name, u.x, top - 12, isBossKind(u.kind) ? '#ffd700' : '#fff', 'rgba(0,0,0,0.8)', 3)
     if (u.charged) {
       const a = 0.65 + Math.sin(animTime * 8) * 0.35
       ctx.font = 'bold 11px sans-serif'
@@ -766,6 +780,41 @@ function drawFx(ctx, f) {
       ctx.lineTo(f.x + Math.cos(a) * 22, f.y + Math.sin(a) * 22)
       ctx.stroke()
     }
+  } else if (f.type === 'crit') {
+    // 치명타: 하얀 섬광 + 별 모양 터짐
+    ctx.globalAlpha = 1 - k
+    ctx.fillStyle = '#fff6b0'
+    ctx.beginPath()
+    for (let i = 0; i < 16; i++) {
+      const r = i % 2 ? 10 : 44 * (0.5 + k)
+      const a = (i * Math.PI) / 8
+      ctx.lineTo(f.x + Math.cos(a) * r, f.y + Math.sin(a) * r)
+    }
+    ctx.closePath()
+    ctx.fill()
+  } else if (f.type === 'frost') {
+    const x = lerp(f.x0, f.x, Math.min(1, k * 1.6))
+    const y = lerp(f.y0, f.y, Math.min(1, k * 1.6))
+    ctx.fillStyle = '#c8f0ff'
+    ctx.strokeStyle = '#5ab0e0'
+    ctx.lineWidth = 2
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath()
+      ctx.moveTo(x - 14 + i * 4, y - 6 + i * 5)
+      ctx.lineTo(x + 10 + i * 4, y - 2 + i * 5)
+      ctx.lineTo(x - 14 + i * 4, y + 2 + i * 5)
+      ctx.closePath()
+      ctx.fill()
+      ctx.stroke()
+    }
+  } else if (f.type === 'holy') {
+    ctx.globalAlpha = 1 - k
+    const g = ctx.createLinearGradient(f.x, f.y - 90, f.x, f.y + 30)
+    g.addColorStop(0, 'rgba(255,250,200,0)')
+    g.addColorStop(0.5, 'rgba(255,250,200,0.95)')
+    g.addColorStop(1, 'rgba(255,250,200,0)')
+    ctx.fillStyle = g
+    ctx.fillRect(f.x - 14 - k * 20, f.y - 90, 28 + k * 40, 120)
   } else if (f.type === 'charge') {
     ctx.globalAlpha = 1 - k
     ctx.strokeStyle = '#ff6b6b'
@@ -833,7 +882,7 @@ function drawBattle(ctx) {
     ctx.strokeStyle = tgt.side === 'enemy' ? 'rgba(255,90,90,0.95)' : 'rgba(120,255,160,0.95)'
     ctx.lineWidth = 2.5
     ctx.beginPath()
-    ctx.ellipse(tgt.x, tgt.y + unitScale(tgt) * 14, 30 * (tgt.kind === 'boss' ? 1.6 : 1), 9, 0, 0, Math.PI * 2)
+    ctx.ellipse(tgt.x, tgt.y + unitScale(tgt) * 14, 30 * (isBossKind(tgt.kind) ? 1.6 : 1), 9, 0, 0, Math.PI * 2)
     ctx.stroke()
   }
   if (actor) {
@@ -850,7 +899,7 @@ function drawBattle(ctx) {
     drawUnit(ctx, u)
     if (u.alive) {
       const top = unitTop(u)
-      unitRects.push({ id: u.id, x: u.x - 26 * (u.kind === 'boss' ? 1.6 : 1), y: u.y - top, w: 52 * (u.kind === 'boss' ? 1.6 : 1), h: top + 34 })
+      unitRects.push({ id: u.id, x: u.x - 26 * (isBossKind(u.kind) ? 1.6 : 1), y: u.y - top, w: 52 * (isBossKind(u.kind) ? 1.6 : 1), h: top + 34 })
     }
   }
   for (const u of sorted) drawUnitOverlay(ctx, u)
@@ -875,11 +924,12 @@ function drawBattle(ctx) {
   }
 
   // 떠오르는 피해 숫자
-  ctx.font = 'bold 22px sans-serif'
   for (const q of b.pops) {
     if (q.t < 0) continue
     ctx.globalAlpha = Math.max(0, 1 - q.t / 1.1)
-    textOutlined(ctx, q.text, q.x, q.y - q.t * 34 - Math.max(0, 0.15 - q.t) * 40, q.color)
+    // 치명타는 크게 튀어 오르고, '치명타!'·'약점!' 글자는 작게 위에
+    ctx.font = q.big ? `bold ${30 + Math.max(0, 0.2 - q.t) * 60}px sans-serif` : q.label ? 'bold 15px sans-serif' : 'bold 22px sans-serif'
+    textOutlined(ctx, q.text, q.x, q.y + (q.dy || 0) - q.t * 34 - Math.max(0, 0.15 - q.t) * 40, q.color)
   }
   ctx.globalAlpha = 1
 
@@ -1132,11 +1182,12 @@ function render() {
     ctx.save()
     ctx.translate(-cameraX, -cameraY)
     drawMap(ctx)
+    drawChests(ctx)
     drawPotions(ctx)
     drawMonsters(ctx)
     drawPlayer(ctx)
     ctx.restore()
-    if (lv.theme === 'dungeon') drawDungeonDarkness(ctx, store.player.x - cameraX, store.player.y - cameraY, STAGE_WIDTH, STAGE_HEIGHT)
+    if (lv.theme !== 'forest') drawDungeonDarkness(ctx, store.player.x - cameraX, store.player.y - cameraY, STAGE_WIDTH, STAGE_HEIGHT)
   }
 
   drawHud(ctx)
@@ -1160,6 +1211,38 @@ function render() {
   }
 
   if (showStats.value) drawStats(ctx)
+  if (store.lastResult && !store.battle.active) drawResult(ctx, store.lastResult)
+}
+
+// 전투 승리 결과 창: 코인·경험치·전리품·레벨 업·새 기술
+function drawResult(ctx, r) {
+  const lines = [`💰 ${r.coins} 코인 · ⭐ 경험치 +${r.exp}`]
+  if (r.drops.length) lines.push(`🎁 ${r.drops.join(' · ')}`)
+  if (r.atkUp) lines.push(`⚔️ 공격력 +${r.atkUp}`)
+  if (r.levelUp) lines.push(`🎉 파티 레벨 ${r.levelUp}! (공격력·최대 HP 상승)`)
+  for (const l of r.learned) lines.push(`✨ 새 기술 — ${l}`)
+  const w = 300
+  const h = 40 + lines.length * 22
+  const x = (STAGE_WIDTH - w) / 2
+  const y = 54
+  ctx.globalAlpha = Math.min(1, r.t / 0.4)
+  ctx.fillStyle = 'rgba(12,14,30,0.88)'
+  ctx.beginPath()
+  ctx.roundRect(x, y, w, h, 10)
+  ctx.fill()
+  ctx.strokeStyle = r.levelUp ? '#ffd23f' : '#4fd1ff'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.textAlign = 'center'
+  ctx.font = 'bold 16px sans-serif'
+  ctx.fillStyle = '#ffe066'
+  ctx.fillText('VICTORY!', STAGE_WIDTH / 2, y + 24)
+  ctx.font = '13px sans-serif'
+  lines.forEach((l, i) => {
+    ctx.fillStyle = l.startsWith('🎉') || l.startsWith('✨') ? '#ffe9a8' : '#e8f0ff'
+    ctx.fillText(l, STAGE_WIDTH / 2, y + 46 + i * 22)
+  })
+  ctx.globalAlpha = 1
 }
 
 onMounted(() => {
@@ -1184,7 +1267,7 @@ onUnmounted(() => {
   <div class="rpg-game">
     <canvas ref="canvasRef" :width="STAGE_WIDTH" :height="STAGE_HEIGHT" @mousemove="onCanvasMove" @click="onCanvasClick"></canvas>
     <div class="controls">
-      WASD/방향키 이동 · 몬스터와 부딪히면 횡전투 시작 · 전투: 속도 순서대로 차례가 오고, 파티원 차례에 행동을 고르면 바로 움직인다 (↑↓·숫자·클릭, 적을 직접 클릭해도 대상 선택, Esc 뒤로) · 근접 공격은 멀면 다가가기만 한다 · 적이 힘을 모으면 방어! · O 오토 · Q 약초 · I 스탯 · M 음악 · Esc 마을로
+      WASD/방향키 이동 · 몬스터와 부딪히면 횡전투 시작 · 전투: 속도 순서대로 차례가 오고, 파티원 차례에 행동을 고르면 바로 움직인다 (↑↓·숫자·클릭, 적을 직접 클릭해도 대상 선택, Esc 뒤로) · 근접 공격은 멀면 다가가기만 한다 · 약점 속성으로 치면 1.5배 · 층 보스를 쓰러뜨리면 아래층 계단이 열린다 · 적이 힘을 모으면 방어! · O 오토 · Q 약초 · I 메뉴(장비·기술) · M 음악 · Esc 마을로
     </div>
   </div>
 </template>

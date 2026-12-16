@@ -27,21 +27,29 @@ export const HERO_SKILLS = [
   { id: 'fire', name: '파이어볼', mp: 6, range: 'any', desc: '12 피해 + 화상(2턴간 3 피해). 거리 상관없음.' },
   { id: 'bolt', name: '낙뢰', mp: 8, range: 'any', desc: '20 피해 + 50% 확률로 기절. 거리 상관없음.' },
   { id: 'heal', name: '치유', mp: 6, range: 'self', desc: '용사의 HP 18 회복, 독 치료.' },
+  { id: 'frost', name: '얼음 칼날', mp: 6, range: 'any', lv: 2, elem: 'ice', desc: '14 피해(얼음) + 30% 확률로 얼려 한 번 쉬게 한다. 불 몬스터의 약점! (파티 Lv2)' },
+  { id: 'holy', name: '성광참', mp: 9, range: 'melee', lv: 4, elem: 'holy', desc: '빛을 두른 베기. 공격력 2.2배 빛 속성. 보스에게 강하다. (파티 Lv4)' },
 ]
 // 세라(창술사)의 기술
 export const SERA_SKILLS = [
   { id: 'whirl', name: '회오리 창', mp: 5, range: 'melee', desc: '창을 크게 휘둘러 대상과 그 주변 적 모두에게 0.9배 피해. (근접)' },
   { id: 'dash', name: '돌격 찌르기', mp: 4, range: 'dash', desc: '평소보다 1.7배 멀리 달려가 1.7배로 찌른다.' },
   { id: 'taunt', name: '도발', mp: 3, range: 'self', desc: '다음 차례까지 적의 공격을 끌어모으고, 받는 피해 30% 감소.' },
+  { id: 'triple', name: '연속 찌르기', mp: 5, range: 'melee', lv: 3, elem: 'pierce', desc: '눈에 보이지 않는 3연속 찌르기. 각 0.75배. (파티 Lv3)' },
+  { id: 'skyspear', name: '천공창', mp: 9, range: 'any', lv: 5, elem: 'pierce', desc: '하늘로 뛰어올라 적 모두에게 창을 꽂는다. 각 1.1배. (파티 Lv5)' },
 ]
-export const skillsFor = (u) => (u.id === 'hero' ? HERO_SKILLS : u.id === 'sera' ? SERA_SKILLS : [])
+// lv: 파티 레벨 (이보다 높은 레벨에서 배우는 기술은 빠진다)
+export const skillsFor = (u, lv = 99) => (u.id === 'hero' ? HERO_SKILLS : u.id === 'sera' ? SERA_SKILLS : []).filter((k) => (k.lv || 1) <= lv)
 
 export const SONGS = [
   { id: 'heal', name: '치유의 노래', mp: 6, desc: '파티 모두의 HP를 14 회복한다.' },
   { id: 'brave', name: '용기의 노래', mp: 5, desc: '3라운드 동안 파티의 공격력이 1.4배가 된다.' },
   { id: 'lull', name: '자장가', mp: 5, desc: '적 모두를 잠재운다(2턴). 잠든 적은 맞으면 깬다. 보스는 잘 안 걸린다.' },
   { id: 'pure', name: '정화의 노래', mp: 3, desc: '파티의 독·약화를 풀고 HP 6 회복.' },
+  { id: 'ward', name: '수호의 노래', mp: 6, lv: 3, desc: '2라운드 동안 파티가 받는 피해 40% 감소. 적이 힘을 모을 때! (파티 Lv3)' },
+  { id: 'hymn', name: '빛의 찬가', mp: 10, lv: 5, desc: '적 모두에게 빛 속성 12 피해 + 파티 HP 8 회복. (파티 Lv5)' },
 ]
+export const songsFor = (lv = 99) => SONGS.filter((k) => (k.lv || 1) <= lv)
 
 // 몬스터 기술. ranged: 거리 상관없음 / charge: 이번 턴은 힘을 모으고 다음 행동에 그 기술 (방어로 대비!)
 export const MOVES = {
@@ -59,16 +67,37 @@ export const MOVES = {
   wave: { name: '암흑 파동', mult: 1.0, ranged: true, status: 'poison', text: '암흑 파동에 중독! (독)' },
   doom: { name: '파멸의 기운', charge: 'doomstrike', tele: '파멸의 기운을 모은다…! 방어하지 않으면 위험하다!' },
   doomstrike: { name: '파멸의 일격', mult: 2.2 },
+  frostbite: { name: '얼음 숨결', mult: 0.7, ranged: true, status: 'weak', text: '몸이 얼어붙는다! 공격력 감소' },
+  claw: { name: '할퀴기', mult: 1.0 },
+  roar: { name: '포효', charge: 'avalanche', tele: '눈사태를 부르려 한다…!' },
+  avalanche: { name: '눈사태', mult: 2.0 },
+  lavaspit: { name: '용암 뱉기', mult: 0.8, ranged: true, status: 'poison', text: '뜨거운 용암! 화상 (독처럼 피해)' },
+  dive: { name: '불꽃 급강하', mult: 1.2 },
+  bash: { name: '방패 치기', mult: 1.3 },
+  raise: { name: '검을 치켜든다', charge: 'execute', tele: '해골 기사가 검을 높이 들었다…! 방어하라!' },
+  execute: { name: '처형 베기', mult: 2.1 },
+  punch: { name: '얼음 주먹', mult: 1.1 },
+  icewave: { name: '빙결 파동', mult: 0.8, ranged: true, status: 'weak', text: '빙결 파동! 공격력 감소' },
+  stomp: { name: '땅을 구른다', charge: 'crush', tele: '골렘이 발을 들어올린다…! 다음 행동에 대지 분쇄!' },
+  crush: { name: '대지 분쇄', mult: 2.2 },
 }
 
+// weak: 약점 속성 (그 속성으로 맞으면 1.5배 + '약점!'), boss: 보스 취급
 export const ENEMY_KINDS = {
-  slime: { name: '슬라임', hp: 12, dmg: 5, coin: 4, spd: 4, move: 140, moves: [['slam', 3], ['splash', 2]] },
-  wolf: { name: '늑대', hp: 16, dmg: 6, coin: 6, spd: 9, move: 250, moves: [['bite', 3], ['howl', 2]] },
-  bat: { name: '박쥐', hp: 10, dmg: 4, coin: 4, spd: 12, move: 270, moves: [['sip', 3], ['screech', 2]] },
-  mushroom: { name: '독버섯', hp: 15, dmg: 5, coin: 5, spd: 3, move: 90, moves: [['slam', 2], ['spore', 3]] },
-  normal: { name: '마물', hp: 14, dmg: 6, coin: 5, spd: 6, move: 180, moves: [['slash', 3], ['wind', 2]] },
-  boss: { name: '마물의 왕', hp: 60, dmg: 11, coin: 50, spd: 5, move: 170, moves: [['slash', 3], ['wave', 2], ['doom', 2]] },
+  slime: { name: '슬라임', hp: 12, dmg: 5, coin: 4, spd: 4, move: 140, weak: 'fire', moves: [['slam', 3], ['splash', 2]] },
+  wolf: { name: '늑대', hp: 16, dmg: 6, coin: 6, spd: 9, move: 250, weak: 'pierce', moves: [['bite', 3], ['howl', 2]] },
+  bat: { name: '박쥐', hp: 10, dmg: 4, coin: 4, spd: 12, move: 270, weak: 'thunder', moves: [['sip', 3], ['screech', 2]] },
+  mushroom: { name: '독버섯', hp: 15, dmg: 5, coin: 5, spd: 3, move: 90, weak: 'fire', moves: [['slam', 2], ['spore', 3]] },
+  normal: { name: '마물', hp: 14, dmg: 6, coin: 5, spd: 6, move: 180, weak: 'holy', moves: [['slash', 3], ['wind', 2]] },
+  frost: { name: '얼음 슬라임', hp: 20, dmg: 7, coin: 7, spd: 4, move: 140, weak: 'fire', moves: [['slam', 3], ['frostbite', 2]] },
+  yeti: { name: '설인', hp: 26, dmg: 8, coin: 9, spd: 7, move: 220, weak: 'fire', moves: [['claw', 3], ['roar', 2]] },
+  magma: { name: '용암 슬라임', hp: 26, dmg: 8, coin: 9, spd: 4, move: 140, weak: 'ice', moves: [['slam', 3], ['lavaspit', 2]] },
+  firebat: { name: '불박쥐', hp: 20, dmg: 8, coin: 9, spd: 12, move: 270, weak: 'ice', moves: [['dive', 3], ['sip', 1], ['screech', 1]] },
+  knight: { name: '해골 기사', hp: 46, dmg: 9, coin: 35, spd: 6, move: 190, weak: 'holy', boss: true, moves: [['slash', 3], ['bash', 2], ['raise', 2]] },
+  golem: { name: '얼음 골렘', hp: 70, dmg: 11, coin: 50, spd: 3, move: 150, weak: 'thunder', boss: true, moves: [['punch', 3], ['icewave', 2], ['stomp', 2]] },
+  boss: { name: '마물의 왕', hp: 60, dmg: 11, coin: 50, spd: 5, move: 170, weak: 'holy', boss: true, moves: [['slash', 3], ['wave', 2], ['doom', 2]] },
 }
+export const isBossKind = (k) => !!ENEMY_KINDS[k]?.boss
 
 const ENEMY_SPOTS = {
   1: [[452, 222]],
@@ -121,7 +150,7 @@ export function createBattle(opts) {
   if (opts.fighter) units.push(makeUnit({ id: 'sera', side: 'party', name: '세라', kind: 'sera', spd: 8, move: 220, reach: 62, ...at('sera'), ...opts.fighter }))
   if (opts.heroine) units.push(makeUnit({ id: 'lumie', side: 'party', name: '루미에', kind: 'lumie', spd: 10, move: 150, ...at('lumie'), ...opts.heroine }))
   const n = opts.enemies.length
-  const spots = opts.enemies[0]?.kind === 'boss' ? BOSS_SPOTS : ENEMY_SPOTS[Math.min(3, n)]
+  const spots = isBossKind(opts.enemies[0]?.kind) ? BOSS_SPOTS : ENEMY_SPOTS[Math.min(3, n)]
   const total = {}
   for (const e of opts.enemies) total[e.kind] = (total[e.kind] || 0) + 1
   const seen = {}
@@ -153,6 +182,8 @@ export function createBattle(opts) {
   const first = units.find((u) => u.side === 'enemy')
   return {
     active: true,
+    level: opts.level || 1, // 파티 레벨: 쓸 수 있는 기술이 달라진다
+    theme: opts.theme || 'dungeon',
     phase: 'intro', // intro | command | exec | victory | defeat | fled
     timer: 1.0,
     round: 0,
@@ -221,8 +252,8 @@ export function canReach(s, u, t, moveMul = 1) {
   return meleePlan(s, u, t, moveMul).reach
 }
 
-function pop(s, u, text, color, delay = 0) {
-  s.pops.push({ x: u.x + (rand() * 10 - 5), y: u.y - (u.side === 'enemy' && u.kind === 'boss' ? 92 : 62), text: String(text), color, t: -delay })
+function pop(s, u, text, color, delay = 0, extra = {}) {
+  s.pops.push({ x: u.x + (rand() * 10 - 5), y: u.y - (u.side === 'enemy' && isBossKind(u.kind) ? 92 : 62), text: String(text), color, t: -delay, ...extra })
 }
 function addFx(s, type, x, y, dur = 0.5, extra = {}) {
   s.fx.push({ type, x, y, t: 0, dur, ...extra })
@@ -235,19 +266,41 @@ function banner(s, text, color = '#ffe9a8') {
   s.banner = { text, color, t: 0 }
 }
 
-function damageEnemy(s, e, dmg, color = '#ffd166', delay = 0) {
-  if (!e.alive) return
+// by: 때린 파티원(치명타 확률), elem: 공격 속성(약점이면 1.5배). 실제로 준 피해를 돌려준다
+function damageEnemy(s, e, dmg, color = '#ffd166', delay = 0, by = null, elem = null) {
+  if (!e.alive) return 0
+  let crit = false
+  let weak = false
+  if (by) {
+    if (elem && ENEMY_KINDS[e.kind]?.weak === elem) {
+      weak = true
+      dmg = Math.round(dmg * 1.5)
+    }
+    if (rand() * 100 < (by.crit ?? 8)) {
+      crit = true
+      dmg = Math.round(dmg * 1.8)
+    }
+  }
   e.hp = Math.max(0, e.hp - dmg)
-  e.hitT = 0.32
-  pop(s, e, dmg, color, delay)
+  e.hitT = crit ? 0.5 : 0.32
+  pop(s, e, dmg, crit ? '#fff06a' : weak ? '#ffa14a' : color, delay, crit ? { big: true } : {})
+  if (crit) {
+    pop(s, e, '치명타!', '#ffe14a', delay + 0.05, { label: true, dy: -22 })
+    addFx(s, 'crit', e.x, e.y - 30, 0.45)
+    s.critCount = (s.critCount || 0) + 1
+  }
+  if (weak) pop(s, e, '약점!', '#ff9a4a', delay + 0.1, { label: true, dy: crit ? -40 : -22 })
   if (e.sleep > 0) e.sleep = 0
   if (e.hp <= 0) {
     e.alive = false
     e.deadT = 0
     e.charged = null
   }
+  return dmg
 }
 function damageParty(s, t, dmg, guarded) {
+  if (t.ward > 0) dmg = Math.max(1, Math.round(dmg * 0.6))
+  if (t.def) dmg = Math.max(1, dmg - t.def) // 갑옷·장신구
   t.hp = Math.max(0, t.hp - dmg)
   t.hitT = 0.32
   pop(s, t, dmg, guarded ? '#9ecbff' : '#ff6b6b')
@@ -287,7 +340,7 @@ export function entries(s) {
   if (c.menu === 'target') {
     const p = c.pending
     const list = p.side === 'party' ? partyAlive(s) : enemiesAlive(s)
-    const range = p.type === 'attack' ? (a.id === 'lumie' ? 'any' : 'melee') : p.type === 'skill' ? skillsFor(a).find((k) => k.id === p.id)?.range : 'any'
+    const range = p.type === 'attack' ? (a.id === 'lumie' ? 'any' : 'melee') : p.type === 'skill' ? skillsFor(a, s.level).find((k) => k.id === p.id)?.range : 'any'
     const melee = range === 'melee' || range === 'dash'
     const mul = range === 'dash' ? 1.7 : 1
     return [
@@ -303,10 +356,10 @@ export function entries(s) {
     ]
   }
   if (c.menu === 'skill') {
-    return [...skillsFor(a).map((k) => ({ id: 'skill:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
+    return [...skillsFor(a, s.level).map((k) => ({ id: 'skill:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
   }
   if (c.menu === 'song') {
-    return [...SONGS.map((k) => ({ id: 'song:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
+    return [...songsFor(s.level).map((k) => ({ id: 'song:' + k.id, label: k.name, cost: `MP ${k.mp}`, desc: k.desc, enabled: a.mp >= k.mp })), BACK]
   }
   if (c.menu === 'item') {
     const herb = s.bag.herb - reservedItems(s, 'herb')
@@ -323,7 +376,7 @@ export function entries(s) {
   const item = { id: 'menu:item', label: '아이템', cost: `약초 ${s.bag.herb} · 마나 ${s.bag.mana}`, desc: '약초로 HP, 마나 약으로 MP를 회복한다.', enabled: true }
   if (a.id === 'lumie') {
     return [
-      { id: 'menu:song', label: '노래', cost: `MP ${a.mp}`, desc: '치유·용기·자장가·정화의 노래. 거리 상관없이 모두에게 닿는다.', enabled: true },
+      { id: 'menu:song', label: '노래', cost: `MP ${a.mp}`, desc: `${songsFor(s.level).map((k) => k.name.replace('의 노래', '')).join('·')}. 거리 상관없이 모두에게 닿는다.`, enabled: true },
       { id: 'attack', label: '공격', cost: '', desc: `음표를 날린다(원거리). 약 ${atkOf(a)} 피해.`, enabled: true },
       guard,
       item,
@@ -334,7 +387,7 @@ export function entries(s) {
   if (a.id === 'sera') {
     return [
       { id: 'attack', label: '공격', cost: '', desc: `창으로 힘껏 찌른다. 약 ${Math.round(atkOf(a) * 1.15)} 피해. 창이 길어 조금 떨어져서도 닿는다.`, enabled: true },
-      { id: 'menu:skill', label: '창술', cost: `MP ${a.mp}/${a.maxMp}`, desc: '회오리 창·돌격 찌르기·도발.', enabled: true },
+      { id: 'menu:skill', label: '창술', cost: `MP ${a.mp}/${a.maxMp}`, desc: skillsFor(a, s.level).map((k) => k.name).join('·') + '.', enabled: true },
       guard,
       item,
       autoE,
@@ -343,7 +396,7 @@ export function entries(s) {
   }
   return [
     { id: 'attack', label: '공격', cost: '', desc: `걸어가서 2번 벤다. 약 ${Math.round(atkOf(a) * 0.6) * 2} 피해. 멀면 다가가기만 한다.`, enabled: true },
-    { id: 'menu:skill', label: '스킬', cost: `MP ${a.mp}/${a.maxMp}`, desc: '강타·연속 베기·파이어볼·낙뢰·치유.', enabled: true },
+    { id: 'menu:skill', label: '스킬', cost: `MP ${a.mp}/${a.maxMp}`, desc: skillsFor(a, s.level).map((k) => k.name).join('·') + '.', enabled: true },
     guard,
     item,
     autoE,
@@ -418,7 +471,7 @@ export function choose(s, i) {
     return commit(s, aiCommand(s, a))
   }
   if (e.id.startsWith('skill:')) {
-    const sk = skillsFor(a).find((k) => k.id === e.id.slice(6))
+    const sk = skillsFor(a, s.level).find((k) => k.id === e.id.slice(6))
     if (sk.range === 'self') return commit(s, { type: 'skill', id: sk.id, target: a.id })
     return askTarget(s, { type: 'skill', id: sk.id }, 'enemy')
   }
@@ -514,6 +567,8 @@ export function aiCommand(s, u) {
     if (allyThreat && u.mp >= 3 && u.hp > u.maxHp * 0.5) return { type: 'skill', id: 'taunt', target: u.id }
     if (threatened && u.hp < u.maxHp * 0.5) return { type: 'guard' }
     const reach = foes.filter((f) => canReach(s, u, f))
+    if (s.level >= 5 && u.mp >= 9 && foes.length >= 3) return { type: 'skill', id: 'skyspear', target: foes[0].id }
+    if (s.level >= 3 && u.mp >= 5 && reach.length && rand() < 0.35) return { type: 'skill', id: 'triple', target: reach.reduce((a, b) => (b.hp > a.hp ? b : a)).id }
     if (u.mp >= 5) {
       const crowd = reach.find((t) => foes.filter((f) => Math.hypot(f.x - t.x, f.y - t.y) < 80).length >= 2)
       if (crowd) return { type: 'skill', id: 'whirl', target: crowd.id }
@@ -530,6 +585,8 @@ export function aiCommand(s, u) {
     if (hurt.length && u.mp >= 6) return { type: 'song', id: 'heal' }
     if (party.some((p) => p.poison > 0 || p.weak > 0) && u.mp >= 3) return { type: 'song', id: 'pure' }
     if (threatened && u.hp < u.maxHp * 0.7) return { type: 'guard' }
+    if (s.level >= 3 && u.mp >= 6 && foes.some((f) => f.charged) && !party.some((p) => p.ward > 0)) return { type: 'song', id: 'ward' }
+    if (s.level >= 5 && u.mp >= 10 && foes.length >= 2) return { type: 'song', id: 'hymn' }
     if (foes.length >= 2 && u.mp >= 11 && !foes.some((f) => f.sleep > 0) && rand() < 0.5) return { type: 'song', id: 'lull' }
     if (u.mp >= 11 && !party.some((p) => p.brave > 0) && foes.reduce((a, f) => a + f.hp, 0) > 20) return { type: 'song', id: 'brave' }
     return { type: 'attack', target: nearest(u, foes).id }
@@ -540,8 +597,14 @@ export function aiCommand(s, u) {
     if (s.bag.herb - reservedItems(s, 'herb') > 0) return { type: 'item', id: 'herb', target: u.id }
   }
   if (threatened && u.hp < u.maxHp * 0.6) return { type: 'guard' }
-  const boss = foes.find((f) => f.kind === 'boss')
+  const boss = foes.find((f) => isBossKind(f.kind))
+  if (boss && s.level >= 4 && u.mp >= 9 && canReach(s, u, boss) && rand() < 0.5) return { type: 'skill', id: 'holy', target: boss.id }
   if (boss && u.mp >= 8 && rand() < 0.6) return { type: 'skill', id: 'bolt', target: boss.id }
+  // 약점 노리기: 불 몬스터에겐 얼음, 얼음 몬스터에겐 불
+  const iceWeak = foes.find((f) => ENEMY_KINDS[f.kind]?.weak === 'ice')
+  if (iceWeak && s.level >= 2 && u.mp >= 6 && rand() < 0.5) return { type: 'skill', id: 'frost', target: iceWeak.id }
+  const fireWeak = foes.find((f) => ENEMY_KINDS[f.kind]?.weak === 'fire' && f.kind !== 'slime')
+  if (fireWeak && u.mp >= 6 && rand() < 0.4) return { type: 'skill', id: 'fire', target: fireWeak.id }
   const reach = foes.filter((f) => canReach(s, u, f))
   if (!reach.length && u.mp >= 6 && rand() < 0.5) return { type: 'skill', id: 'fire', target: nearest(u, foes).id }
   const pool = reach.length ? reach : [nearest(u, foes)]
@@ -606,6 +669,7 @@ function endRound(s) {
   for (const u of partyAlive(s)) {
     if (u.weak > 0) u.weak--
     if (u.brave > 0) u.brave--
+    if (u.ward > 0) u.ward--
     u.mp = Math.min(u.maxMp, u.mp + 2)
   }
   startRound(s)
@@ -627,7 +691,7 @@ function partyAct(s, u) {
     return { kind: plan.reach ? 'attack' : 'approach', target: t.id, dest: plan.dest }
   }
   if (cmd.type === 'skill') {
-    const sk = skillsFor(u).find((k) => k.id === cmd.id)
+    const sk = skillsFor(u, s.level).find((k) => k.id === cmd.id) || skillsFor(u)[0]
     if (sk.range === 'self') return { kind: 'skill', id: sk.id, target: u.id }
     const t = retarget()
     if (!t) return { kind: 'none' }
@@ -740,8 +804,7 @@ function performAct(s) {
   }
   if (a.kind === 'attack' && u.id === 'sera') {
     u.lunge = 0.3
-    const d = rollDamage(Math.round(atkOf(u) * 1.15))
-    damageEnemy(s, t, d)
+    const d = damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 1.15)), '#ffd166', 0, u, 'pierce')
     addFx(s, 'thrust', t.x, t.y - 22, 0.36, { dir: u.facing })
     s.log = `세라의 찌르기! ${d}의 피해!${!t.alive ? ` ${josa(t.name, '을', '를')} 쓰러뜨렸다!` : ''}`
     setEffect(s, 'attack')
@@ -749,8 +812,7 @@ function performAct(s) {
   }
   if (a.kind === 'attack') {
     u.lunge = 0.28
-    const hits = [0, 1].map(() => rollDamage(Math.round(atkOf(u) * 0.6)))
-    hits.forEach((d, i) => damageEnemy(s, t, d, '#ffd166', i * 0.16))
+    const hits = [0, 1].map((i) => damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 0.6)), '#ffd166', i * 0.16, u, u.elem))
     addFx(s, 'slash', t.x, t.y - 20, 0.42, { hits: 2 })
     s.log = `${u.name}의 2연격! ${hits.join(' + ')} = ${hits[0] + hits[1]}의 피해!${!t.alive ? ` ${josa(t.name, '을', '를')} 쓰러뜨렸다!` : ''}`
     setEffect(s, 'attack')
@@ -758,8 +820,7 @@ function performAct(s) {
   }
   if (a.kind === 'note') {
     u.castT = 0.4
-    const d = rollDamage(atkOf(u))
-    damageEnemy(s, t, d, '#ffd166', 0.3)
+    const d = damageEnemy(s, t, rollDamage(atkOf(u)), '#ffd166', 0.3, u, null)
     addFx(s, 'note', t.x, t.y - 26, 0.38, { x0: u.x + 12, y0: u.y - 30 })
     s.log = `${u.name}의 음표 공격! ${d}의 피해!${!t.alive ? ` ${josa(t.name, '을', '를')} 쓰러뜨렸다!` : ''}`
     setEffect(s, 'note')
@@ -777,28 +838,24 @@ function performAct(s) {
     const fell = () => (t && !t.alive ? ` ${josa(t.name, '을', '를')} 쓰러뜨렸다!` : '')
     if (a.id === 'power') {
       u.lunge = 0.34
-      const d = rollDamage(Math.round(atkOf(u) * 1.8))
-      damageEnemy(s, t, d)
+      const d = damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 1.8)), '#ffd166', 0, u, u.elem)
       addFx(s, 'power', t.x, t.y - 20, 0.45)
       s.log = `강타! 온 힘을 실어 내리쳤다! ${d}의 피해!${fell()}`
     } else if (a.id === 'multi') {
       u.lunge = 0.5
-      const hits = [0, 1, 2].map(() => rollDamage(Math.round(atkOf(u) * 0.6)))
-      hits.forEach((d, i) => damageEnemy(s, t, d, '#ffd166', i * 0.14))
+      const hits = [0, 1, 2].map((i) => damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 0.6)), '#ffd166', i * 0.14, u, u.elem))
       addFx(s, 'slash', t.x, t.y - 20, 0.55, { hits: 3 })
       s.log = `연속 베기! ${hits.join(' + ')} = ${hits.reduce((x, y) => x + y, 0)}의 피해!${fell()}`
     } else if (a.id === 'fire') {
       u.castT = 0.45
-      const d = rollDamage(12)
-      damageEnemy(s, t, d, '#ff9a4c', 0.35)
+      const d = damageEnemy(s, t, rollDamage(12), '#ff9a4c', 0.35, u, 'fire')
       if (t.alive) t.burn = 2
       addFx(s, 'fire', t.x, t.y - 26, 0.45, { x0: u.x + 14, y0: u.y - 30 })
       s.log = `파이어볼! ${d}의 피해!${t.alive ? ' 적이 불타오른다! (화상)' : fell()}`
     } else if (a.id === 'bolt') {
       u.castT = 0.45
-      const d = rollDamage(20)
-      damageEnemy(s, t, d, '#fff3a0', 0.1)
-      const stunned = t.alive && rand() < (t.kind === 'boss' ? 0.3 : 0.5)
+      const d = damageEnemy(s, t, rollDamage(20), '#fff3a0', 0.1, u, 'thunder')
+      const stunned = t.alive && rand() < (isBossKind(t.kind) ? 0.3 : 0.5)
       if (stunned) t.stun = true
       addFx(s, 'bolt', t.x, t.y, 0.45)
       s.log = `낙뢰! ${d}의 피해!${stunned ? ' 감전되어 움직이지 못한다!' : fell()}`
@@ -806,8 +863,7 @@ function performAct(s) {
       u.lunge = 0.45
       const hit = enemiesAlive(s).filter((e) => e === t || Math.hypot(e.x - t.x, e.y - t.y) < 80)
       const ds = hit.map((e, i) => {
-        const d = rollDamage(Math.round(atkOf(u) * 0.9))
-        damageEnemy(s, e, d, '#ffd166', i * 0.1)
+        const d = damageEnemy(s, e, rollDamage(Math.round(atkOf(u) * 0.9)), '#ffd166', i * 0.1, u, 'pierce')
         return `${e.name} ${d}`
       })
       addFx(s, 'whirl', t.x, t.y - 20, 0.55)
@@ -815,10 +871,35 @@ function performAct(s) {
       s.log = `회오리 창! ${ds.join(', ')}의 피해!${down ? ` ${down}마리를 쓰러뜨렸다!` : ''}`
     } else if (a.id === 'dash') {
       u.lunge = 0.4
-      const d = rollDamage(Math.round(atkOf(u) * 1.7))
-      damageEnemy(s, t, d)
+      const d = damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 1.7)), '#ffd166', 0, u, 'pierce')
       addFx(s, 'thrust', t.x, t.y - 22, 0.42, { dir: u.facing, big: true })
       s.log = `돌격 찌르기! 단숨에 달려들어 ${d}의 피해!${fell()}`
+    } else if (a.id === 'frost') {
+      u.castT = 0.45
+      const d = damageEnemy(s, t, rollDamage(14), '#a8e4ff', 0.3, u, 'ice')
+      const froze = t.alive && rand() < (isBossKind(t.kind) ? 0.15 : 0.3)
+      if (froze) t.stun = true
+      addFx(s, 'frost', t.x, t.y - 26, 0.5, { x0: u.x + 14, y0: u.y - 30 })
+      s.log = `얼음 칼날! ${d}의 피해!${froze ? ' 꽁꽁 얼어붙었다!' : fell()}`
+    } else if (a.id === 'holy') {
+      u.lunge = 0.4
+      const d = damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 2.2)), '#fff8c0', 0, u, 'holy')
+      addFx(s, 'holy', t.x, t.y - 24, 0.55)
+      s.log = `성광참! 빛의 일격으로 ${d}의 피해!${fell()}`
+    } else if (a.id === 'triple') {
+      u.lunge = 0.5
+      const hits = [0, 1, 2].map((i) => damageEnemy(s, t, rollDamage(Math.round(atkOf(u) * 0.75)), '#ffd166', i * 0.12, u, 'pierce'))
+      addFx(s, 'thrust', t.x, t.y - 22, 0.5, { dir: u.facing, big: true })
+      s.log = `연속 찌르기! ${hits.join(' + ')} = ${hits.reduce((x, y) => x + y, 0)}의 피해!${fell()}`
+    } else if (a.id === 'skyspear') {
+      u.castT = 0.6
+      const hit = enemiesAlive(s)
+      const ds = hit.map((e, i) => {
+        const d = damageEnemy(s, e, rollDamage(Math.round(atkOf(u) * 1.1)), '#ffd166', 0.2 + i * 0.1, u, 'pierce')
+        addFx(s, 'thrust', e.x, e.y - 22, 0.5, { dir: -1, big: true })
+        return `${e.name} ${d}`
+      })
+      s.log = `천공창! 하늘에서 창이 쏟아진다! ${ds.join(', ')}`
     } else if (a.id === 'taunt') {
       u.taunt = true
       u.castT = 0.5
@@ -832,7 +913,7 @@ function performAct(s) {
       addFx(s, 'heal', u.x, u.y, 0.6)
       s.log = `치유! HP ${h} 회복!${cured ? ' 독도 나았다!' : ''}`
     }
-    setEffect(s, ['power', 'multi', 'whirl', 'dash'].includes(a.id) ? 'power' : a.id === 'taunt' ? 'guard' : a.id)
+    setEffect(s, ['power', 'multi', 'whirl', 'dash', 'holy', 'triple', 'skyspear'].includes(a.id) ? 'power' : a.id === 'taunt' ? 'guard' : a.id === 'frost' ? 'fire' : a.id)
     return
   }
   if (a.kind === 'song') {
@@ -860,7 +941,7 @@ function performAct(s) {
     } else if (a.id === 'lull') {
       const slept = []
       for (const e of enemiesAlive(s)) {
-        if (rand() < (e.kind === 'boss' ? 0.25 : 0.75)) {
+        if (rand() < (isBossKind(e.kind) ? 0.25 : 0.75)) {
           e.sleep = 2
           e.charged = null
           slept.push(e.name)
@@ -868,6 +949,19 @@ function performAct(s) {
         }
       }
       s.log = slept.length ? `자장가… ${slept.join(', ')} 잠들었다! (힘 모으기도 풀린다)` : '자장가… 하지만 아무도 잠들지 않았다!'
+    } else if (a.id === 'ward') {
+      party.forEach((p) => {
+        p.ward = 2
+        addFx(s, 'guard', p.x, p.y, 0.7)
+      })
+      s.log = `${u.name}의 수호의 노래! 2라운드 동안 받는 피해가 줄어든다.`
+    } else if (a.id === 'hymn') {
+      const ds = enemiesAlive(s).map((e, i) => `${e.name} ${damageEnemy(s, e, rollDamage(12), '#fff8c0', 0.3 + i * 0.1, u, 'holy')}`)
+      party.forEach((p) => {
+        healUnit(s, p, 8)
+        addFx(s, 'heal', p.x, p.y, 0.7)
+      })
+      s.log = `${u.name}의 빛의 찬가! ${ds.join(', ')} · 파티 회복 +8`
     } else if (a.id === 'pure') {
       for (const p of party) {
         p.poison = 0
@@ -911,13 +1005,13 @@ function performAct(s) {
   if (a.kind === 'emove') {
     const mv = MOVES[a.move]
     if (!t || !t.alive) return
-    const enraged = u.kind === 'boss' && u.hp / u.maxHp < 0.5
+    const enraged = isBossKind(u.kind) && u.hp / u.maxHp < 0.5
     let dmg = rollDamage(Math.round(u.dmg * mv.mult * (enraged ? 1.25 : 1)))
     const guarded = t.guard
     if (guarded) dmg = Math.max(1, Math.round(dmg * GUARD_RATE))
     else if (t.taunt) dmg = Math.max(1, Math.round(dmg * 0.7))
     if (mv.mult >= 2) banner(s, mv.name + '!', '#ff8a8a')
-    if (mv.ranged) addFx(s, a.move === 'spore' ? 'spore' : a.move === 'wave' ? 'wave' : 'ring', t.x, t.y - 26, 0.42, { x0: u.x - 10, y0: u.y - 26 })
+    if (mv.ranged) addFx(s, a.move === 'spore' ? 'spore' : a.move === 'wave' || a.move === 'lavaspit' ? 'wave' : 'ring', t.x, t.y - 26, 0.42, { x0: u.x - 10, y0: u.y - 26 })
     else {
       u.lunge = 0.28
       addFx(s, 'claw', t.x, t.y - 22, 0.35)
@@ -937,9 +1031,8 @@ function performAct(s) {
     }
     if (!t.alive) lines.push(`${josa(t.name, '이', '가')} 쓰러졌다!`)
     else if (guarded && !mv.ranged && rand() < 0.3) {
-      const c = rollDamage(Math.round(atkOf(t) * 0.7))
       t.lunge = 0.25
-      damageEnemy(s, u, c, '#ffd166', 0.2)
+      const c = damageEnemy(s, u, rollDamage(Math.round(atkOf(t) * 0.7)), '#ffd166', 0.2, t, t.elem)
       lines.push(`반격! ${c}의 피해!`)
     }
     s.log = lines.join(' ')
@@ -1061,5 +1154,5 @@ export function update(s, dt) {
 // 승리했을 때 받는 보상 (store가 사용)
 export function rewards(s) {
   const foes = s.units.filter((u) => u.side === 'enemy')
-  return { coins: foes.reduce((a, u) => a + u.coin, 0), count: foes.length, boss: foes.some((u) => u.kind === 'boss') }
+  return { coins: foes.reduce((a, u) => a + u.coin, 0), count: foes.length, boss: foes.some((u) => isBossKind(u.kind)), kinds: foes.map((u) => u.kind), crits: s.critCount || 0 }
 }

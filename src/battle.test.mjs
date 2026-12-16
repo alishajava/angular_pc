@@ -47,6 +47,13 @@ const cases = [
   ['던전 마물 2 (혼자)', { hero: hero(), heroine: null, enemies: [{ kind: 'normal' }, { kind: 'normal', scale: 0.7 }] }],
   ['보스+졸개2 (루미에, 마을 보너스)', { hero: { ...hero(10), atk: 13 }, heroine: lumie(), enemies: [{ kind: 'boss' }, { kind: 'normal', scale: 0.7 }, { kind: 'normal', scale: 0.7 }], canFlee: false }],
   ['보스 단독 (혼자, 마을 보너스)', { hero: { ...hero(10), atk: 13 }, heroine: null, enemies: [{ kind: 'boss', hp: 55, maxHp: 55 }], canFlee: false }],
+  // 새 층: 지하 1층 해골 기사, 2층(얼음) 몬스터·골렘, 3층(용암) 몬스터·마물의 왕 — 그 층에 올 때쯤의 장비·레벨 가정
+  ['1층 해골 기사+졸개 (세 명, Lv2·철검)', { level: 2, hero: { ...hero(3), atk: 12, def: 0 }, heroine: lumie(), fighter: sera(), enemies: [{ kind: 'knight', hp: 64, maxHp: 64, dmg: 10 }, { kind: 'normal', scale: 0.7 }, { kind: 'normal', scale: 0.7 }], canFlee: false }],
+  ['2층 얼음 3마리 (세 명, Lv3)', { level: 3, hero: { ...hero(14), atk: 15, def: 1 }, heroine: { ...lumie(), hp: 26, maxHp: 26 }, fighter: { ...sera(), hp: 38, maxHp: 38 }, enemies: [{ kind: 'yeti' }, { kind: 'frost', scale: 0.7 }, { kind: 'frost', scale: 0.7 }] }],
+  ['2층 얼음 2마리 (혼자, Lv3)', { level: 3, hero: { ...hero(14), atk: 15, def: 1 }, heroine: null, enemies: [{ kind: 'frost' }, { kind: 'yeti', scale: 0.7 }] }],
+  ['2층 얼음 골렘+졸개 (세 명, Lv3)', { level: 3, hero: { ...hero(14), atk: 15, def: 1 }, heroine: { ...lumie(), hp: 26, maxHp: 26 }, fighter: { ...sera(), hp: 38, maxHp: 38 }, enemies: [{ kind: 'golem', hp: 100, maxHp: 100, dmg: 12 }, { kind: 'frost', scale: 0.7 }, { kind: 'yeti', scale: 0.7 }], canFlee: false }],
+  ['3층 용암 3마리 (세 명, Lv4)', { level: 4, hero: { ...hero(24), atk: 19, def: 2 }, heroine: { ...lumie(), hp: 28, maxHp: 28 }, fighter: { ...sera(), hp: 40, maxHp: 40 }, enemies: [{ kind: 'magma' }, { kind: 'firebat', scale: 0.7 }, { kind: 'magma', scale: 0.7 }] }],
+  ['3층 마물의 왕+졸개 (세 명, Lv5·서리갑옷)', { level: 5, hero: { ...hero(32), atk: 22, def: 3, crit: 14 }, heroine: { ...lumie(), hp: 30, maxHp: 30 }, fighter: { ...sera(), hp: 42, maxHp: 42 }, enemies: [{ kind: 'boss', hp: 140, maxHp: 140, dmg: 15 }, { kind: 'magma', scale: 0.7 }, { kind: 'firebat', scale: 0.7 }], canFlee: false }],
 ]
 for (const [name, opts] of cases) {
   let win = 0
@@ -86,5 +93,31 @@ for (let i = 0; i < 10; i++) run(cases[1][1], 50 + i, { manual: true })
     acted++
   }
   assert.equal(acted, 3)
+}
+// 치명타·약점: 얼음 칼날은 용암 슬라임의 약점, 치명타 100%면 1.8배
+{
+  B.setRng(mulberry(5))
+  const s2 = B.createBattle({ level: 5, hero: { ...hero(), crit: 100 }, heroine: null, enemies: [{ kind: 'magma' }], bag: { herb: 0, mana: 0 } })
+  const e = s2.units.find((u) => u.side === 'enemy')
+  e.hp = e.maxHp = 999
+  const before = e.hp
+  const hero0 = s2.units[0]
+  // 내부 함수 대신 실제 명령 흐름: 오토로 몇 번 행동시키며 '약점'·'치명타' 표시가 나오는지 본다
+  s2.auto = true
+  let sawWeak = false
+  let sawCrit = false
+  for (let i = 0; i < 2000 && !(sawWeak && sawCrit); i++) {
+    B.update(s2, 1 / 30)
+    if (s2.pops.some((p) => p.text === '약점!')) sawWeak = true
+    if (s2.pops.some((p) => p.text === '치명타!')) sawCrit = true
+    hero0.hp = hero0.maxHp
+  }
+  assert.ok(sawCrit, 'critical hits appear')
+  assert.ok(sawWeak, 'weakness hits appear (frost vs magma)')
+  assert.ok(e.hp < before)
+  // 레벨에 따라 기술이 열린다
+  assert.ok(!B.skillsFor({ id: 'hero' }, 1).some((k) => k.id === 'frost') && B.skillsFor({ id: 'hero' }, 2).some((k) => k.id === 'frost'))
+  assert.ok(B.songsFor(3).some((k) => k.id === 'ward') && !B.songsFor(2).some((k) => k.id === 'ward'))
+  console.log('치명타·약점·레벨 기술 OK')
 }
 console.log('battle ok')

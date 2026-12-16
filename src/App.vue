@@ -4,12 +4,21 @@ import TownScene from './components/TownScene.vue'
 import TavernScene from './components/TavernScene.vue'
 import VillageScene from './components/VillageScene.vue'
 import RpgGame from './components/RpgGame.vue'
+import GameMenu from './components/GameMenu.vue'
+import { useRpgStore } from './stores/rpg'
 import { useFlowStore } from './stores/flow'
 import { useTownStore } from './stores/town'
 import { listSaves, saveSummary } from './save'
 
 const flow = useFlowStore()
 const town = useTownStore()
+const rpg = useRpgStore()
+const menuRef = ref(null)
+// I 메뉴·대장간·게시판 창이 열려 있으면 게임을 멈춘다
+watch(() => town.menu, (m) => (flow.paused = !!m || !!picker.value))
+function closeMenu() {
+  town.menu = null
+}
 const toast = ref('')
 let toastTimer = 0
 function showToast(msg) {
@@ -39,7 +48,7 @@ function openPicker(mode) {
 }
 function closePicker() {
   picker.value = null
-  flow.paused = false
+  flow.paused = !!town.menu
 }
 function choose(i) {
   const p = picker.value
@@ -74,6 +83,18 @@ function choose(i) {
 
 function onKey(e) {
   const key = (e.key || '').toLowerCase()
+  if (town.menu && !picker.value) {
+    e.stopImmediatePropagation()
+    e.preventDefault()
+    if (!e.repeat || ['arrowup', 'arrowdown', 'w', 's'].includes(key)) menuRef.value?.onKey(e)
+    return
+  }
+  // I: 메뉴 (장비 · 파티와 기술 · 의뢰) — 전투 중·첫 화면에서는 열지 않는다
+  if (key === 'i' && !e.repeat && !picker.value && town.phase !== 'intro' && !rpg.battle.active) {
+    e.stopImmediatePropagation()
+    town.menu = { kind: 'party' }
+    return
+  }
   const p = picker.value
   if (p) {
     // 창이 열려 있는 동안에는 게임에 키가 가지 않게 한다
@@ -102,7 +123,7 @@ function onKey(e) {
   }
 }
 window.addEventListener('keydown', onKey, true)
-window.addEventListener('keyup', (e) => { if (picker.value) e.stopImmediatePropagation() }, true)
+window.addEventListener('keyup', (e) => { if (picker.value || town.menu) e.stopImmediatePropagation() }, true)
 
 // 장소를 옮길 때마다 자동 저장 (직접 저장/불러오기를 한 뒤부터)
 watch(() => flow.stage, (st) => town.autosave(st))
@@ -126,6 +147,7 @@ onBeforeUnmount(() => {
       <RpgGame v-else-if="flow.stage === 'forest'" :key="'forest-' + flow.forestEntry" level="forest" :entry="flow.forestEntry" />
       <RpgGame v-else />
 
+      <GameMenu v-if="town.menu && !picker" ref="menuRef" @close="closeMenu" />
       <div v-if="picker" class="picker-back" @click.self="closePicker">
         <div class="picker">
           <h2>{{ picker.mode === 'save' ? '💾 어디에 저장할까요?' : '📂 무엇을 불러올까요?' }}</h2>
@@ -155,6 +177,7 @@ onBeforeUnmount(() => {
     <div v-if="town.phase !== 'intro' || flow.stage !== 'town'" class="save-bar">
       <button type="button" @click="openPicker('save')">💾 저장 (P)</button>
       <button type="button" @click="openPicker('load')">📂 불러오기 (L)</button>
+      <button type="button" @click="town.menu = { kind: 'party' }">🎒 메뉴 (I)</button>
       <span class="save-note">슬롯 3개 + 자동 저장 · 던전·숲 안의 진행은 저장되지 않아요</span>
       <span v-if="toast" class="save-toast">{{ toast }}</span>
     </div>

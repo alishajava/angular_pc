@@ -211,6 +211,12 @@ export const useVillage2Store = defineStore('village2', () => {
     }
 
     if (t === 'elder2') {
+      // 처음 마을 촌장의 편지 (의뢰 게시판)
+      if (town.quests.letter?.st === 'active' && !town.quests.letter.got) {
+        town.markQuest('letter')
+        say('단풍 이장', '오호, 촌장 친구의 편지로군! 잘 받았네. 돌아가면 게시판에서 보상을 받게나.', 4.2)
+        return null
+      }
       if (town.village2Quest === 'none') {
         town.village2Quest = 'active'
         town.village2QuestBase = town.forestKills
