@@ -206,4 +206,39 @@ assert.ok(hardWins >= 9, 'hard should beat easy')
   assert.ok(hitOverhead, 'overhead beats crouch block')
   console.log('커맨드 입력 · 반격 · 잡기 버튼 · 중단 OK')
 }
+// 7) 잡기 풀기: 잡히는 순간 잡기 버튼을 누르면 풀리고 피해가 없다. 필살 잡기는 못 푼다
+{
+  setRng(rng(11))
+  const st = createGame({ p1: 'kaito', p2: 'kaito', training: true })
+  st.f[0].x = 450
+  st.f[1].x = 510
+  const hp0 = st.f[1].hp
+  let teched = false
+  for (let i = 0; i < 30; i++) {
+    step(st, [{ ...idle, gr: i === 1 }, { ...idle, gr: i === 2 }])
+    if (st.events.some((e) => e.type === 'tech')) teched = true
+  }
+  assert.ok(teched && st.f[1].hp === hp0, 'throw tech escapes')
+  const sc = createGame({ p1: 'gordo', p2: 'kaito', training: true, mods: [{ simple: true }, {}] })
+  sc.f[0].x = 450
+  sc.f[1].x = 510
+  let thrown = false
+  for (let i = 0; i < 40; i++) {
+    step(sc, [{ ...idle, sp: i === 1 }, { ...idle, gr: i === 3 }])
+    if (sc.events.some((e) => e.type === 'throw')) thrown = true
+  }
+  assert.ok(thrown, 'command grab cannot be teched')
+  // 선제공격 표시는 라운드에 한 번
+  const sf = createGame({ p1: 'kaito', p2: 'kaito' })
+  sf.phase = 'fight'
+  sf.f[0].x = 440
+  sf.f[1].x = 500
+  let firsts = 0
+  for (let i = 0; i < 90; i++) {
+    step(sf, [{ ...idle, lp: i % 20 === 1 }, idle])
+    firsts += sf.events.filter((e) => e.type === 'first').length
+  }
+  assert.equal(firsts, 1, 'first attack once per round')
+  console.log('잡기 풀기 · 선제공격 OK')
+}
 console.log('fighter ok')

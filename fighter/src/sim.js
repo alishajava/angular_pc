@@ -207,7 +207,11 @@ function startMove(s, f, mv) {
     s.freeze = 40
     s.freezeBy = f.side
     ev(s, 'super', { side: f.side, name: mv.name })
-  } else if (mv.special) ev(s, 'special', { side: f.side, name: mv.name })
+  } else if (mv.special) {
+    ev(s, 'special', { side: f.side, name: mv.name, id: mv.id })
+    // 어떤 필살기가 나갔는지 머리 위에 잠깐 (커맨드 연습에 도움)
+    if (mv.id !== 'ctr') s.fx.push({ type: 'text', text: mv.name, x: f.x, y: f.y - 215 * sz(f), t: 0, dur: 38, col: f.ch.look.accent || '#ffe9a8', small: true })
+  }
   else ev(s, 'swing', { side: f.side, heavy: !!mv.heavy })
 }
 
@@ -328,6 +332,11 @@ function applyHit(s, att, def, mv, isProj, at) {
     s.fx.push({ type: 'text', text: 'COUNTER!', x: def.x, y: def.y - 200 * sz(def), t: 0, dur: 45, col: '#ff6a3a' })
     ev(s, 'counter', { side: att.side })
   }
+  if (!s.firstHit && !s.training) {
+    s.firstHit = true
+    s.fx.push({ type: 'text', text: '선제공격!', x: att.x, y: att.y - 240 * sz(att), t: 0, dur: 55, col: '#ffd23f' })
+    ev(s, 'first', { side: att.side })
+  }
   def.hp = Math.max(0, def.hp - dmg)
   att.comboDmg += dmg
   att.comboShow = 90
@@ -356,6 +365,23 @@ function applyHit(s, att, def, mv, isProj, at) {
 function doGrab(s, f, o, mv) {
   if (!inThrowRange(f, o, mv.range || 80)) {
     ev(s, 'whiff', { side: f.side })
+    return
+  }
+  // 잡기 풀기: 보통 잡기는 잡히는 순간 맞춰 잡기(I 또는 J+K)를 누르면 풀린다. 필살 잡기는 못 푼다
+  const techIn = o.buf.gr > 0 || (o.buf.lp > 0 && o.buf.hp > 0) || (o.state === 'attack' && o.move && o.move.id === 'throw' && o.mt <= o.move.startup + o.move.active)
+  if (mv.id === 'throw' && techIn && ['idle', 'walk', 'crouch', 'land', 'attack'].includes(o.state)) {
+    consume(o, 'gr', 'lp', 'hp')
+    for (const [p, dir] of [[f, -f.facing], [o, f.facing]]) {
+      p.state = 'block'
+      p.blockstun = 16
+      p.move = null
+      p.crouching = false
+      p.vx = dir * 7
+    }
+    s.hitstop = Math.max(s.hitstop, 8)
+    spark(s, (f.x + o.x) / 2, f.y - 100, 'clash', true)
+    s.fx.push({ type: 'text', text: '잡기 풀기!', x: (f.x + o.x) / 2, y: f.y - 220, t: 0, dur: 45, col: '#9af0ff' })
+    ev(s, 'tech', { side: o.side })
     return
   }
   const dmg = Math.round(mv.dmg * f.ch.dmgMul * f.dmgScale)
@@ -732,6 +758,8 @@ function resetRound(s) {
   s.timer = ROUND_TIME * 60
   s.phase = 'intro'
   s.phaseT = 0
+  s.firstHit = false
+  s.perfect = false
   s.koBy = -1
   s.timeOver = false
 }
@@ -739,6 +767,7 @@ function resetRound(s) {
 function endRound(s, winner) {
   s.roundWinner = winner
   if (winner >= 0) s.wins[winner]++
+  s.perfect = winner >= 0 && s.f[winner].hp >= s.f[winner].maxHp
   s.phase = 'roundEnd'
   s.phaseT = 0
   if (winner >= 0) {

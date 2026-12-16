@@ -73,6 +73,7 @@ const app = {
   resultSel: 0,
   dummy: 'dummy', // 연습 상대: dummy guard cpu
   tipT: 0,
+  practice: {}, // 연습 모드에서 성공한 필살기 (커맨드 연습 체크)
 }
 let btns = [] // 이번 프레임에 그린 클릭 영역
 
@@ -129,6 +130,7 @@ function startMatch(p1, p2) {
   app.paused = false
   app.showMoves = false
   app.superName = ''
+  app.practice = {}
   app.tipT = save.tutDone ? 0 : 60 * 14
   app.vsT = 0
   app.screen = training ? 'fight' : 'vs'
@@ -264,7 +266,7 @@ function drawHelp() {
     ['필살기 (커맨드)', '↓↘→+L · ↓↙←+L · →↓↘+L · →↘↓↙←+L · ↓↓+L  (기술표: H)'],
     ['필살기 (간편)', 'L · 앞+L · 아래+L · 뒤+L · 뒤아래+L   (타이틀에서 입력 방식 변경)'],
     ['초필살기', '게이지 MAX에서 ↓↘→↓↘→ + L (또는 U) · 간편 방식은 U 만'],
-    ['잡기', '붙어서 I (또는 B) · J + K 동시에도 돼요'],
+    ['잡기 · 잡기 풀기', '붙어서 I (또는 B) · J+K 도 돼요 · 상대가 잡을 때 맞춰 I 를 누르면 풀려요'],
     ['대시 / 백스텝', '앞 방향을 빠르게 두 번 / 뒤 방향을 빠르게 두 번 (백스텝은 잠깐 무적)'],
     ['콤보', '약·강 공격이 맞는 순간 L 을 누르면 필살기로 이어져요'],
     ['2P (1P vs 2P)', '방향키 이동 · , . / ; \' (숫자패드 1 2 3 0 5) 공격·잡기'],
@@ -450,6 +452,7 @@ function drawFight() {
   drawHud(ctx, g, app.names, app.t, app.mode === 'versus' ? [sk, simpleOn() ? ';' : '↓↘→↓↘→+/'] : [sk, ''])
   if (g.freeze > 0) {
     drawSuperFlash(ctx, g, app.superName, app.superCol, app.t)
+    drawSuperCutIn(g)
     drawFighter(ctx, g.f[g.freezeBy], app.t, g)
   }
   // 라운드 글자
@@ -463,7 +466,7 @@ function drawFight() {
     if (top) bigText(ctx, top, 200, '#ff9a3a', 60)
     bigText(ctx, w < 0 ? '무승부' : `${g.f[w].ch.name} 승리!`, 290, '#ffe46a', 56, w >= 0 && g.f[w].hp === g.f[w].maxHp ? 'PERFECT!' : '')
   }
-  if (g.training) drawTrainingInfo(g)
+  if (g.training && g.freeze <= 0) drawTrainingInfo(g)
   if (app.tipT > 0 && !g.training) {
     ctx.globalAlpha = Math.min(1, app.tipT / 60)
     panel(150, 82, W - 300, 56, 0.82)
@@ -474,6 +477,58 @@ function drawFight() {
   if (app.showMoves) drawMoveList(g.f[0].ch, 0)
   if (app.paused) drawPause()
   if (g.phase === 'matchEnd' && g.phaseT > 60 && !app.paused) drawResult(g)
+}
+
+// 초필살기 컷인: 쓴 캐릭터가 화면 위쪽 띠에 크게 미끄러져 들어온다
+function drawSuperCutIn(g) {
+  const f = g.f[g.freezeBy]
+  const k = 1 - g.freeze / 40 // 0 → 1
+  const side = f.side === 0 ? 1 : -1
+  const slide = Math.min(1, k * 4) // 처음 1/4 동안 들어오고 멈춘다
+  const y0 = 64
+  const h = 128
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(0, y0 + 18)
+  ctx.lineTo(W, y0)
+  ctx.lineTo(W, y0 + h - 18)
+  ctx.lineTo(0, y0 + h)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(0,0,0,0.75)'
+  ctx.fill()
+  ctx.clip()
+  ctx.globalAlpha = 0.45
+  ctx.fillStyle = f.ch.look.accent || '#ffd23f'
+  for (let i = 0; i < 6; i++) ctx.fillRect(((app.t * 900 * side + i * 190) % (W + 200) + W + 200) % (W + 200) - 200, y0, 90, h) // 흐르는 줄무늬
+  ctx.globalAlpha = 1
+  const x = side > 0 ? -160 + slide * 420 : W + 160 - slide * 420
+  drawPortrait(ctx, f.ch, x, y0 + 395, 2.1, app.t, side, 'jab')
+  ctx.restore()
+  ctx.strokeStyle = f.ch.look.accent || '#ffd23f'
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  ctx.moveTo(0, y0 + 18)
+  ctx.lineTo(W, y0)
+  ctx.moveTo(0, y0 + h)
+  ctx.lineTo(W, y0 + h - 18)
+  ctx.stroke()
+}
+
+// 연습 모드: 이 캐릭터의 필살기를 하나씩 성공하면 ✔
+function drawPractice(g) {
+  const ch = g.f[0].ch
+  const rows = moveList(ch, simpleOn()).slice(5)
+  const ids = ['spN', 'spF', 'spD', 'spH', 'spQ'].filter((k) => ch.moves[k]).concat('super')
+  const x = W - 300
+  const y = 132
+  panel(x, y, 290, 34 + rows.length * 22, 0.7)
+  const done = ids.filter((k) => app.practice[k]).length
+  text(`커맨드 연습 ${done}/${ids.length}${done === ids.length ? '  🎉 완료!' : ''}`, x + 12, y + 22, { size: 14, bold: true, col: done === ids.length ? '#7af0a0' : '#ffd23f' })
+  rows.forEach(([nm, key], i) => {
+    const ok = app.practice[ids[i]]
+    text(`${ok ? '✔' : '·'} ${key}`, x + 12, y + 46 + i * 22, { size: 13, bold: !!ok, col: ok ? '#7af0a0' : '#e8e0ff' })
+    text(nm.replace(/ \(.*\)$/, '').replace(/^초필살기 · /, '초필 '), x + 150, y + 46 + i * 22, { size: 12, col: ok ? '#bff5cf' : '#c8c0e8' })
+  })
 }
 
 // 연습 모드 입력 기록: 방향(상대 쪽이 →) + 버튼
@@ -500,6 +555,7 @@ function drawInputLog() {
 
 function drawTrainingInfo(g) {
   drawInputLog()
+  if (!app.showMoves) drawPractice(g)
   const label = { dummy: '가만히 서 있기', guard: '모두 막기', cpu: 'CPU처럼 싸우기' }[app.dummy]
   panel(W / 2 - 230, 74, 460, 46, 0.75)
   text(`연습 모드 · 상대: ${label} (T로 바꾸기) · H 기술표 · Esc 메뉴`, W / 2, 102, { size: 14, align: 'center' })
@@ -770,10 +826,18 @@ function handleEvents(g) {
     if (e.type === 'hit') sfx.hit(e.heavy)
     else if (e.type === 'block') sfx.block()
     else if (e.type === 'swing') sfx.swing(e.heavy)
-    else if (e.type === 'special') sfx.special()
+    else if (e.type === 'special') {
+      sfx.special()
+      if (e.side === 0 && e.id && !app.practice[e.id]) {
+        app.practice[e.id] = true
+        if (g.training) sfx.select()
+      }
+    } else if (e.type === 'tech') sfx.clash()
+    else if (e.type === 'first') sfx.counter()
     else if (e.type === 'proj') sfx.proj()
     else if (e.type === 'super') {
       sfx.super()
+      if (e.side === 0) app.practice.super = true
       app.superName = e.name
       app.superCol = g.f[e.side].ch.look.accent
     } else if (e.type === 'jump') sfx.jump()

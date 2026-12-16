@@ -69,6 +69,8 @@ function react(ai, me, op, s) {
   const d = dist(me, op)
   const r = ai.rng()
   const mv = op.move
+  // 잡히려는 순간 가끔 잡기 풀기
+  if (op.state === 'attack' && mv && mv.id === 'throw' && op.mt <= mv.startup && d < 120 && r < lv.block * 0.6) return plan(ai, { k: { gr: 1 }, f: 3 })
   if (op.state === 'attack' && mv && mv.box && op.mt <= mv.startup + mv.active && d < 190) {
     // 반격 자세가 있으면 가끔 받아친다
     if (me.ch.moves.spQ && me.ch.moves.spQ.counter && op.mt < mv.startup - 2 && r > 1 - lv.anti * 0.3) return plan(ai, { k: { back: 1, down: 1, sp: 1 }, f: 4 })

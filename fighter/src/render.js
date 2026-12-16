@@ -840,9 +840,9 @@ export function drawFx(ctx, e) {
     }
   } else if (e.type === 'text') {
     ctx.globalAlpha = Math.max(0, 1 - Math.max(0, k - 0.6) / 0.4)
-    ctx.font = 'italic 900 26px sans-serif'
+    ctx.font = e.small ? 'bold 18px sans-serif' : 'italic 900 26px sans-serif'
     ctx.textAlign = 'center'
-    ctx.lineWidth = 6
+    ctx.lineWidth = e.small ? 5 : 6
     ctx.strokeStyle = 'rgba(0,0,0,0.85)'
     const y = e.y - k * 20
     ctx.strokeText(e.text, e.x, y)
