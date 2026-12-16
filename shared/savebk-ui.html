@@ -1,0 +1,144 @@
+<style>
+  .savebtn { margin-top: 14px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 16px; border-radius: 999px; font: inherit; font-size: .9rem; cursor: pointer; }
+  .savebtn:hover { border-color: var(--accent); }
+  .savebtn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 6px; background: #e0584a; }
+  .savebtn .dot.on { background: #2f9e5a; }
+  dialog#sbDlg { border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); padding: 0; width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  dialog#sbDlg::backdrop { background: rgba(0,0,0,.55); }
+  #sbDlg .sb { padding: 18px 20px 20px; font-size: .9rem; line-height: 1.5; }
+  #sbDlg .sbh { display: flex; justify-content: space-between; align-items: center; font-size: 1.1rem; }
+  #sbDlg p { color: var(--sub); margin: 8px 0; }
+  #sbDlg .stat { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+  #sbDlg .opt { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  #sbDlg .row2 { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  #sbDlg button { border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 7px 13px; border-radius: 999px; font: inherit; font-size: .84rem; cursor: pointer; }
+  #sbDlg button.pri { background: var(--accent); color: #1a1a1a; border-color: transparent; font-weight: 700; }
+  #sbDlg button:disabled { opacity: .45; cursor: not-allowed; }
+  #sbDlg input[type=password] { flex: 1; min-width: 150px; padding: 7px 10px; font: inherit; font-size: .85rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  #sbDlg .st { font-size: .82rem; margin-top: 6px; }
+  #sbDlg .ok { color: #2f9e5a; } #sbDlg .bad { color: #e0584a; }
+  #sbDlg a { color: var(--accent); }
+  #sbToast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #23262bec; color: #fff; padding: 10px 18px; border-radius: 999px; font-size: .9rem; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 100; max-width: calc(100vw - 32px); text-align: center; }
+  #sbToast.on { opacity: 1; }
+</style>
+<dialog id="sbDlg">
+  <div class="sb">
+    <div class="sbh"><b>💾 게임 저장 백업</b><button id="sbClose">닫기</button></div>
+    <p>모든 게임의 저장 데이터(진행도·영구 강화·설정 등)를 한 번에 백업해요. 브라우저 데이터를 지워도 아래 중 하나에 백업해 두면 복구할 수 있어요. 연결해 두면 게임을 하는 동안 바뀔 때마다 자동으로 백업돼요. (할 일·가계부·타이머는 각 앱 안에 자체 백업이 있어요)</p>
+    <div class="stat" id="sbStat"></div>
+    <div class="row2">
+      <button class="pri" id="sbNow">지금 백업</button>
+      <button id="sbRestore">백업에서 복원</button>
+      <button id="sbExp">파일로 내보내기</button>
+      <button id="sbImp">파일에서 가져오기</button>
+      <input type="file" id="sbFile" accept="application/json,.json" hidden />
+    </div>
+    <div class="st" id="sbGuard"></div>
+    <div class="opt">
+      <b>📁 내 컴퓨터의 파일</b> <small id="sbFileSup"></small>
+      <p>OneDrive·구글 드라이브·Dropbox 폴더에 만들면 클라우드에도 자동 백업돼요. 데이터를 지운 뒤에는 <b>기존 파일 열기</b>로 다시 연결한 다음 <b>백업에서 복원</b>을 누르세요.</p>
+      <div class="row2"><button class="pri" id="sbFileNew">새 파일 만들기</button><button id="sbFileOpen">기존 파일 열기</button><button id="sbFileAuth" hidden>권한 다시 허용</button><button id="sbFileOff" hidden>연결 해제</button></div>
+      <div class="st" id="sbFileSt"></div>
+    </div>
+    <div class="opt">
+      <b>☁ GitHub 비공개 Gist</b> <small>(모든 기기·브라우저)</small>
+      <p><a href="https://github.com/settings/tokens/new?description=game-saves-sync&scopes=gist" target="_blank" rel="noopener">토큰 만들기</a>(권한은 <b>gist</b> 하나만 체크) → 복사해서 붙여넣기. 내용은 본인 계정의 비공개 Gist 한 개에만 저장돼요(주소를 아는 사람은 볼 수 있어요). 토큰은 이 브라우저에만 보관되니, 데이터를 지운 뒤엔 토큰을 다시 붙여넣으면 연결·복구돼요. 토큰은 백업 내용에 포함되지 않아요.</p>
+      <div class="row2"><input type="password" id="sbGhToken" placeholder="ghp_… 토큰 붙여넣기" autocomplete="off" /><button class="pri" id="sbGhOn">연결</button><button id="sbGhOff" hidden>연결 해제</button></div>
+      <div class="st" id="sbGhSt"></div>
+    </div>
+  </div>
+</dialog>
+<div id="sbToast"></div>
+<script>
+(function () {
+  var SB = window.SaveBackup
+  var sync = SB.sync
+  var $ = function (id) { return document.getElementById(id) }
+  var hdr = document.querySelector('header')
+  var btn = document.createElement('button')
+  btn.className = 'savebtn'
+  btn.innerHTML = '💾 게임 저장 백업<span class="dot" id="sbDot"></span>'
+  if (hdr) hdr.appendChild(btn)
+  var dlg = $('sbDlg')
+  function toast(t) { var d = $('sbToast'); d.textContent = '✔ ' + t; d.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(function () { d.classList.remove('on') }, 4200) }
+  var ago = function (t) { return t ? new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '' }
+  function renderStat() {
+    var s = SB.stats()
+    var kb = Math.max(0.1, s.bytes / 1024).toFixed(1)
+    var st = sync.state
+    var conn = sync.connected
+    $('sbStat').innerHTML = '이 브라우저의 게임 저장 데이터: <b>' + s.count + '개 항목</b> (약 ' + kb + ' KB)' + (s.updatedAt ? ' · 마지막 변경 ' + new Date(s.updatedAt).toLocaleString('ko-KR') : '') + '<br>' + (conn ? '<span class="ok">● 자동 백업 연결됨</span>' : '<span class="bad">● 아직 백업이 연결되지 않았어요 — 아래에서 연결해 주세요</span>')
+    $('sbDot').className = 'dot' + (conn ? ' on' : '')
+    $('sbFileSup').textContent = st.fileSupported ? '(Chrome·Edge 데스크톱)' : '(이 브라우저는 지원하지 않아요 — Chrome·Edge 데스크톱에서 쓸 수 있어요)'
+    $('sbFileNew').disabled = $('sbFileOpen').disabled = !st.fileSupported
+    var fOn = st.fileState !== 'none', gOn = st.ghState !== 'none'
+    $('sbFileOff').hidden = !fOn
+    $('sbFileAuth').hidden = st.fileState !== 'perm'
+    $('sbFileSt').innerHTML = !fOn ? '' : st.fileState === 'perm' ? '<span class="bad">「' + st.fileName + '」 — 권한 확인이 필요해요. 〈권한 다시 허용〉을 눌러 주세요.</span>' : st.fileState === 'error' ? '<span class="bad">「' + st.fileName + '」 저장 실패</span>' : '<span class="ok">● 「' + st.fileName + '」 연결됨' + (st.fileAt ? ' · 마지막 백업 ' + ago(st.fileAt) : '') + '</span>'
+    $('sbGhOff').hidden = !gOn
+    $('sbGhSt').innerHTML = !gOn ? '' : st.ghState === 'error' ? '<span class="bad">GitHub 실패 — ' + (st.msg || '') + '</span>' : '<span class="ok">● ' + (st.ghLogin || 'GitHub') + ' 계정에 연결됨' + (st.ghAt ? ' · 마지막 백업 ' + ago(st.ghAt) : '') + '</span>'
+    $('sbGuard').innerHTML = st.guard ? '<span class="bad">⚠ 백업보다 이 브라우저의 데이터가 훨씬 적어서 자동 백업을 멈췄어요. 데이터가 지워졌다면 〈백업에서 복원〉을 먼저 누르세요. 의도한 것이라면 〈지금 백업〉으로 덮어쓸 수 있어요.</span>' : ''
+  }
+  SB.onChange = function (st) {
+    renderStat()
+    if (st.msg && !st.guard && st.fileState !== 'error' && st.ghState !== 'error') { toast(st.msg); st.msg = '' }
+    else if (st.msg && st.guard) { toast('백업 보류 — 자세한 내용은 💾 게임 저장 백업에서 확인하세요'); st.msg = '' }
+  }
+  SB.onRestore = function (n, force) { toast(n + '개 항목을 ' + (force ? '복원했어요' : '채워 넣었어요') + ' — 열려 있는 게임은 새로고침하세요'); renderStat() }
+  btn.onclick = function () { SB.track(true); renderStat(); dlg.showModal() }
+  $('sbClose').onclick = function () { dlg.close() }
+  $('sbNow').onclick = async function () {
+    if (!sync.connected) { alert('먼저 아래에서 파일이나 GitHub 를 연결해 주세요. (연결하지 않고 보관하려면 〈파일로 내보내기〉)'); return }
+    SB.accept()
+    $('sbNow').disabled = true
+    await sync.forcePush()
+    $('sbNow').disabled = false
+    toast('백업했어요')
+    renderStat()
+  }
+  $('sbRestore').onclick = async function () {
+    if (!sync.connected) { alert('백업이 연결되어 있지 않아요. 아래에서 백업 파일을 열거나 GitHub 토큰을 연결해 주세요.'); return }
+    if (!confirm('백업에 있는 내용으로 이 브라우저의 게임 저장을 덮어쓸까요?\n(백업에 있는 항목만 덮어쓰고, 백업에 없는 항목은 그대로 둬요)')) return
+    await sync.pull(true)
+    renderStat()
+  }
+  $('sbExp').onclick = function () {
+    SB.track(true)
+    var a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([SB.exportJson()], { type: 'application/json' }))
+    a.download = 'game-saves-' + new Date().toISOString().slice(0, 10) + '.json'
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(function () { URL.revokeObjectURL(a.href) }, 1000)
+  }
+  $('sbImp').onclick = function () { $('sbFile').click() }
+  $('sbFile').onchange = async function (e) {
+    var file = e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      var force = confirm('백업 파일을 가져올게요.\n\n[확인] 파일 내용으로 덮어쓰기\n[취소] 이 브라우저에 없는 항목만 채우기')
+      var n = SB.importJson(await file.text(), force)
+      toast(n + '개 항목을 가져왔어요 — 열려 있는 게임은 새로고침하세요')
+      renderStat()
+    } catch (err) { alert('가져오지 못했어요. 이 페이지에서 내보낸 JSON 파일인지 확인해 주세요.') }
+  }
+  $('sbFileNew').onclick = function () { sync.linkFile('new') }
+  $('sbFileOpen').onclick = function () { sync.linkFile('open') }
+  $('sbFileAuth').onclick = function () { sync.reauthFile() }
+  $('sbFileOff').onclick = function () { if (confirm('파일 연결을 해제할까요? (파일은 지워지지 않아요)')) sync.unlinkFile() }
+  $('sbGhOn').onclick = async function () {
+    $('sbGhOn').disabled = true
+    try { await sync.connectGithub($('sbGhToken').value); $('sbGhToken').value = '' } catch (e) { alert(e.message || '연결하지 못했어요') }
+    $('sbGhOn').disabled = false
+    renderStat()
+  }
+  $('sbGhOff').onclick = function () { if (confirm('GitHub 연결을 해제할까요? (Gist 는 지워지지 않아요)')) sync.disconnectGithub() }
+  renderStat()
+  sync.init().then(function () {
+    SB.track()
+    renderStat()
+    setInterval(SB.track, 5000)
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { SB.track(true); SB.flush() } })
+  })
+})()
+</script>
