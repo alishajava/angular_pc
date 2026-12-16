@@ -82,10 +82,37 @@ export const PEOPLE = {
       bounty: { kind: 'any', need: 3, reward: 230, story: '바다 괴물이 너무 많아졌어. 아무 괴물이나 세 마리만 잡아 주게나.' },
     },
   ],
+  // 새 항구 (먼바다): 그림 파일이 없어 간단한 그림으로 그려진다
+  east: [
+    {
+      id: 'layla', role: 'owner', name: '라일라', title: '동쪽 무역항 총독',
+      look: { skin: '#c8905a', hat: '#d8a030', hair: '#2a1a10', coat: '#2a6a8a', long: true },
+    },
+    {
+      id: 'serena', role: 'client', name: '세레나', title: '해군 대위',
+      look: { skin: '#f0d0b0', hat: '#1a2a4a', hair: '#c83a2a', coat: '#1a2a4a' },
+      greet: '선장, 해적 때문에 무역선이 털리고 있다. 해군만으로는 손이 모자라.',
+      chat: ['해적은 궁지에 몰리면 백기를 든다. 그때 배를 대면 통째로 나포할 수 있지.', '먼바다로 갈수록 해적이 많다. 두 척씩 몰려다니기도 해.', '군함 프리깃이라면 해적쯤은 문제없지.'],
+      bounty: { kind: 'pirate', need: 2, reward: 260, story: '해적선 두 척만 처리해 주게. 침몰이든 나포든 상관없다.' },
+    },
+  ],
+  south: [
+    {
+      id: 'moana', role: 'owner', name: '모아나', title: '남쪽 섬마을 촌장',
+      look: { skin: '#a8703a', hat: null, hair: '#1a1410', coat: '#e86a3a', long: true },
+    },
+    {
+      id: 'tane', role: 'client', name: '타네', title: '진주 잡이',
+      look: { skin: '#9a6a3a', hat: '#3a8a6a', hair: '#1a1410', coat: '#3a8a6a' },
+      greet: '형제여, 대왕문어가 진주밭을 휘젓고 다녀. 잠수를 못 하겠어.',
+      chat: ['남서쪽 바다 어딘가에 옛 난파선이 가라앉아 있대. 반짝이는 게 보이면 가 봐.', '섬마을 모피는 북쪽에서 비싸게 팔려.', '밤엔 등대 불빛만 믿고 가면 돼.'],
+      bounty: { kind: 'kraken', need: 2, reward: 240, story: '대왕문어 두 마리만 쫓아 주면 진주밭이 살아나. 보수는 섭섭지 않게!' },
+    },
+  ],
 }
 
 export const ROLE_LABEL = { owner: '항구 주인', clerk: '상점', sailor: '선원', client: '의뢰인' }
-export const BOUNTY_KIND = { serpent: '바다뱀', kraken: '대왕문어', any: '아무 괴물' }
+export const BOUNTY_KIND = { serpent: '바다뱀', kraken: '대왕문어', pirate: '해적선', any: '아무 괴물' }
 
 // 같은 의뢰인에게 여러 번 받으면 조금씩 어려워지고 보수도 오른다
 export function bountyFor(person, done = 0) {

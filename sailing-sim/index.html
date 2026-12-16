@@ -33,11 +33,11 @@
         max-width: 640px;
       }
     </style>
-      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;⛵&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="바람을 읽어 항해하고, 항구에서 사고팔기·대화·정비까지 하는 항해 시뮬레이션." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
+      <!--SITENAV-HEAD:BEGIN--><link rel="icon" href="data:image/svg+xml,&lt;svg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 100 100&#x27;&gt;&lt;text y=&#x27;.9em&#x27; font-size=&#x27;90&#x27;&gt;⛵&lt;/text&gt;&lt;/svg&gt;" /><meta name="description" content="바람을 읽어 항해하며 5개 항구에서 무역하는 시뮬레이션. 먼바다 탐험(난파선·해골섬 보물), 배 3종과 선원 고용, 해적 나포, 바다 괴물, 밤낮과 안개." /><meta name="theme-color" content="#0b1220" /><!--SITENAV-HEAD:END-->
   </head>
   <body>
     <canvas id="game"></canvas>
-    <div id="hint">A/D 또는 ←/→ 로 조타 · 바람 쪽으로 너무 붙이면 속도가 떨어져요, 지그재그로 역풍을 돌파하세요(태킹) · 항구(⚓)에 정박하고 E를 누르면 시장(사고팔기)·대화(소문/의뢰)·정비(수리/강화) 메뉴가 열려요 · 싼 항구에서 사서 비싼 항구에 팔아 골드를 모으세요 · 가끔 태풍(소용돌이 구름)이 발생해요, 안에 들어가면 조타가 불안정해지고 선체가 상하며 화물을 잃을 수 있으니 점선 경고 범위를 보고 피해가세요 · P 저장 · L 불러오기 (15초마다 자동 저장, 이어하기 지원) · R 키로 재시작 · M 소리 켜기/끄기</div>
+    <div id="hint">A/D 또는 ←/→ 로 조타 · 바람 쪽으로 너무 붙이면 속도가 떨어져요, 지그재그로 역풍을 돌파하세요(태킹) · 항구(⚓)에 정박하고 E를 누르면 시장(사고팔기)·대화(소문/의뢰)·정비(수리/강화) 메뉴가 열려요 · 싼 항구에서 사서 비싼 항구에 팔아 골드를 모으세요 · 먼바다에 동쪽 무역항·남쪽 섬마을과 난파선·해골섬 보물이 있어요(왼쪽 위 🧭 안내) · 항구 '선단' 탭에서 배를 바꾸고 선원을 고용해요 · 해적이 백기를 들면 배를 대서 나포! · 밤엔 등대 불빛, 안개엔 나침반 · 가끔 태풍(소용돌이 구름)이 발생해요, 안에 들어가면 조타가 불안정해지고 선체가 상하며 화물을 잃을 수 있으니 점선 경고 범위를 보고 피해가세요 · P 저장 · L 불러오기 (15초마다 자동 저장, 이어하기 지원) · R 키로 재시작 · M 소리 켜기/끄기</div>
     <script type="module" src="/src/main.js"></script>
   <!--SAVEBK:BEGIN--><script>
 /* SYNC:BEGIN — 공용 외부 저장 모듈 (원본: shared/app-sync.js, 앱 HTML 에는 shared/inline-sync.py 가 복사해 넣는다)

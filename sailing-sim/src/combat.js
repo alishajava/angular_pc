@@ -5,6 +5,8 @@
 export const MONSTERS = {
   serpent: { name: '바다뱀', hp: 40, speed: 120, aggro: 280, leash: 560, bite: 6, biteCd: 1.3, radius: 22, gold: 45 },
   kraken: { name: '대왕문어', hp: 85, speed: 55, aggro: 300, leash: 460, bite: 8, biteCd: 1.8, radius: 30, gold: 80, ink: { range: 270, cd: 3.4, dmg: 3 } },
+  // 해적선: 대포를 쏘고, 체력이 1/4 아래로 떨어지면 백기를 든다 → 가까이 붙으면 나포(전리품)
+  pirate: { name: '해적선', hp: 75, speed: 104, aggro: 320, leash: 640, bite: 7, biteCd: 1.7, radius: 24, gold: 110, cannon: { range: 270, cd: 2.5, dmg: 6 }, pirate: true },
   leviathan: { name: '심해왕 레비아', hp: 320, speed: 96, aggro: 400, leash: 900, bite: 13, biteCd: 1.6, radius: 46, gold: 400, spout: { range: 340, cd: 2.4, dmg: 8 }, boss: true },
 }
 
@@ -36,13 +38,15 @@ const FIRST_SPAWN = 8
 const BOSS_AFTER_KILLS = 5
 const BOSS_RESPAWN = 180
 const SHOT_SPEED = 520
-const BOUNDS = { minX: -520, maxX: 560, minY: -400, maxY: 480 }
+const BOUNDS = { minX: -560, maxX: 1080, minY: -420, maxY: 980 } // 동쪽 무역항·남쪽 섬마을까지
 
 export function combatStats(s) {
   const u = s.upgrades
+  const gunner = s.crew && s.crew.gunner // 포수: 피해 +20%, 장전 -15%
   return {
-    dmg: CANNON_DMG[u.cannon || 0],
-    reload: RELOAD[u.reload || 0],
+    dmg: Math.round(CANNON_DMG[u.cannon || 0] * (gunner ? 1.2 : 1)),
+    reload: Math.round(RELOAD[u.reload || 0] * (gunner ? 0.85 : 1) * 100) / 100,
+    guns: s.guns || 1, // 배 종류: 군함은 한 번에 2발
     range: RANGE[u.range || 0],
     armor: (u.armor || 0) * 0.15,
     boostTime: BOOST_TIME[u.booster || 0],
@@ -116,11 +120,11 @@ export function spawnMonster(s, kind, world, r = Math.random) {
   return null
 }
 
-function nearestMonster(s, maxDist) {
+function nearestMonster(s, maxDist, skip = null) {
   let best = null
   let bd = maxDist
   for (const m of s.monsters) {
-    if (m.dead) continue
+    if (m.dead || m.surrender || m === skip) continue
     const d = Math.hypot(m.x - s.boat.x, m.y - s.boat.y) - MONSTERS[m.kind].radius
     if (d < bd) {
       bd = d
@@ -149,6 +153,12 @@ export function fireCannon(s, now) {
   const oy = Math.sin(s.boat.heading) * 10 * side
   s.shots.push({ x: s.boat.x + ox, y: s.boat.y + oy, targetId: t.id, dmg: st.dmg, kind: 'ball' })
   s.cfx.push({ type: 'muzzle', x: s.boat.x + ox, y: s.boat.y + oy, t: 0, dur: 0.35 })
+  // 대포가 2문이면 반대쪽 뱃전에서 한 발 더 (다른 적이 있으면 그쪽, 없으면 같은 적)
+  for (let g = 1; g < st.guns; g++) {
+    const t2 = nearestMonster(s, st.range, t) || t
+    s.shots.push({ x: s.boat.x - ox, y: s.boat.y - oy, targetId: t2.id, dmg: st.dmg, kind: 'ball' })
+    s.cfx.push({ type: 'muzzle', x: s.boat.x - ox, y: s.boat.y - oy, t: 0, dur: 0.35 })
+  }
   return { ok: true, target: t }
 }
 
@@ -192,13 +202,20 @@ function damageMonster(s, m, dmg, events, color = '#ffd23f') {
   }
   s.cfx.push({ type: 'pop', x: m.x, y: m.y - MONSTERS[m.kind].radius - 10, t: 0, dur: 0.9, text: String(dmg), color })
   s.cfx.push({ type: 'splash', x: m.x, y: m.y, t: 0, dur: 0.5 })
+  const pdef = MONSTERS[m.kind]
+  if (pdef.pirate && !m.surrender && m.hp > 0 && m.hp <= pdef.hp * 0.25) {
+    m.surrender = true
+    m.mode = 'roam'
+    s.cfx.push({ type: 'pop', x: m.x, y: m.y - pdef.radius - 26, t: 0, dur: 1.6, text: '🏳️ 항복!', color: '#ffffff' })
+    events.push({ type: 'surrender', monster: m, name: pdef.name })
+  }
   if (m.hp <= 0) {
     m.hp = 0
     m.dead = true
     m.deadT = 0
     const def = MONSTERS[m.kind]
     s.kills++
-    events.push({ type: 'kill', monster: m, gold: def.gold, name: def.name, boss: !!def.boss })
+    events.push({ type: 'kill', monster: m, gold: def.gold, name: def.name, boss: !!def.boss, pirate: !!def.pirate })
     if (def.boss) s.bossAt = s.elapsed + BOSS_RESPAWN
   }
 }
@@ -224,7 +241,25 @@ export function updateCombat(s, dt, world, r = Math.random) {
   const alive = s.monsters.filter((m) => !m.dead && !MONSTERS[m.kind].boss)
   if (s.elapsed >= s.monsterSpawnAt) {
     s.monsterSpawnAt = s.elapsed + SPAWN_EVERY
-    if (alive.length < MAX_MONSTERS) spawnMonster(s, r() < 0.62 ? 'serpent' : 'kraken', world, r)
+    if (alive.length < MAX_MONSTERS) {
+      // 먼바다(시작 지점에서 멀리)로 갈수록 해적이 자주 나오고, 가끔 두 척이 함께(해적 함대)
+      const far = Math.hypot(s.boat.x, s.boat.y - 300) > 520
+      const roll = r()
+      const kind = roll < (far ? 0.5 : 0.18) ? 'pirate' : roll < 0.72 ? 'serpent' : 'kraken'
+      const m = spawnMonster(s, kind, world, r)
+      if (m && kind === 'pirate' && far && alive.length < MAX_MONSTERS - 1 && r() < 0.45) {
+        const m2 = spawnMonster(s, 'pirate', world, r)
+        if (m2) {
+          m2.x = m2.homeX = m.x + 60
+          m2.y = m2.homeY = m.y + 40
+          for (const p of m2.trail) {
+            p.x = m2.x
+            p.y = m2.y
+          }
+          events.push({ type: 'fleet' })
+        }
+      }
+    }
   }
   const bossAlive = s.monsters.some((m) => !m.dead && MONSTERS[m.kind].boss)
   if (!bossAlive && ((s.bossAt == null && s.kills >= BOSS_AFTER_KILLS) || (s.bossAt != null && s.elapsed >= s.bossAt))) {
@@ -249,6 +284,18 @@ export function updateCombat(s, dt, world, r = Math.random) {
     const dy = s.boat.y - m.y
     const dist = Math.hypot(dx, dy)
     const fromHome = Math.hypot(m.x - m.homeX, m.y - m.homeY)
+    // 항복한 해적선: 그 자리에 떠 있고, 배를 대면(가까이 가면) 나포한다
+    if (m.surrender) {
+      m.heading += 0.3 * dt
+      if (dist < def.radius + 34) {
+        m.dead = true
+        m.deadT = 0
+        s.kills++
+        s.cfx.push({ type: 'pop', x: m.x, y: m.y - 40, t: 0, dur: 1.4, text: '⚓ 나포!', color: '#ffd23f' })
+        events.push({ type: 'capture', monster: m, gold: def.gold + 70, name: def.name })
+      }
+      continue
+    }
     // 모드 전환
     if (m.mode !== 'chase' && dist < def.aggro && !boatSafe) {
       m.mode = 'chase'
@@ -306,17 +353,19 @@ export function updateCombat(s, dt, world, r = Math.random) {
     }
     if (m.bitingT > 0) m.bitingT -= dt
     // 원거리: 먹물 / 물기둥
-    const rg = def.ink || def.spout
+    const rg = def.ink || def.spout || def.cannon
     if (rg && dist < rg.range && dist > reach + 20 && m.rangedCd <= 0) {
       m.rangedCd = rg.cd
-      const v = def.ink ? 260 : 330
+      const v = def.ink ? 260 : def.cannon ? 300 : 330
       // 배가 갈 곳을 조금 앞질러 노린다
       const lead = (dist / v) * 0.6
       const ax = s.boat.x + Math.sin(s.boat.heading) * s.boat.speed * lead
       const ay = s.boat.y - Math.cos(s.boat.heading) * s.boat.speed * lead
       const d2 = Math.hypot(ax - m.x, ay - m.y) || 1
-      s.eshots.push({ x: m.x, y: m.y, vx: ((ax - m.x) / d2) * v, vy: ((ay - m.y) / d2) * v, life: rg.range / v + 0.3, dmg: rg.dmg, kind: def.ink ? 'ink' : 'spout' })
-      events.push({ type: 'ranged', kind: def.ink ? 'ink' : 'spout' })
+      const ek = def.ink ? 'ink' : def.cannon ? 'ball' : 'spout'
+      s.eshots.push({ x: m.x, y: m.y, vx: ((ax - m.x) / d2) * v, vy: ((ay - m.y) / d2) * v, life: rg.range / v + 0.3, dmg: rg.dmg, kind: ek })
+      if (def.cannon) s.cfx.push({ type: 'muzzle', x: m.x, y: m.y, t: 0, dur: 0.35 })
+      events.push({ type: 'ranged', kind: ek })
     }
   }
   // 죽은 괴물 정리
@@ -352,7 +401,7 @@ export function updateCombat(s, dt, world, r = Math.random) {
     e.life -= dt
     if (Math.hypot(e.x - s.boat.x, e.y - s.boat.y) < 18) {
       e.life = 0
-      hurtBoat(s, e.dmg, events, e.kind === 'ink' ? '먹물' : '물기둥')
+      hurtBoat(s, e.dmg, events, e.kind === 'ink' ? '먹물' : e.kind === 'ball' ? '해적 포탄' : '물기둥')
       if (e.kind === 'ink') s.inkSlow = 3
       s.cfx.push({ type: e.kind === 'ink' ? 'inksplat' : 'splash', x: s.boat.x, y: s.boat.y, t: 0, dur: 0.6 })
       events.push({ type: 'eshotHit', kind: e.kind })
@@ -367,7 +416,7 @@ export function nearestThreat(s) {
   let best = null
   let bd = Infinity
   for (const m of s.monsters) {
-    if (m.dead || m.mode !== 'chase') continue
+    if (m.dead || m.mode !== 'chase' || m.surrender) continue
     const d = Math.hypot(m.x - s.boat.x, m.y - s.boat.y)
     if (d < bd) {
       bd = d

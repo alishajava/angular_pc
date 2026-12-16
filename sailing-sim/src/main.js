@@ -48,6 +48,17 @@ const SAIL_CURVE = [
 const ISLANDS = [
   { x: 380, y: 120, r: 55 },
   { x: -150, y: -80, r: 50 },
+  // 먼바다: 동쪽 무역항·남쪽 섬마을의 섬, 해골섬
+  { x: 800, y: 80, r: 55 },
+  { x: 240, y: 680, r: 55 },
+  { x: 960, y: 820, r: 42 },
+]
+// 탐험 지점: 처음 가 보면 보상. 난파선은 반짝이고, 해골섬엔 보물 표시
+const EXPLORE = [
+  { id: 'wreck1', x: 640, y: -280, name: '유령선 잔해', kind: 'wreck', gold: 120, goods: { 향신료: 2 } },
+  { id: 'wreck2', x: -470, y: 600, name: '가라앉은 상선', kind: 'wreck', gold: 150, goods: { 도자기: 2 } },
+  { id: 'reef', x: 560, y: 470, name: '산호초의 보물 상자', kind: 'wreck', gold: 90, goods: { 모피: 1 } },
+  { id: 'skull', x: 905, y: 860, name: '해골섬의 보물', kind: 'treasure', gold: 400, goods: {} },
 ]
 
 // Ports sit just outside the islands' coastline (plus one in open water near
@@ -69,7 +80,43 @@ const PORTS = [
     mult: { 목재: 1.3, 향신료: 0.7, 곡물: 1.25, 도자기: 1.05, 모피: 0.75 },
     npc: { name: '하루', title: '선술집 주인', skin: '#d9a878', hat: '#6a5a2a', hair: '#1c1c24' },
   },
+  {
+    id: 'east', x: 800, y: 160, name: '동쪽 무역항',
+    mult: { 목재: 1.25, 향신료: 0.55, 곡물: 1.35, 도자기: 1.45, 모피: 0.9 },
+    npc: { name: '라일라', title: '무역항 총독', skin: '#c8905a', hat: '#d8a030', hair: '#2a1a10' },
+  },
+  {
+    id: 'south', x: 240, y: 760, name: '남쪽 섬마을',
+    mult: { 목재: 0.6, 향신료: 1.45, 곡물: 0.8, 도자기: 0.7, 모피: 1.5 },
+    npc: { name: '모아나', title: '섬마을 촌장', skin: '#a8703a', hat: null, hair: '#1a1410' },
+  },
 ]
+
+// 배 종류: 조선소(선단 탭)에서 사고, 가진 배끼리는 공짜로 바꿔 탄다
+const SHIPS = [
+  { id: 'sloop', name: '슬루프', icon: '⛵', price: 0, speed: 1, hold: 0, hull: 0, guns: 1, scale: 1, sail: '#f4efe2', body: '#8a5a32', desc: '처음 배. 가볍고 다루기 쉽다.' },
+  { id: 'caravel', name: '상선 카라벨', icon: '🚢', price: 700, speed: 0.94, hold: 10, hull: 40, guns: 1, scale: 1.22, sail: '#e8d4a8', body: '#6a4a2a', desc: '화물칸 +10, 선체 +40. 조금 느리다.' },
+  { id: 'frigate', name: '군함 프리깃', icon: '⚓', price: 1500, speed: 1.08, hold: 6, hull: 90, guns: 2, scale: 1.38, sail: '#f8f8f8', body: '#3a3a4a', desc: '대포 2문(한 번에 2발), 선체 +90, 빠르다.' },
+]
+// 선원: 고용비 + 항해 1일(60초)마다 월급. 돈이 모자라면 떠난다
+const CREW = [
+  { id: 'navi', name: '항해사', icon: '🧭', hire: 120, wage: 6, desc: '배 속도 +8%, 역풍에서도 덜 느려진다' },
+  { id: 'gunner', name: '포수', icon: '💣', hire: 150, wage: 8, desc: '대포 피해 +20%, 장전 시간 -15%' },
+  { id: 'cook', name: '요리사', icon: '🍲', hire: 90, wage: 4, desc: '항해 중 선체가 천천히 회복된다' },
+  { id: 'carpenter', name: '목수', icon: '🪚', hire: 110, wage: 5, desc: '태풍·암초 피해 -40%, 수리비 -20%' },
+]
+const DAY_LEN = 60 // 항해 하루(월급 주기) 초
+const CYCLE = 200 // 낮·밤 한 바퀴 초
+function shipDef() { return SHIPS.find((x) => x.id === state.ship) || SHIPS[0] }
+function nightAmount() {
+  // 0 = 한낮, 1 = 한밤. 한 바퀴의 55~90%가 밤 (앞뒤로 노을·새벽)
+  const k = (state.elapsed % CYCLE) / CYCLE
+  if (k < 0.5) return 0
+  if (k < 0.58) return (k - 0.5) / 0.08
+  if (k < 0.88) return 1
+  if (k < 0.96) return 1 - (k - 0.88) / 0.08
+  return 0
+}
 const DOCK_RADIUS = 42
 // 상품: base는 기준 시세. 항구마다 mult가 달라 싼 곳에서 사서 비싼 곳에 팔면 차익이 남는다.
 const GOODS = [
@@ -89,7 +136,7 @@ const UPGRADES = [
 ]
 const REPAIR_COST_PER_HP = 2
 const STORM_HULL_DAMAGE = 2.2 // 태풍 안에서 초당 선체 피해
-const ISLAND_HIT_DAMAGE = 5
+const ISLAND_HIT_DAMAGE = 5 // 목수가 있으면 40% 덜 다친다
 
 const START = { x: 0, y: 300 }
 // A loop course: checkpoint 2 sits almost directly upwind of checkpoint 1
@@ -121,7 +168,7 @@ const TYPHOON_WIND_CHAOS = rad(130) // extra wind-direction swing while inside
 const TYPHOON_SPEED_DRAG = 0.6 // overall speed multiplier while inside, on top of sail trim
 const TYPHOON_GUST_STRENGTH = 55 // px/s of chaotic buffeting drift while inside
 const TYPHOON_PULL_STRENGTH = 25 // px/s drawing the boat toward the eye, so it can't just drift out
-const TYPHOON_SPAWN_BOUNDS = { minX: -380, maxX: 420, minY: -260, maxY: 340 }
+const TYPHOON_SPAWN_BOUNDS = { minX: -380, maxX: 900, minY: -260, maxY: 820 }
 const CARGO_LOSS_CHECK_INTERVAL = 4
 const CARGO_LOSS_CHANCE = 0.25
 
@@ -164,7 +211,16 @@ function makeInitialState() {
     hold: {}, // 상품 id -> 수량
     market: makeMarket(),
     known: {}, // 방문/소문으로 알게 된 항구별 시세 { portId: { good: price } }
-    rep: { home: 0, north: 0, west: 0 },
+    rep: { home: 0, north: 0, west: 0, east: 0, south: 0 },
+    ship: 'sloop', // 지금 타는 배
+    ships: ['sloop'], // 가진 배
+    guns: 1, // 대포 수 (combat.js 가 읽는다)
+    crew: {}, // 고용한 선원 { navi: true, ... }
+    payT: 0, // 월급까지 남은 시간
+    found: {}, // 찾은 탐험 지점
+    fog: 0, // 안개 짙기 0..1
+    fogT: 70, // 다음 안개까지
+    wasNight: false,
     offers: {}, // 항구별 의뢰 제안
     contract: null, // { good, qty, toId, reward, fromId }
     hitCooldown: 0,
@@ -221,6 +277,10 @@ function snapshot() {
     bounty: s.bounty ? { ...s.bounty } : null,
     bountyDone: { ...s.bountyDone },
     met: { ...s.met },
+    ship: s.ship,
+    ships: [...s.ships],
+    crew: { ...s.crew },
+    found: { ...s.found },
   }
 }
 function readSave() {
@@ -280,6 +340,12 @@ function loadGame() {
     bounty: d.bounty || null,
     bountyDone: d.bountyDone || {},
     met: d.met || {},
+    market: { ...fresh.market, ...(d.market || {}) },
+    ship: d.ship || 'sloop',
+    ships: d.ships || ['sloop'],
+    crew: d.crew || {},
+    found: d.found || {},
+    guns: (SHIPS.find((x) => x.id === d.ship) || SHIPS[0]).guns,
     monsterSpawnAt: (d.elapsed || 0) + 6,
     dockedPortId: null,
     ui: null,
@@ -462,9 +528,65 @@ function resolveIslandCollisions() {
   }
   if (hit && state.hitCooldown <= 0 && state.boat.speed > 40) {
     state.hitCooldown = 0.9
-    state.hull -= ISLAND_HIT_DAMAGE
+    state.hull -= ISLAND_HIT_DAMAGE * (state.crew.carpenter ? 0.6 : 1)
     sfx.hit()
     showToast('섬에 부딪혔다! 선체가 손상됐다')
+  }
+}
+
+// 항해 하루: 월급, 요리사 회복, 탐험 지점, 안개, 밤
+function updateVoyage(dt) {
+  if (state.crew.cook && state.hull < maxHull()) state.hull = Math.min(maxHull(), state.hull + 0.35 * dt)
+  const wages = CREW.filter((c) => state.crew[c.id]).reduce((a, c) => a + c.wage, 0)
+  if (wages) {
+    state.payT += dt
+    if (state.payT >= DAY_LEN) {
+      state.payT = 0
+      if (state.gold >= wages) {
+        state.gold -= wages
+        showToast(`💰 선원 월급 ${wages}G 지급 (항해 하루 지남)`)
+      } else {
+        const leaver = CREW.filter((c) => state.crew[c.id]).sort((a, b) => b.wage - a.wage)[0]
+        delete state.crew[leaver.id]
+        showToast(`😢 월급을 못 줘서 ${leaver.name}가 배를 떠났다…`)
+        sfx.bad()
+      }
+    }
+  }
+  for (const ex of EXPLORE) {
+    if (state.found[ex.id] || Math.hypot(state.boat.x - ex.x, state.boat.y - ex.y) > 44) continue
+    state.found[ex.id] = true
+    state.gold += ex.gold
+    const got = []
+    for (const [g, n] of Object.entries(ex.goods)) {
+      const room = holdCap() - holdCount()
+      const k = Math.min(n, room)
+      if (k > 0) {
+        state.hold[g] = (state.hold[g] || 0) + k
+        got.push(`${g} ${k}`)
+      }
+    }
+    sfx.fanfare()
+    showToast(`🗺️ ${ex.name} 발견! +${ex.gold}G${got.length ? ' · ' + got.join(', ') : ''} (탐험 ${Object.keys(state.found).length}/${EXPLORE.length})`)
+  }
+  // 안개: 가끔 끼었다가 걷힌다 (시야가 좁아진다)
+  state.fogT -= dt
+  if (state.fogT <= 0) {
+    if (state.fogTarget) {
+      state.fogTarget = 0
+      state.fogT = 90 + Math.random() * 60
+      showToast('🌤️ 안개가 걷혔다')
+    } else {
+      state.fogTarget = 1
+      state.fogT = 30
+      showToast('🌫️ 짙은 안개가 끼었다… 시야가 좁아진다. 등대 불빛과 나침반을 믿자')
+    }
+  }
+  state.fog += ((state.fogTarget || 0) - state.fog) * Math.min(1, dt * 0.5)
+  const night = nightAmount() > 0.5
+  if (night !== state.wasNight) {
+    state.wasNight = night
+    showToast(night ? '🌙 밤이 되었다. 항구 불빛과 등대를 따라가자' : '🌅 날이 밝았다')
   }
 }
 
@@ -496,7 +618,12 @@ function updateRacing(dt) {
   if (boost.mult > 1 && !state.wasBoosting) sfx.boost()
   state.wasBoosting = boost.mult > 1
   const inkMult = state.inkSlow > 0 ? 0.6 : 1
-  state.boat.speed = (BASE_SPEED * sailMult * leakMult * mult * dragMult * boost.mult + boost.add) * inkMult
+  // 배 종류 · 항해사(속도 +8%, 역풍에서 덜 느려짐)
+  const shipMult = shipDef().speed * (state.crew.navi ? 1.08 : 1)
+  const sailEff = state.crew.navi ? Math.max(mult, 0.2) : mult
+  state.boat.speed = (BASE_SPEED * sailMult * leakMult * sailEff * dragMult * boost.mult * shipMult + boost.add) * inkMult
+  state.guns = shipDef().guns
+  updateVoyage(dt)
   state.boat.x += Math.sin(state.boat.heading) * state.boat.speed * dt
   state.boat.y += -Math.cos(state.boat.heading) * state.boat.speed * dt
 
@@ -512,7 +639,7 @@ function updateRacing(dt) {
     state.boat.x += Math.cos(gustAngle) * TYPHOON_GUST_STRENGTH * dt
     state.boat.y += Math.sin(gustAngle) * TYPHOON_GUST_STRENGTH * dt
 
-    state.hull -= STORM_HULL_DAMAGE * dt
+    state.hull -= STORM_HULL_DAMAGE * dt * (state.crew.carpenter ? 0.6 : 1)
     if (holdCount() > 0) {
       state.stormCargoTimer += dt
       if (state.stormCargoTimer >= CARGO_LOSS_CHECK_INTERVAL) {
@@ -568,8 +695,28 @@ function handleCombatEvents(events) {
         showToast(`⚠ ${ev.name} 출현! Space로 포격 · 위험하면 Shift 부스터로 도망`)
       }
     } else if (ev.type === 'lost') showToast(`${josa(ev.name, '을', '를')} 따돌렸다`)
-    else if (ev.type === 'kill') {
+    else if (ev.type === 'surrender') {
+      sfx.good()
+      showToast('🏳️ 해적선이 항복했다! 가까이 배를 대면 나포해 전리품을 얻는다')
+    } else if (ev.type === 'fleet') {
+      sfx.alarm()
+      showToast('☠️ 해적 함대 출현! 두 척이 함께 온다')
+    } else if (ev.type === 'capture') {
       state.gold += ev.gold
+      const loot = lootGoods(3 + Math.floor(Math.random() * 3))
+      const b = state.bounty
+      if (b && b.got < b.need && (b.kind === 'any' || b.kind === 'pirate')) {
+        b.got++
+        if (b.got >= b.need) setTimeout(() => showToast(`📜 의뢰 달성! ${portById(b.portId).name}의 ${personById(b.giverId).name}에게 보고하자`), 1400)
+      }
+      sfx.fanfare()
+      showToast(`⚓ 해적선 나포! +${ev.gold}G${loot ? ' · 전리품 ' + loot : ''}`)
+    } else if (ev.type === 'kill') {
+      state.gold += ev.gold
+      if (ev.pirate) {
+        const loot = lootGoods(1 + Math.floor(Math.random() * 2))
+        if (loot) setTimeout(() => showToast(`떠내려온 전리품: ${loot}`), 1300)
+      }
       const b = state.bounty
       if (b && b.got < b.need && (b.kind === 'any' || b.kind === ev.monster.kind)) {
         b.got++
@@ -586,6 +733,14 @@ function handleCombatEvents(events) {
     else if (ev.type === 'ranged') sfx.whoosh()
     else if (ev.type === 'eshotHit') sfx.splash()
   }
+}
+// 전리품: 아무 상품이나 n개 (화물칸이 차면 들어가는 만큼만)
+function lootGoods(n) {
+  const g = GOODS[Math.floor(Math.random() * GOODS.length)]
+  const k = Math.min(n, holdCap() - holdCount())
+  if (k <= 0) return ''
+  state.hold[g.id] = (state.hold[g.id] || 0) + k
+  return `${g.icon}${g.id} ${k}`
 }
 function doFire() {
   const r = fireCannon(state, state.elapsed)
@@ -609,8 +764,8 @@ function showToast(text) {
 function portById(id) { return PORTS.find((p) => p.id === id) }
 function goodById(id) { return GOODS.find((g) => g.id === id) }
 function holdCount() { return GOODS.reduce((n, g) => n + (state.hold[g.id] || 0), 0) }
-function holdCap() { return 6 + 4 * state.upgrades.hold }
-function maxHull() { return 100 + 25 * state.upgrades.hull }
+function holdCap() { return 6 + 4 * state.upgrades.hold + shipDef().hold }
+function maxHull() { return 100 + 25 * state.upgrades.hull + shipDef().hull }
 function repLevel(portId) { return Math.min(3, Math.floor(state.rep[portId] / REP_PER_LEVEL)) }
 
 function eqPrice(port, good, t) {
@@ -713,6 +868,10 @@ function sellGood(goodId, all = false) {
 }
 
 function repairCost(portId, hp) {
+  if (state.crew.carpenter) return Math.round(repairCostBase(portId, hp) * 0.8)
+  return repairCostBase(portId, hp)
+}
+function repairCostBase(portId, hp) {
   return Math.ceil(hp * REPAIR_COST_PER_HP * (1 - 0.03 * repLevel(portId)))
 }
 function yardAction(i) {
@@ -793,6 +952,16 @@ const GREETINGS = {
     '다시 뵙네요, 선장님. 저번 거래 덕분에 길드에서 평판이 좋아요.',
     '선장님이라면 언제든 환영이죠. 우대 시세로 모시겠습니다!',
   ],
+  east: [
+    '동쪽 무역항에 온 걸 환영해요. 향신료는 여기가 제일 싸죠.',
+    '또 오셨군요, 선장. 해적 소식은 들었나요?',
+    '우리 항구의 은인이시군요! 최고의 시세로 모시죠.',
+  ],
+  south: [
+    '알로하! 남쪽 섬마을에 온 걸 환영해. 모피는 여기서 비싸게 사 줄게.',
+    '형제여, 다시 왔구나! 바다가 너를 좋아하나 봐.',
+    '섬마을의 친구! 오늘 밤 축제에 같이 가자!',
+  ],
   west: [
     '어이, 처음 보는 얼굴이군. 한잔 걸치고 가게나.',
     '왔나, 단골 선장! 자네 얘기라면 이 술집에서도 자자하다네.',
@@ -809,6 +978,16 @@ const FLAVOR = {
     '거래를 많이 할수록 시세가 움직입니다. 한 곳에 몰아 팔면 손해예요.',
     '시세는 시간이 지나면 제자리로 돌아와요. 너무 서두르지 마세요.',
     '의뢰는 한 번에 하나만 받을 수 있어요. 납품은 목적지 항구에서!',
+  ],
+  east: [
+    '선단 탭에서 배를 바꾸거나 선원을 고용할 수 있어요. 항해사는 정말 든든하죠.',
+    '먼바다엔 해적이 많아요. 백기를 들면 배를 대서 나포하세요!',
+    '밤에는 등대와 항구 불빛만 보이니 방향을 잘 기억해 두세요.',
+  ],
+  south: [
+    '남서쪽 먼바다에 가라앉은 상선이 있대. 반짝이는 게 보이면 가 봐!',
+    '동남쪽 끝 해골섬엔 옛 해적의 보물이 묻혀 있다는 전설이 있어.',
+    '안개가 끼면 바로 앞도 안 보여. 그럴 땐 나침반을 믿어.',
   ],
   west: [
     '배가 삐걱거리면 정비소에 들르게. 선체가 약해지면 속도도 떨어지니까.',
@@ -912,7 +1091,7 @@ function meet(p) {
   if (state.met[p.id]) return
   state.met[p.id] = true
   const n = Object.keys(state.met).length
-  showToast(`📖 인물 도감에 ${p.name} 등록! (${n}/12)`)
+  showToast(`📖 인물 도감에 ${p.name} 등록! (${n}/${PORTS.reduce((a, p) => a + PEOPLE[p.id].length, 0)})`)
 }
 function personById(id) {
   for (const list of Object.values(PEOPLE)) for (const p of list) if (p.id === id) return p
@@ -1258,11 +1437,44 @@ const TABS = [
   { id: 'yard', label: '정비', icon: '🔧', rows: 1 + 1 + UPGRADES.length },
   { id: 'arms', label: '무기고', icon: '⚔️', rows: WEAPON_UPGRADES.length + 1 },
   { id: 'book', label: '도감', icon: '📖', rows: 1 },
+  { id: 'fleet', label: '선단', icon: '🚢', rows: SHIPS.length + CREW.length },
 ]
 function rowCount(tab) {
-  return tab === 'market' ? GOODS.length : tab === 'talk' ? 3 : tab === 'arms' ? WEAPON_UPGRADES.length + 1 : tab === 'book' ? 1 : 2 + UPGRADES.length
+  return tab === 'market' ? GOODS.length : tab === 'talk' ? 3 : tab === 'arms' ? WEAPON_UPGRADES.length + 1 : tab === 'book' ? 1 : tab === 'fleet' ? SHIPS.length + CREW.length : 2 + UPGRADES.length
+}
+// 선단: 배 사기·갈아타기, 선원 고용·해고
+function fleetAction(i) {
+  if (i < SHIPS.length) {
+    const sh = SHIPS[i]
+    if (state.ship === sh.id) return fail('이미 타고 있는 배다')
+    if (!state.ships.includes(sh.id)) {
+      if (state.gold < sh.price) return fail(`골드가 부족하다 (${sh.price}G)`)
+      state.gold -= sh.price
+      state.ships.push(sh.id)
+      sfx.fanfare()
+    } else sfx.build()
+    const ratio = state.hull / maxHull()
+    state.ship = sh.id
+    state.guns = sh.guns
+    state.hull = Math.max(1, Math.round(maxHull() * ratio))
+    if (holdCount() > holdCap()) showToast('⚠ 화물이 화물칸보다 많다! 팔거나 큰 배로 바꾸자')
+    showToast(`${sh.icon} ${sh.name}에 올라탔다!`)
+    return
+  }
+  const c = CREW[i - SHIPS.length]
+  if (state.crew[c.id]) {
+    delete state.crew[c.id]
+    showToast(`${c.name}를 내보냈다`)
+    return
+  }
+  if (state.gold < c.hire) return fail(`골드가 부족하다 (고용비 ${c.hire}G)`)
+  state.gold -= c.hire
+  state.crew[c.id] = true
+  sfx.fanfare()
+  showToast(`${c.icon} ${c.name} 고용! (하루마다 월급 ${c.wage}G)`)
 }
 function activate(ui) {
+  if (ui.tab === 'fleet') return fleetAction(ui.sel)
   if (ui.tab === 'market') buyGood(GOODS[ui.sel].id)
   else if (ui.tab === 'talk') talkAction(ui.sel)
   else if (ui.tab === 'arms') armsAction(ui.sel)
@@ -1299,6 +1511,7 @@ function handleMenuKey(e, key) {
   if (key === '3') return setTab('yard')
   if (key === '4') return setTab('arms')
   if (key === '5') return setTab('book')
+  if (key === '6') return setTab('fleet')
   if (key === 'tab' || key === 'arrowright' || key === 'arrowleft') {
     const i = TABS.findIndex((t) => t.id === ui.tab)
     const d = key === 'arrowleft' ? -1 : 1
@@ -1480,16 +1693,16 @@ function drawPortMenu() {
   const ty = PY + 62
   TABS.forEach((tab, i) => {
     const active = ui.tab === tab.id
-    const x = PX + 20 + i * 106
-    ctx.fillStyle = active ? (tab.id === 'arms' ? '#9a3f3f' : tab.id === 'book' ? '#7a5a2a' : '#2f6f9f') : 'rgba(255,255,255,0.07)'
+    const x = PX + 20 + i * 90
+    ctx.fillStyle = active ? (tab.id === 'arms' ? '#9a3f3f' : tab.id === 'book' ? '#7a5a2a' : tab.id === 'fleet' ? '#2f7a6a' : '#2f6f9f') : 'rgba(255,255,255,0.07)'
     ctx.beginPath()
-    ctx.roundRect(x, ty, 100, 38, [10, 10, 0, 0])
+    ctx.roundRect(x, ty, 86, 38, [10, 10, 0, 0])
     ctx.fill()
     ctx.fillStyle = active ? '#fff' : 'rgba(255,255,255,0.65)'
     ctx.font = 'bold 13px sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(`${tab.icon} ${tab.label} ${i + 1}`, x + 50, ty + 20)
-    hits.push({ x, y: ty, w: 100, h: 38, fn: () => setTab(tab.id) })
+    ctx.fillText(`${tab.icon} ${tab.label} ${i + 1}`, x + 43, ty + 20)
+    hits.push({ x, y: ty, w: 86, h: 38, fn: () => setTab(tab.id) })
   })
   ctx.fillStyle = '#2f6f9f'
   ctx.fillRect(PX + 20, ty + 38, PW - 40, 3)
@@ -1502,16 +1715,18 @@ function drawPortMenu() {
   else if (ui.tab === 'talk') drawTalkTab(port, ui, PX, cy, PW, t)
   else if (ui.tab === 'arms') drawArmsTab(port, ui, PX, cy, PW)
   else if (ui.tab === 'book') drawBookTab(PX, cy, PW, t)
+  else if (ui.tab === 'fleet') drawFleetTab(ui, PX, cy, PW)
   else drawYardTab(port, ui, PX, cy, PW)
 
   ctx.textAlign = 'center'
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   ctx.font = '12px sans-serif'
-  const hint = ui.tab === 'market' ? '↑↓ 선택 · B/Enter 사기 · S 팔기 · X 모두 팔기 · 1~5 탭 · E/Esc 출항'
-    : ui.tab === 'talk' ? 'A/D 또는 클릭으로 대화 상대 바꾸기 · ↑↓ 선택 · Enter 고르기 · 1~5 탭 · E/Esc 출항'
-    : ui.tab === 'arms' ? '↑↓ 선택 · Enter 강화/구매 · 1~5 탭 · E/Esc 출항'
-    : ui.tab === 'book' ? `만난 사람 ${Object.keys(state.met).length}/12 · 각 항구 대화 탭에서 이야기하면 등록돼요 · 1~5 탭 · E/Esc 출항`
-    : '↑↓ 선택 · Enter 수리/강화 · 1~5 탭 · E/Esc 출항'
+  const hint = ui.tab === 'market' ? '↑↓ 선택 · B/Enter 사기 · S 팔기 · X 모두 팔기 · 1~6 탭 · E/Esc 출항'
+    : ui.tab === 'talk' ? 'A/D 또는 클릭으로 대화 상대 바꾸기 · ↑↓ 선택 · Enter 고르기 · 1~6 탭 · E/Esc 출항'
+    : ui.tab === 'arms' ? '↑↓ 선택 · Enter 강화/구매 · 1~6 탭 · E/Esc 출항'
+    : ui.tab === 'fleet' ? '↑↓ 선택 · Enter 배 사기/갈아타기 · 선원 고용/내보내기 · 1~6 탭 · E/Esc 출항'
+    : ui.tab === 'book' ? `만난 사람 ${Object.keys(state.met).length}/${PORTS.reduce((a, p) => a + PEOPLE[p.id].length, 0)} · 각 항구 대화 탭에서 이야기하면 등록돼요 · 1~6 탭 · E/Esc 출항`
+    : '↑↓ 선택 · Enter 수리/강화 · 1~6 탭 · E/Esc 출항'
   ctx.fillText(hint, PX + PW / 2, PY + PH - 14)
 }
 
@@ -1740,11 +1955,55 @@ function drawYardTab(port, ui, PX, y0, PW) {
   ctx.fillText(`수리비 개당 ${Math.round(REPAIR_COST_PER_HP * (1 - 0.03 * lv) * 10) / 10}G (친밀도 할인 ${lv * 3}%) · 선체 30% 미만이면 배가 새서 느려지고, 0이 되면 침몰합니다.`, PX + 24, y0 - 6 + rows.length * rowH + 12)
 }
 
+function drawFleetTab(ui, PX, y0, PW) {
+  const rowH = 46
+  const rows = [
+    ...SHIPS.map((sh) => {
+      const own = state.ships.includes(sh.id)
+      const on = state.ship === sh.id
+      return { icon: sh.icon, name: `${sh.name}${on ? '  (지금 타는 배)' : ''}`, sub: `${sh.desc} · 대포 ${sh.guns}문`, cost: own ? null : sh.price, btn: on ? '탑승 중' : own ? '갈아타기' : '사기', enabled: !on && (own || state.gold >= sh.price), color: '#2f7a6a' }
+    }),
+    ...CREW.map((c) => {
+      const hired = !!state.crew[c.id]
+      return { icon: c.icon, name: `${c.name}${hired ? '  ✔ 고용 중' : ''}`, sub: `${c.desc} · 월급 하루 ${c.wage}G`, cost: hired ? null : c.hire, btn: hired ? '내보내기' : '고용', enabled: hired || state.gold >= c.hire, color: hired ? '#7a4a3a' : '#5a6fb5' }
+    }),
+  ]
+  rows.forEach((r, i) => {
+    const y = y0 - 8 + i * rowH + (i >= SHIPS.length ? 10 : 0)
+    const sel = ui.sel === i
+    ctx.fillStyle = sel ? 'rgba(77,159,214,0.28)' : i % 2 ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.08)'
+    ctx.beginPath()
+    ctx.roundRect(PX + 20, y, PW - 40, rowH - 6, 8)
+    ctx.fill()
+    hits.push({ x: PX + 20, y, w: 600, h: rowH - 6, fn: () => { ui.sel = i } })
+    ctx.textBaseline = 'middle'
+    ctx.textAlign = 'left'
+    ctx.font = '22px sans-serif'
+    ctx.fillStyle = '#fff'
+    ctx.fillText(r.icon, PX + 32, y + 20)
+    ctx.font = 'bold 15px sans-serif'
+    ctx.fillText(r.name, PX + 70, y + 12)
+    ctx.font = '12px sans-serif'
+    ctx.fillStyle = '#cfe8ff'
+    ctx.fillText(r.sub, PX + 70, y + 30)
+    ctx.textAlign = 'right'
+    ctx.font = 'bold 14px sans-serif'
+    ctx.fillStyle = r.cost == null ? 'rgba(255,255,255,0.4)' : state.gold >= r.cost ? '#ffd23f' : '#ff8a6a'
+    ctx.fillText(r.cost == null ? '' : `${r.cost}G`, PX + 650, y + 20)
+    uiBtn(PX + 664, y + 4, 106, 32, r.btn, () => { ui.sel = i; fleetAction(i) }, { enabled: r.enabled, color: r.color, font: 'bold 13px sans-serif' })
+  })
+  ctx.textAlign = 'left'
+  ctx.font = '12px sans-serif'
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'
+  const wages = CREW.filter((c) => state.crew[c.id]).reduce((a, c) => a + c.wage, 0)
+  ctx.fillText(`선원 월급 합계: 하루(${DAY_LEN}초) ${wages}G · 돈이 모자라면 월급이 비싼 선원부터 떠나요`, PX + 24, y0 - 8 + rows.length * rowH + 18)
+}
+
 // 인물 도감: 만난 사람은 그림과 소개, 아직 못 만난 사람은 실루엣과 어느 항구에 있는지
 function drawBookTab(PX, y0, PW, t) {
   const all = PORTS.flatMap((p) => PEOPLE[p.id].map((person) => ({ person, port: p })))
   const cw = (PW - 40 - 3 * 10) / 4
-  const ch = 116
+  const ch = all.length > 12 ? 82 : 116 // 사람이 많으면 카드를 낮게
   all.forEach(({ person, port }, i) => {
     const x = PX + 20 + (i % 4) * (cw + 10)
     const y = y0 - 8 + Math.floor(i / 4) * (ch + 6)
@@ -1853,6 +2112,8 @@ const PORT_STYLE = {
   home: { roof: '#c4553f', wall: '#f2dcb0', lighthouse: false },
   north: { roof: '#4a6fa8', wall: '#dfe8f0', lighthouse: true },
   west: { roof: '#7a8a3a', wall: '#ecdcb8', lighthouse: false },
+  east: { roof: '#d8a030', wall: '#f4e8d0', lighthouse: true },
+  south: { roof: '#3a8a6a', wall: '#f0dcb0', lighthouse: true },
 }
 
 function shadeRect(x, y, w, h, color, r = 3) {
@@ -1971,6 +2232,132 @@ function drawDinghy(x, y, rot, color) {
   ctx.ellipse(0, 1, 2.8, 6, 0, 0, TAU)
   ctx.fill()
   ctx.restore()
+}
+
+function drawExplore() {
+  const t = nowSec()
+  for (const ex of EXPLORE) {
+    const p = worldToScreen(ex.x, ex.y)
+    if (p.x < -80 || p.x > canvas.width + 80 || p.y < -80 || p.y > canvas.height + 80) continue
+    const found = state.found[ex.id]
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    if (ex.kind === 'treasure') {
+      ctx.strokeStyle = found ? 'rgba(120,60,30,0.4)' : '#a02020'
+      ctx.lineWidth = 5
+      ctx.beginPath()
+      ctx.moveTo(-10, -10)
+      ctx.lineTo(10, 10)
+      ctx.moveTo(10, -10)
+      ctx.lineTo(-10, 10)
+      ctx.stroke()
+    } else {
+      // 부러진 돛대가 물 위로 비스듬히
+      ctx.fillStyle = found ? 'rgba(80,60,40,0.4)' : '#5a3e24'
+      ctx.save()
+      ctx.rotate(-0.5)
+      ctx.fillRect(-3, -28, 6, 34)
+      ctx.fillRect(-12, -20, 24, 4)
+      ctx.restore()
+      ctx.fillStyle = 'rgba(255,255,255,0.35)'
+      ctx.beginPath()
+      ctx.ellipse(0, 6, 18, 5, 0, 0, TAU)
+      ctx.fill()
+    }
+    if (!found) {
+      const a = 0.5 + Math.sin(t * 4) * 0.4
+      ctx.fillStyle = `rgba(255,236,140,${a})`
+      for (let i = 0; i < 4; i++) {
+        const ang = t * 1.5 + (i * Math.PI) / 2
+        ctx.beginPath()
+        ctx.arc(Math.cos(ang) * 22, Math.sin(ang) * 12 - 6, 2.6, 0, TAU)
+        ctx.fill()
+      }
+    }
+    ctx.restore()
+    ctx.font = 'bold 12px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillStyle = found ? 'rgba(255,255,255,0.45)' : '#ffe9a8'
+    ctx.fillText(found ? `${ex.name} (탐험 완료)` : `✨ ${ex.name}`, p.x, p.y + 28)
+  }
+}
+
+// 밤·안개: 어두운(또는 하얀) 막을 씌우고 배·항구·등대 주변만 뚫어 보이게 한다
+let fxLayer = null
+function drawNightFog() {
+  const n = nightAmount()
+  const f = state.fog
+  if (n < 0.02 && f < 0.02) return
+  const W = canvas.width
+  const H = canvas.height
+  if (!fxLayer) {
+    fxLayer = document.createElement('canvas')
+    fxLayer.width = W
+    fxLayer.height = H
+  }
+  const g = fxLayer.getContext('2d')
+  const b = worldToScreen(state.boat.x, state.boat.y)
+  const t = nowSec()
+  const hole = (x, y, r, k = 1) => {
+    const gr = g.createRadialGradient(x, y, r * 0.25, x, y, r)
+    gr.addColorStop(0, `rgba(0,0,0,${k})`)
+    gr.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = gr
+    g.fillRect(x - r, y - r, r * 2, r * 2)
+  }
+  if (n >= 0.02) {
+    g.globalCompositeOperation = 'source-over'
+    g.clearRect(0, 0, W, H)
+    g.fillStyle = `rgba(6,10,32,${0.72 * n})`
+    g.fillRect(0, 0, W, H)
+    g.globalCompositeOperation = 'destination-out'
+    hole(b.x, b.y, 170)
+    for (const port of PORTS) {
+      const p = worldToScreen(port.x, port.y)
+      hole(p.x, p.y - 20, PORT_STYLE[port.id]?.lighthouse ? 190 : 140, 0.9)
+    }
+    for (const m of state.monsters) {
+      if (m.dead || m.kind !== 'pirate') continue
+      const p = worldToScreen(m.x, m.y)
+      hole(p.x, p.y, 70, 0.7) // 해적선 등불
+    }
+    g.globalCompositeOperation = 'source-over'
+    ctx.drawImage(fxLayer, 0, 0)
+    // 등대 빛줄기 (회전)
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    for (const port of PORTS) {
+      if (!PORT_STYLE[port.id]?.lighthouse) continue
+      const p = worldToScreen(port.x + 50, port.y - 60)
+      const a = t * 0.8 + port.x * 0.01
+      const gr = ctx.createRadialGradient(p.x, p.y, 4, p.x, p.y, 420)
+      gr.addColorStop(0, `rgba(255,240,170,${0.35 * n})`)
+      gr.addColorStop(1, 'rgba(255,240,170,0)')
+      ctx.fillStyle = gr
+      ctx.beginPath()
+      ctx.moveTo(p.x, p.y)
+      ctx.arc(p.x, p.y, 420, a - 0.12, a + 0.12)
+      ctx.closePath()
+      ctx.fill()
+    }
+    // 배의 등불
+    const lg = ctx.createRadialGradient(b.x, b.y, 2, b.x, b.y, 60)
+    lg.addColorStop(0, `rgba(255,200,120,${0.35 * n})`)
+    lg.addColorStop(1, 'rgba(255,200,120,0)')
+    ctx.fillStyle = lg
+    ctx.fillRect(b.x - 60, b.y - 60, 120, 120)
+    ctx.restore()
+  }
+  if (f >= 0.02) {
+    g.globalCompositeOperation = 'source-over'
+    g.clearRect(0, 0, W, H)
+    g.fillStyle = `rgba(214,222,230,${0.86 * f})`
+    g.fillRect(0, 0, W, H)
+    g.globalCompositeOperation = 'destination-out'
+    hole(b.x, b.y, 150)
+    g.globalCompositeOperation = 'source-over'
+    ctx.drawImage(fxLayer, 0, 0)
+  }
 }
 
 function drawPorts() {
@@ -2241,6 +2628,11 @@ function drawBoat() {
 
   // 선수 파도 + 물보라 (회전 전, 월드 방향 고정이 아니라 배 기준)
   ctx.rotate(h)
+  // 배 종류: 크기와 색감
+  const sd = shipDef()
+  ctx.scale(sd.scale, sd.scale)
+  if (sd.id === 'caravel') ctx.filter = 'sepia(0.35) saturate(1.1)'
+  else if (sd.id === 'frigate') ctx.filter = 'saturate(0.45) brightness(0.92) contrast(1.1)'
   const foam = 0.25 + spd * 0.5
   ctx.strokeStyle = `rgba(255,255,255,${foam})`
   ctx.lineWidth = 2
@@ -2495,7 +2887,7 @@ function drawHud() {
   // a soft panel behind the readout so it stays legible over ports and islands
   ctx.fillStyle = 'rgba(6,16,32,0.62)'
   ctx.beginPath()
-  ctx.roundRect(8, 8, 392, 150, 10)
+  ctx.roundRect(8, 8, 392, 172, 10)
   ctx.fill()
   ctx.textAlign = 'left'
   ctx.textBaseline = 'top'
@@ -2531,6 +2923,22 @@ function drawHud() {
     16,
     134,
   )
+
+  // 배 · 선원 · 다음 탐험 목표 (가 보지 않은 항구 / 탐험 지점 중 가까운 곳)
+  const sd = shipDef()
+  const crewIcons = CREW.filter((c) => state.crew[c.id]).map((c) => c.icon).join('')
+  const targets = [
+    ...PORTS.filter((p) => !state.known[p.id]).map((p) => ({ name: p.name, x: p.x, y: p.y })),
+    ...EXPLORE.filter((e) => !state.found[e.id]).map((e) => ({ name: e.name, x: e.x, y: e.y })),
+  ]
+  let near = null
+  for (const tg of targets) {
+    const d = Math.hypot(tg.x - state.boat.x, tg.y - state.boat.y)
+    if (!near || d < near.d) near = { ...tg, d }
+  }
+  ctx.fillStyle = '#bfe8d8'
+  ctx.font = '13px sans-serif'
+  ctx.fillText(`${sd.icon} ${sd.name}${crewIcons ? ' · 선원 ' + crewIcons : ''}${nightAmount() > 0.5 ? ' · 🌙밤' : ''}${state.fog > 0.5 ? ' · 🌫️안개' : ''}${near ? ` · 🧭 ${near.name} (${dirText(near.x - state.boat.x, near.y - state.boat.y)} ${Math.round(near.d)}m)` : ' · 🗺️ 모두 탐험!'}`, 16, 156)
 
   drawWindCompass(info)
   drawStormRadar()
@@ -2678,6 +3086,7 @@ function loop(time) {
   }
   drawSea()
   drawIslands()
+  drawExplore()
   drawPorts()
   drawCheckpoints()
   drawTyphoons()
@@ -2688,6 +3097,7 @@ function loop(time) {
   drawBoat()
   drawShots(ctx, state, worldToScreen, tNow)
   drawCombatFx(ctx, state, worldToScreen)
+  drawNightFog()
   ctx.restore()
   if (inStorm) drawStormOverlay()
   drawHud()

@@ -165,6 +165,58 @@ function drawKraken(ctx, m, w2s, t) {
   ctx.restore()
 }
 
+// 해적선: 검은 돛과 해골 깃발. 항복하면 흰 깃발
+function drawPirate(ctx, m, w2s, t) {
+  const p = w2s(m.x, m.y)
+  ctx.save()
+  ctx.translate(p.x, p.y)
+  ctx.rotate(m.heading)
+  const bob = Math.sin(t * 3 + m.id) * 1.2
+  ctx.translate(0, bob)
+  // 선체
+  ctx.fillStyle = '#4a2e1a'
+  ctx.strokeStyle = '#2a1a0e'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(0, -30)
+  ctx.quadraticCurveTo(15, -12, 13, 18)
+  ctx.lineTo(-13, 18)
+  ctx.quadraticCurveTo(-15, -12, 0, -30)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#6a4428'
+  ctx.fillRect(-9, -14, 18, 26)
+  // 대포 구멍
+  ctx.fillStyle = '#111'
+  for (const yy of [-6, 4]) {
+    ctx.fillRect(-14, yy, 3, 4)
+    ctx.fillRect(11, yy, 3, 4)
+  }
+  // 돛 (항복하면 흰 깃발)
+  ctx.fillStyle = m.surrender ? '#f4f4f4' : '#1a1a1e'
+  ctx.beginPath()
+  ctx.moveTo(-17, -6)
+  ctx.quadraticCurveTo(0, -2 + Math.sin(t * 4) * 2, 17, -6)
+  ctx.lineTo(15, 6)
+  ctx.quadraticCurveTo(0, 10, -15, 6)
+  ctx.closePath()
+  ctx.fill()
+  if (!m.surrender) {
+    // 해골
+    ctx.fillStyle = '#eee'
+    ctx.beginPath()
+    ctx.arc(0, 1, 3.4, 0, TAU)
+    ctx.fill()
+    ctx.fillStyle = '#1a1a1e'
+    ctx.fillRect(-1.6, 0, 1.2, 1.2)
+    ctx.fillRect(0.4, 0, 1.2, 1.2)
+  }
+  ctx.fillStyle = '#3a2a1a'
+  ctx.fillRect(-1, -20, 2, 24)
+  ctx.restore()
+}
+
 export function drawMonsters(ctx, s, w2s, t, W, H) {
   for (const m of s.monsters) {
     const def = MONSTERS[m.kind]
@@ -184,6 +236,7 @@ export function drawMonsters(ctx, s, w2s, t, W, H) {
     ctx.ellipse(p.x, p.y + 6, def.radius * 1.6, def.radius * 0.9, 0, 0, TAU)
     ctx.fill()
     if (m.kind === 'kraken') drawKraken(ctx, m, w2s, t)
+    else if (m.kind === 'pirate') drawPirate(ctx, m, w2s, t)
     else drawSerpent(ctx, m, w2s, t, m.kind === 'leviathan')
     ctx.restore()
     if (m.dead) continue
@@ -208,7 +261,7 @@ export function drawMonsters(ctx, s, w2s, t, W, H) {
       ctx.font = `bold ${def.boss ? 14 : 12}px sans-serif`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'alphabetic'
-      outlined(ctx, def.name, p.x, by - 5, def.boss ? '#ffd23f' : '#fff', 3)
+      outlined(ctx, m.surrender ? '🏳️ 항복 — 배를 대면 나포' : def.name, p.x, by - 5, def.boss ? '#ffd23f' : m.surrender ? '#bff' : '#fff', 3)
     }
     if (m.alertT > 0) {
       ctx.font = 'bold 24px sans-serif'
@@ -266,7 +319,16 @@ export function drawShots(ctx, s, w2s, t) {
   }
   for (const e of s.eshots) {
     const p = w2s(e.x, e.y)
-    if (e.kind === 'ink') {
+    if (e.kind === 'ball') {
+      ctx.fillStyle = '#1a1a1a'
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, 5, 0, TAU)
+      ctx.fill()
+      ctx.fillStyle = 'rgba(255,120,60,0.6)'
+      ctx.beginPath()
+      ctx.arc(p.x - e.vx * 0.02, p.y - e.vy * 0.02, 3, 0, TAU)
+      ctx.fill()
+    } else if (e.kind === 'ink') {
       ctx.fillStyle = 'rgba(30,10,40,0.85)'
       for (let i = 0; i < 4; i++) {
         ctx.beginPath()
