@@ -8,13 +8,36 @@ const GOOD_ENDING_THRESHOLD = 12
 const CLUB_MAX = 15
 
 // --- Portrait art -----------------------------------------------------
-// All four are AI-generated, cropped from a single group shot.
-const PORTRAIT_IMAGES = {
-  daeun: { soft: 'portraits/daeun_soft.webp' },
-  seojun: { soft: 'portraits/seojun_soft.webp' },
-  ria: { soft: 'portraits/ria_soft.webp' },
-  eunseo: { soft: 'portraits/eunseo_soft.webp' },
-  haram: { soft: 'portraits/haram_soft.webp' },
+// 기본(soft) + 표정 6종 + 캐릭터별 상황 4종 (AI 생성 캐릭터 시트에서 잘라냄)
+const EXPRESSIONS = ['happy', 'shy', 'surprised', 'sad', 'pout', 'touched']
+const SITUATIONS = {
+  daeun: ['rain', 'darkroom', 'polaroid', 'outing'],
+  seojun: ['parttime', 'tired', 'rooftop', 'book'],
+  ria: ['singing', 'busking', 'nervous', 'notebook'],
+  eunseo: ['reading', 'dark', 'studying', 'book'],
+  haram: ['runway', 'filming', 'phone', 'sleeve'],
+}
+const PORTRAIT_IMAGES = {}
+for (const [id, sits] of Object.entries(SITUATIONS)) {
+  PORTRAIT_IMAGES[id] = { soft: `portraits/${id}_soft.webp` }
+  for (const k of [...EXPRESSIONS, ...sits]) PORTRAIT_IMAGES[id][k] = `portraits/${id}_${k}.webp`
+}
+// 에피소드(최종 순서: 본편1, 본편2, 추가1~3, 축제)마다 그 장면에 맞는 그림
+const STAGE_POSE = {
+  daeun: ['polaroid', 'rain', 'outing', 'darkroom', 'sad', 'shy'],
+  seojun: ['book', 'tired', 'shy', 'parttime', 'sad', 'rooftop'],
+  ria: ['singing', 'nervous', 'pout', 'busking', 'notebook', 'happy'],
+  eunseo: ['happy', 'studying', 'reading', 'dark', 'sad', 'book'],
+  haram: ['happy', 'sad', 'filming', 'phone', 'sleeve', 'runway'],
+}
+function stagePose(ch, idx) {
+  return (STAGE_POSE[ch.id] || [])[idx] || 'soft'
+}
+// 선택지 반응 표정: 좋은 답 → 기쁨/수줍음/감동, 애매한 답 → 삐짐, 나쁜 답 → 슬픔
+function reactionMood(ch, idx, delta) {
+  if (delta >= 3) return idx >= 5 ? 'touched' : idx % 2 === 1 ? 'shy' : 'happy'
+  if (delta >= 1) return 'pout'
+  return 'sad'
 }
 
 
@@ -927,6 +950,7 @@ function loadSave(d) {
 // 하루를 넘긴다: 용돈 +10, 오늘 기록 초기화, 가끔 밤에 메시지가 온다
 function nextDay() {
   state.pendingResponse = null
+  state.lastMood = null
   state.activeCharId = null
   state.day += 1
   if (state.day > MAX_DAYS) {
@@ -1038,10 +1062,10 @@ function render() {
   if (state.screen === 'scene') {
     const ch = state.chars.find((c) => c.id === state.activeCharId)
     const scene = ch.stage < ch.stages.length ? ch.stages[ch.stage] : fillerScene()
-    const defaultMood = 'soft'
+    const defaultMood = ch.stage < ch.stages.length ? stagePose(ch, ch.stage) : 'soft'
 
     if (state.pendingResponse) {
-      const mood = state.lastChoiceGood ? 'happy' : defaultMood
+      const mood = state.lastMood || (state.lastChoiceGood ? 'happy' : 'soft')
       app.innerHTML = `
         <div class="vn-bg" id="bg"></div>
         <div class="vn-portrait ${state.lastChoiceGood ? 'happy' : 'meh'}">${renderPortrait(ch, mood)}</div>
@@ -1070,6 +1094,7 @@ function render() {
           const g = GIFTS.find((x) => x.id === gid)
           ch.affection += r.delta
           state.lastChoiceGood = r.good
+          state.lastMood = r.good ? 'shy' : r.delta < 0 ? 'pout' : 'surprised'
           state.pendingResponse = `${r.line}\n\n(${g.icon} ${g.name}을(를) 건넸다 · 호감 ${r.delta >= 0 ? '+' : ''}${r.delta})`
           if (r.good) sfx.good()
           render()
@@ -1122,6 +1147,7 @@ function render() {
         const choice = shuffled[Number(btn.dataset.i)]
         ch.affection += choice.delta
         state.lastChoiceGood = choice.delta >= 3
+        state.lastMood = reactionMood(ch, ch.stage, choice.delta)
         if (state.lastChoiceGood) sfx.good()
         // 핵심 장면에서 좋은 선택을 하면 이벤트 CG가 열린다
         const cgId = state.lastChoiceGood ? STAGE_CG[ch.id] && STAGE_CG[ch.id][ch.stage] : null
@@ -1194,6 +1220,7 @@ function render() {
           c.response = `${best.name}와(과) 한참을 나란히 앉아 있었다. 다른 이야기는 없었다. 그저 서로의 숨소리와 불꽃 소리만. (${best.name} 호감 +${c.pickBest})\n\n${c.response}`
         }
         sfx.good()
+        state.lastMood = null
         state.pendingResponse = c.response
         if (COMMON_CG[ev.id]) playCG(COMMON_CG[ev.id], { onDone: () => render() })
         else render()
@@ -1222,7 +1249,7 @@ function render() {
     }
     app.innerHTML = `
       <div class="vn-bg" id="bg"></div>
-      ${isGood ? `<div class="vn-portrait happy">${renderPortrait(best, 'happy')}</div>${reactionFx(true)}` : ''}
+      ${isGood ? `<div class="vn-portrait happy">${renderPortrait(best, 'touched')}</div>${reactionFx(true)}` : ''}
       <div class="vn-panel">
         <div class="dialogue-panel">${formatDialogue(ending)}</div>
         <button class="restart-btn" id="restart-btn">다시 시작하기</button>
@@ -1261,7 +1288,7 @@ render = function () {
     app.appendChild(b)
   }
 }
-initExtras({ chars: CHARACTERS, applyBackground, renderPortrait, sfx, formatDialogue })
+initExtras({ chars: CHARACTERS, applyBackground, renderPortrait, stagePose, sfx, formatDialogue })
 window.__datingAudio = _bgmDebug
 
 initCG({ portraits: PORTRAIT_IMAGES, backgrounds: BACKGROUNDS, sfx })

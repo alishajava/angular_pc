@@ -473,7 +473,7 @@ export function openRecall() {
   const replay = (cid, i) => {
     const c = api.chars.find((x) => x.id === cid)
     const st = c.stages[i]
-    wrap.innerHTML = `<div class="rc-scene"><div class="vn-bg" id="rc-bg"></div><div class="vn-portrait">${api.renderPortrait(c, 'soft')}</div>
+    wrap.innerHTML = `<div class="rc-scene"><div class="vn-bg" id="rc-bg"></div><div class="vn-portrait">${api.renderPortrait(c, api.stagePose ? api.stagePose(c, i) : 'soft')}</div>
       <div class="vn-panel"><div class="speaker-tag">${esc(c.name)} · ${i + 1}화</div>
       <div class="dialogue-panel">${api.formatDialogue(`${st.text}\n${(st.beats || []).join('\n')}`, c.name)}${api.formatDialogue(`${c.name}: ${st.line}`)}
       ${st.choices.map((ch) => `<div class="rc-choice"><b>▸ ${esc(ch.label)}</b> ${ch.delta >= 3 ? '💗' : ''}<br>${esc(c.name)}: ${esc(ch.response)}</div>`).join('')}</div>
